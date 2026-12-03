@@ -1,0 +1,508 @@
+import { z } from 'zod';
+import {
+  AiAssistLogSchema,
+  AspectRatioSchema,
+  AudioModeSchema,
+  BibleAssetSchema,
+  BibleAssetTypeSchema,
+  CameraMovementSchema,
+  CaseIdSchema,
+  ChannelSchema,
+  CommercialDisclosureSchema,
+  ComplianceFlagsSchema,
+  ContinuityAuditRubricSchema,
+  DistributionJobSchema,
+  DistributionMetricsSchema,
+  EpisodeSchema,
+  EpisodeStateLedgerSchema,
+  HookDiagnosisSchema,
+  HumanAuditEntrySchema,
+  NextEpisodeTuningSchema,
+  PlatformAccountSchema,
+  PlatformTypeSchema,
+  PrivacyStatusSchema,
+  RenderTakeSchema,
+  ResolutionSchema,
+  SceneSchema,
+  SeriesSchema,
+  ShotOperationModeSchema,
+  ShotPromptDnaSchema,
+  ShotSchema,
+  VideoModelIdSchema,
+  VisualBibleSchema,
+} from './domain';
+import {
+  BatchRunSchema,
+  ExecutionModeSchema,
+  NodeExecutionSchema,
+  WorkflowGraphSchema,
+  WorkflowRecordSchema,
+  WorkflowRunSchema,
+} from './workflow';
+
+// ============================================================================
+// Health & Settings Contracts
+// ============================================================================
+
+export const HealthResponseSchema = z.object({
+  ok: z.boolean(),
+  service: z.string(),
+  version: z.string(),
+  nodeVersion: z.string(),
+  ffmpegAvailable: z.boolean(),
+  ffmpegVersion: z.string().nullable(),
+  sqliteWalMode: z.boolean(),
+  watchFolderPath: z.string(),
+  tracks: z.object({
+    geminiApiConfigured: z.boolean(),
+    vertexApiConfigured: z.boolean(),
+    youtubeConfigured: z.boolean(),
+    tiktokConfigured: z.boolean(),
+    webhookConfigured: z.boolean(),
+  }),
+  timestamp: z.string(),
+});
+export type HealthResponse = z.infer<typeof HealthResponseSchema>;
+
+export const MaskedSettingsResponseSchema = z.object({
+  geminiApiKeyMasked: z.string().nullable(),
+  geminiApiConfigured: z.boolean(),
+  vertexApiKeyMasked: z.string().nullable(),
+  vertexApiConfigured: z.boolean(),
+  vertexProjectId: z.string(),
+  vertexLocation: z.string(),
+  youtubeAccessTokenMasked: z.string().nullable(),
+  tiktokAccessTokenMasked: z.string().nullable(),
+  igAccessTokenMasked: z.string().nullable(),
+  postizWebhookUrl: z.string(),
+  n8nWebhookUrl: z.string(),
+  maxConcurrency: z.number().int().min(1).max(8),
+  vnWatermarkStrictMode: z.boolean(),
+  defaultExecutionMode: ExecutionModeSchema,
+  watchFolderPath: z.string(),
+  dataDir: z.string(),
+});
+export type MaskedSettingsResponse = z.infer<typeof MaskedSettingsResponseSchema>;
+
+export const UpdateSettingsRequestSchema = z.object({
+  geminiApiKey: z.string().optional(),
+  vertexApiKey: z.string().optional(),
+  vertexProjectId: z.string().optional(),
+  vertexLocation: z.string().optional(),
+  youtubeAccessToken: z.string().optional(),
+  tiktokAccessToken: z.string().optional(),
+  igAccessToken: z.string().optional(),
+  postizWebhookUrl: z.string().optional(),
+  n8nWebhookUrl: z.string().optional(),
+  maxConcurrency: z.number().int().min(1).max(8).optional(),
+  vnWatermarkStrictMode: z.boolean().optional(),
+  defaultExecutionMode: ExecutionModeSchema.optional(),
+});
+export type UpdateSettingsRequest = z.infer<typeof UpdateSettingsRequestSchema>;
+
+// ============================================================================
+// Cases & Unit-Economics Contracts (/api/cases)
+// ============================================================================
+
+export const CaseAdvisorQuizSchema = z.object({
+  goal: z.enum([
+    'storytelling_doc',
+    'character_series',
+    'ecommerce_ads',
+    'flagship_cinematic',
+    'repurpose_existing_master',
+    'music_trailer_beatsync',
+  ]),
+  continuityNeed: z.enum(['low', 'medium', 'high']),
+  budgetTier: z.enum(['ultra_low', 'balanced', 'premium']),
+  hasExistingMasterVideo: z.boolean().default(false),
+  commercialProductFocus: z.boolean().default(false),
+  targetMarketVietnam: z.boolean().default(true),
+  rerollFactor: z.number().min(1).max(4).default(2.0),
+  durationSec: z.number().int().min(15).max(300).default(60),
+});
+export type CaseAdvisorQuiz = z.infer<typeof CaseAdvisorQuizSchema>;
+
+export const InstantiateCaseRequestSchema = z.object({
+  caseId: CaseIdSchema,
+  name: z.string().min(1).optional(),
+  channelId: z.string().optional(),
+  seriesId: z.string().optional(),
+  episodeId: z.string().optional(),
+  attachUpstreamRefModule: z.boolean().default(false),
+  launchParams: z.record(z.unknown()).default({}),
+});
+export type InstantiateCaseRequest = z.infer<typeof InstantiateCaseRequestSchema>;
+
+export const EconomicsRequestSchema = z.object({
+  caseId: CaseIdSchema,
+  durationSec: z.number().int().min(10).max(600).default(60),
+  episodeCount: z.number().int().min(1).max(50).default(4),
+  rerollFactor: z.number().min(1).max(4).default(2.0),
+  ugcHookCount: z.number().int().min(1).max(12).default(5),
+  ugcCtaCount: z.number().int().min(1).max(5).default(2),
+  pass2MasterRatio: z.number().min(0.1).max(1).default(0.35),
+  targetMarketVietnam: z.boolean().default(true),
+});
+export type EconomicsRequest = z.infer<typeof EconomicsRequestSchema>;
+
+// ============================================================================
+// AI Copilot Contracts (/api/ai/*)
+// ============================================================================
+
+export const PromptValidateRepairRequestSchema = z.object({
+  caseId: CaseIdSchema.default('C2'),
+  modelId: VideoModelIdSchema.default('gemini-omni-1.2-flash'),
+  operationMode: ShotOperationModeSchema.default('ingredients_to_video'),
+  aspectRatio: AspectRatioSchema.default('9:16'),
+  resolution: ResolutionSchema.default('720p'),
+  durationSec: z.number().min(2).max(15).default(6),
+  audioMode: AudioModeSchema.default('voiceover_first'),
+  cameraMovement: CameraMovementSchema.default('dolly_in'),
+  referenceAssetCount: z.number().int().min(0).max(10).default(2),
+  hasLastFrame: z.boolean().default(false),
+  extendStepCount: z.number().int().min(0).max(5).default(0),
+  sourceAspectRatio: AspectRatioSchema.optional(),
+  productPlateLocked: z.boolean().default(false),
+  subject: z.string().min(1),
+  action: z.string().min(1),
+  environment: z.string().default(''),
+  lighting: z.string().default('cinematic moody lighting'),
+  styleToken: z.string().default('35mm anamorphic film look'),
+  rawPromptOverride: z.string().optional(),
+  autoRepairSafety: z.boolean().default(true),
+});
+export type PromptValidateRepairRequest = z.infer<typeof PromptValidateRepairRequestSchema>;
+
+export const PromptDiffHunkSchema = z.object({
+  original: z.string(),
+  repaired: z.string(),
+  reason: z.string(),
+});
+export type PromptDiffHunk = z.infer<typeof PromptDiffHunkSchema>;
+
+export const ValidationIssueSchema = z.object({
+  code: z.string(),
+  severity: z.enum(['error', 'warning']),
+  field: z.string(),
+  message: z.string(),
+  fixHint: z.string(),
+});
+export type ValidationIssue = z.infer<typeof ValidationIssueSchema>;
+
+export const PromptValidateRepairResponseSchema = z.object({
+  mode: z.enum(['dry_run', 'live_gemini']),
+  valid: z.boolean(),
+  issues: z.array(ValidationIssueSchema),
+  promptDna: ShotPromptDnaSchema,
+  repairedPrompt: z.string(),
+  safetyDiffs: z.array(PromptDiffHunkSchema),
+});
+export type PromptValidateRepairResponse = z.infer<typeof PromptValidateRepairResponseSchema>;
+
+export const ComplianceAuditRequestSchema = z.object({
+  episodeId: z.string().optional(),
+  seriesId: z.string().optional(),
+  caseId: CaseIdSchema.default('C1'),
+  platform: PlatformTypeSchema.default('youtube_shorts'),
+  scriptText: z.string().default(''),
+  title: z.string().default(''),
+  thumbnailText: z.string().default(''),
+  languageCode: z.string().default('vi-VN'),
+  regionCode: z.string().default('VN'),
+  platformAccountId: z.string().optional(),
+  privacyStatus: PrivacyStatusSchema.optional(),
+  commercialDisclosure: CommercialDisclosureSchema.default({
+    isCommercialAd: false,
+    brandContentToggle: false,
+    hasAdHashtag: false,
+    containsSyntheticMedia: true,
+    isAigc: true,
+    testimonialStyle: 'editorial_story',
+    ymylCategory: 'none',
+  }),
+  usesFlowUiRender: z.boolean().default(false),
+  targetMarketVietnam: z.boolean().default(true),
+  centerSafeFraming: z.boolean().default(true),
+  audioMode: AudioModeSchema.default('voiceover_first'),
+  previousEpisodeScripts: z.array(z.object({ id: z.string(), scriptText: z.string() })).optional(),
+  existingAccountPublishKeys: z.array(z.string()).optional(),
+});
+export type ComplianceAuditRequest = z.infer<typeof ComplianceAuditRequestSchema>;
+
+export const HookDiagnoseRequestSchema = z.object({
+  episodeId: z.string().optional(),
+  openingText: z.string().min(1),
+  niche: z.string().default('storytelling'),
+  language: z.string().default('vi-VN'),
+  targetAudience: z.string().default('Khán giả Việt Nam 18-35'),
+});
+export type HookDiagnoseRequest = z.infer<typeof HookDiagnoseRequestSchema>;
+
+export const HookApplyRequestSchema = z.object({
+  episodeId: z.string().min(1),
+  hookText: z.string().min(1),
+  variantId: z.string().optional(),
+});
+export type HookApplyRequest = z.infer<typeof HookApplyRequestSchema>;
+
+export const ExtractReferenceDnaRequestSchema = z.object({
+  sourceType: z.enum(['local_mp4', 'youtube_url']),
+  localFilePath: z.string().optional(),
+  youtubeUrl: z.string().optional(),
+  sceneThreshold: z.number().min(0.1).max(0.9).default(0.35),
+  generateDemoClipIfMissing: z.boolean().default(false),
+});
+export type ExtractReferenceDnaRequest = z.infer<typeof ExtractReferenceDnaRequestSchema>;
+
+export const ReferenceShotDnaResponseSchema = z.object({
+  sourceType: z.enum(['local_mp4', 'youtube_url']),
+  mode: z.enum(['local_ffmpeg_real', 'live_gemini_youtube', 'live_only_blocked']),
+  liveOnlyRequired: z.boolean(),
+  notice: z.string(),
+  durationSec: z.number().nullable(),
+  averageShotLengthSec: z.number().nullable(),
+  sceneCutTimestampsSec: z.array(z.number()),
+  pacingProfile: z.enum(['fast_hook', 'balanced_doc', 'cinematic_slow', 'unknown']),
+  recommendedCaseId: CaseIdSchema.nullable(),
+  shotBlueprints: z.array(
+    z.object({
+      index: z.number().int(),
+      startSec: z.number(),
+      endSec: z.number(),
+      durationSec: z.number(),
+      suggestedRole: z.string(),
+    }),
+  ),
+});
+export type ReferenceShotDnaResponse = z.infer<typeof ReferenceShotDnaResponseSchema>;
+
+// ============================================================================
+// Channels, Series, Episodes & Visual Bible Contracts
+// ============================================================================
+
+export const CreateChannelRequestSchema = z.object({
+  name: z.string().min(1),
+  niche: z.string().min(1),
+  language: z.string().default('vi-VN'),
+  defaultAspectRatio: AspectRatioSchema.default('9:16'),
+  defaultCaseId: CaseIdSchema.default('C2'),
+  targetPlatform: PlatformTypeSchema.default('youtube_shorts'),
+  weeklyCadenceTarget: z.number().int().min(1).max(7).default(3),
+  styleManifesto: z.string().default(''),
+});
+export type CreateChannelRequest = z.infer<typeof CreateChannelRequestSchema>;
+
+export const CreateSeriesRequestSchema = z.object({
+  channelId: z.string().min(1),
+  bibleId: z.string().nullable().optional(),
+  title: z.string().min(1),
+  premise: z.string().default(''),
+  audioMode: AudioModeSchema.default('voiceover_first'),
+  defaultCaseId: CaseIdSchema.default('C2'),
+  aspectRatio: AspectRatioSchema.default('9:16'),
+  targetDurationSec: z.number().int().min(10).max(600).default(60),
+  centerSafeFraming: z.boolean().default(true),
+});
+export type CreateSeriesRequest = z.infer<typeof CreateSeriesRequestSchema>;
+
+export const CreateEpisodeRequestSchema = z.object({
+  seriesId: z.string().min(1),
+  episodeNumber: z.number().int().min(1).optional(),
+  title: z.string().min(1),
+  hookText: z.string().default(''),
+  synopsis: z.string().default(''),
+  scriptText: z.string().default(''),
+  thumbnailTitle: z.string().default(''),
+});
+export type CreateEpisodeRequest = z.infer<typeof CreateEpisodeRequestSchema>;
+
+export const CreateBibleAssetRequestSchema = z.object({
+  assetType: BibleAssetTypeSchema,
+  name: z.string().min(1),
+  roleTag: z.string().default(''),
+  promptToken: z.string().default(''),
+  gridLayout: z.enum(['none', '2x2', '3x3']).default('none'),
+  packagingLocked: z.boolean().default(false),
+  brandLabelExactText: z.string().optional(),
+  wardrobeLock: z.string().optional(),
+});
+export type CreateBibleAssetRequest = z.infer<typeof CreateBibleAssetRequestSchema>;
+
+export const SliceGridRequestSchema = z.object({
+  gridLayout: z.enum(['2x2', '3x3']).default('2x2'),
+  tileLabels: z.array(z.string()).optional(),
+});
+export type SliceGridRequest = z.infer<typeof SliceGridRequestSchema>;
+
+export const SliceGridResponseSchema = z.object({
+  parentAsset: BibleAssetSchema,
+  slicedAssets: z.array(BibleAssetSchema),
+  refCeilingWarning: z.string(),
+  veoMaxRefs: z.literal(3),
+  omniMaxRefs: z.literal(6),
+});
+export type SliceGridResponse = z.infer<typeof SliceGridResponseSchema>;
+
+export const StateDiffEntrySchema = z.object({
+  field: z.string(),
+  before: z.string(),
+  after: z.string(),
+  changeType: z.enum(['added', 'modified', 'resolved', 'unchanged']),
+});
+export type StateDiffEntry = z.infer<typeof StateDiffEntrySchema>;
+
+export const EpisodeStateDiffResponseSchema = z.object({
+  episodeId: z.string(),
+  episodeNumber: z.number().int(),
+  stateIn: EpisodeStateLedgerSchema,
+  stateOut: EpisodeStateLedgerSchema.nullable(),
+  diffs: z.array(StateDiffEntrySchema),
+});
+export type EpisodeStateDiffResponse = z.infer<typeof EpisodeStateDiffResponseSchema>;
+
+export const ChannelTreeNodeSchema = ChannelSchema.extend({
+  platformAccounts: z.array(PlatformAccountSchema),
+  bibles: z.array(VisualBibleSchema),
+  series: z.array(
+    SeriesSchema.extend({
+      episodes: z.array(EpisodeSchema),
+    }),
+  ),
+});
+export type ChannelTreeNode = z.infer<typeof ChannelTreeNodeSchema>;
+
+// ============================================================================
+// Workflows, Runs, Bridge QA & Distribution Contracts
+// ============================================================================
+
+export const SaveWorkflowRequestSchema = z.object({
+  name: z.string().min(1),
+  description: z.string().default(''),
+  caseId: CaseIdSchema,
+  channelId: z.string().nullable().optional(),
+  seriesId: z.string().nullable().optional(),
+  episodeId: z.string().nullable().optional(),
+  upstreamRefAttached: z.boolean().default(false),
+  launchParams: z.record(z.unknown()).default({}),
+  graph: WorkflowGraphSchema,
+});
+export type SaveWorkflowRequest = z.infer<typeof SaveWorkflowRequestSchema>;
+
+export const StartRunRequestSchema = z.object({
+  workflowId: z.string().min(1),
+  episodeId: z.string().nullable().optional(),
+  executionMode: ExecutionModeSchema.default('dry_run'),
+  launchParamsOverride: z.record(z.unknown()).optional(),
+});
+export type StartRunRequest = z.infer<typeof StartRunRequestSchema>;
+
+export const StartBatchRunRequestSchema = z.object({
+  workflowId: z.string().min(1),
+  seriesId: z.string().min(1),
+  episodeIds: z.array(z.string().min(1)).min(1),
+  executionMode: ExecutionModeSchema.default('dry_run'),
+  maxConcurrency: z.number().int().min(1).max(8).default(4),
+});
+export type StartBatchRunRequest = z.infer<typeof StartBatchRunRequestSchema>;
+
+export const ResumeRunRequestSchema = z.object({
+  nodeId: z.string().min(1),
+  decision: z.enum(['approved', 'rejected']).default('approved'),
+  reviewer: z.string().default('Director'),
+  notes: z.string().default(''),
+  checkedItems: z.array(z.string()).default([]),
+  payload: z.record(z.unknown()).optional(),
+});
+export type ResumeRunRequest = z.infer<typeof ResumeRunRequestSchema>;
+
+export const RunDetailResponseSchema = z.object({
+  run: WorkflowRunSchema,
+  workflow: WorkflowRecordSchema,
+  nodeExecutions: z.array(NodeExecutionSchema),
+  pausedNodeIds: z.array(z.string()),
+});
+export type RunDetailResponse = z.infer<typeof RunDetailResponseSchema>;
+
+export const BridgeQueueItemSchema = z.object({
+  runId: z.string(),
+  workflowId: z.string(),
+  workflowName: z.string(),
+  caseId: CaseIdSchema,
+  nodeId: z.string(),
+  nodeType: z.string(),
+  episodeId: z.string().nullable(),
+  episodeTitle: z.string().nullable(),
+  pausedAt: z.string().nullable(),
+  shots: z.array(
+    ShotSchema.extend({
+      takes: z.array(RenderTakeSchema),
+    }),
+  ),
+});
+export type BridgeQueueItem = z.infer<typeof BridgeQueueItemSchema>;
+
+export const AuditTakeRequestSchema = z.object({
+  manualScores: z
+    .record(
+      z.enum([
+        'character_identity',
+        'wardrobe_props',
+        'lighting_palette',
+        'camera_motion',
+        'artifacts_text_warp',
+      ]),
+      z.number().min(0).max(10),
+    )
+    .optional(),
+  notes: z.string().optional(),
+  useLiveVisionIfAvailable: z.boolean().default(true),
+});
+export type AuditTakeRequest = z.infer<typeof AuditTakeRequestSchema>;
+
+export const CreateDistributionJobRequestSchema = z.object({
+  episodeId: z.string().min(1),
+  channelId: z.string().min(1),
+  platformAccountId: z.string().nullable().optional(),
+  platform: PlatformTypeSchema,
+  languageCode: z.string().default('vi-VN'),
+  regionCode: z.string().default('VN'),
+  title: z.string().min(1),
+  description: z.string().default(''),
+  hashtags: z.array(z.string()).default([]),
+  thumbnailText: z.string().default(''),
+  videoPath: z.string().default(''),
+  srtPath: z.string().nullable().optional(),
+  deliveryTier: z
+    .enum(['tier1_api_direct', 'tier2_webhook', 'tier3_publish_kit_zip'])
+    .default('tier3_publish_kit_zip'),
+  privacyStatus: PrivacyStatusSchema.optional(),
+  scheduledAt: z.string().nullable().optional(),
+  commercialDisclosure: CommercialDisclosureSchema.optional(),
+});
+export type CreateDistributionJobRequest = z.infer<typeof CreateDistributionJobRequestSchema>;
+
+export const PostMortemRequestSchema = z.object({
+  metrics: DistributionMetricsSchema,
+  directorObservations: z.string().default(''),
+});
+export type PostMortemRequest = z.infer<typeof PostMortemRequestSchema>;
+
+export const PostMortemResponseSchema = z.object({
+  job: DistributionJobSchema,
+  seriesId: z.string(),
+  nextEpisodeTuning: NextEpisodeTuningSchema,
+  diagnostics: z.array(z.string()),
+});
+export type PostMortemResponse = z.infer<typeof PostMortemResponseSchema>;
+
+// Re-export commonly paired types for convenience
+export {
+  AiAssistLogSchema,
+  BatchRunSchema,
+  ComplianceFlagsSchema,
+  ContinuityAuditRubricSchema,
+  HookDiagnosisSchema,
+  HumanAuditEntrySchema,
+  SceneSchema,
+};
