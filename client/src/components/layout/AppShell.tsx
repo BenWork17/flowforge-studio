@@ -357,7 +357,13 @@ export function AppShell({ children }: AppShellProps): React.ReactElement {
         </header>
 
         {/* Page Body */}
-        <main className="relative min-h-0 flex-1 overflow-auto bg-[#080A0F]">{children}</main>
+        <main
+          className={`relative min-h-0 flex-1 bg-[#080A0F] ${
+            route.path === '/studio' ? 'flex flex-col overflow-hidden' : 'overflow-auto'
+          }`}
+        >
+          {children}
+        </main>
       </div>
 
       {/* Toast Viewport */}

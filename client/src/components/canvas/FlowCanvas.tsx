@@ -1,4 +1,4 @@
-import React, { useCallback, useMemo, useRef } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   Background,
   BackgroundVariant,
@@ -8,13 +8,13 @@ import {
   ReactFlow,
   ReactFlowProvider,
   addEdge,
+  applyEdgeChanges,
+  applyNodeChanges,
   useReactFlow,
   type Connection,
   type Edge,
-  type NodeChange,
   type EdgeChange,
-  applyNodeChanges,
-  applyEdgeChanges,
+  type NodeChange,
 } from '@xyflow/react';
 import '@xyflow/react/dist/style.css';
 import dagre from '@dagrejs/dagre';
@@ -99,7 +99,7 @@ export function autoLayoutWithDagre(graph: WorkflowGraph): WorkflowGraph {
   g.setGraph({ rankdir: 'LR', nodesep: 68, ranksep: 96, marginx: 36, marginy: 36 });
 
   const nodeWidth = 250;
-  const nodeHeight = 104;
+  const nodeHeight = 108;
 
   for (const node of graph.nodes) {
     g.setNode(node.id, { width: nodeWidth, height: nodeHeight });
@@ -124,6 +124,76 @@ export function autoLayoutWithDagre(graph: WorkflowGraph): WorkflowGraph {
     }),
     edges: graph.edges,
   };
+}
+
+function buildRfNodes(
+  nodes: WorkflowNode[],
+  nodeExecutions: Record<string, NodeExecution>,
+  selectedNodeId: string | null,
+  prevNodes?: FlowCanvasNode[],
+): FlowCanvasNode[] {
+  const prevById = new Map((prevNodes ?? []).map((n) => [n.id, n]));
+  return nodes.map((n) => {
+    const prev = prevById.get(n.id);
+    return {
+      ...(prev ? { measured: prev.measured, dragging: prev.dragging } : {}),
+      id: n.id,
+      type: 'customVideoNode',
+      position: prev?.dragging ? prev.position : n.position,
+      initialWidth: 246,
+      initialHeight: 108,
+      selected: n.id === selectedNodeId,
+      data: {
+        nodeType: n.type,
+        label: n.label,
+        config: n.config,
+        retryPolicy: n.retryPolicy,
+        execution: nodeExecutions[n.id],
+      },
+    };
+  });
+}
+
+function buildRfEdges(
+  edges: WorkflowEdge[],
+  nodeExecutions: Record<string, NodeExecution>,
+  activeRunStatus?: string,
+): Edge[] {
+  return edges.map((e) => {
+    const srcExec = nodeExecutions[e.source];
+    const isEscalate = e.sourceHandle === 'escalate';
+    const isPass = e.sourceHandle === 'pass';
+    const isTaken =
+      srcExec?.status === 'completed' &&
+      (!e.sourceHandle || !srcExec.branchTaken || srcExec.branchTaken === e.sourceHandle);
+    const stroke = isEscalate
+      ? '#f59e0b'
+      : isPass
+        ? '#10b981'
+        : isTaken
+          ? '#22d3ee'
+          : '#475a7a';
+    return {
+      id: e.id,
+      source: e.source,
+      target: e.target,
+      ...(e.sourceHandle ? { sourceHandle: e.sourceHandle } : {}),
+      ...(e.targetHandle ? { targetHandle: e.targetHandle } : {}),
+      ...(e.label ? { label: e.label } : {}),
+      animated: srcExec?.status === 'running' || (isTaken && activeRunStatus === 'running'),
+      style: {
+        stroke,
+        strokeWidth: isTaken ? 2.4 : 1.85,
+        strokeDasharray: isEscalate ? '6 3' : undefined,
+      },
+      markerEnd: {
+        type: MarkerType.ArrowClosed,
+        color: stroke,
+        width: 16,
+        height: 16,
+      },
+    };
+  });
 }
 
 interface FlowCanvasInnerProps {
@@ -160,97 +230,89 @@ function FlowCanvasInner({
   onOpenN8nModal,
 }: FlowCanvasInnerProps): React.ReactElement {
   const wrapperRef = useRef<HTMLDivElement>(null);
+  const graphRef = useRef<WorkflowGraph>(graph);
+  graphRef.current = graph;
+
   const { screenToFlowPosition, fitView } = useReactFlow();
 
   const kahn = useMemo(() => validateDagKahn(graph.nodes, graph.edges), [graph.nodes, graph.edges]);
 
-  const rfNodes: FlowCanvasNode[] = useMemo(
-    () =>
-      graph.nodes.map((n) => ({
-        id: n.id,
-        type: 'customVideoNode',
-        position: n.position,
-        selected: n.id === selectedNodeId,
-        data: {
-          nodeType: n.type,
-          label: n.label,
-          config: n.config,
-          retryPolicy: n.retryPolicy,
-          execution: nodeExecutions[n.id],
-        },
-      })),
-    [graph.nodes, nodeExecutions, selectedNodeId],
+  // Keep ReactFlow nodes in local state so ReactFlow v12 internal `measured` dimensions
+  // are NEVER wiped on re-render (preventing visibility:hidden + edgeCount=0 + ResizeObserver loop!)
+  const [rfNodes, setRfNodes] = useState<FlowCanvasNode[]>(() =>
+    buildRfNodes(graph.nodes, nodeExecutions, selectedNodeId),
   );
+  const [rfEdges, setRfEdges] = useState<Edge[]>(() =>
+    buildRfEdges(graph.edges, nodeExecutions, activeRun?.status),
+  );
+  const rfNodesRef = useRef<FlowCanvasNode[]>(rfNodes);
+  rfNodesRef.current = rfNodes;
+  const rfEdgesRef = useRef<Edge[]>(rfEdges);
+  rfEdgesRef.current = rfEdges;
 
-  const rfEdges: Edge[] = useMemo(
-    () =>
-      graph.edges.map((e) => {
-        const srcExec = nodeExecutions[e.source];
-        const isEscalate = e.sourceHandle === 'escalate';
-        const isPass = e.sourceHandle === 'pass';
-        const isTaken =
-          srcExec?.status === 'completed' &&
-          (!e.sourceHandle || !srcExec.branchTaken || srcExec.branchTaken === e.sourceHandle);
-        const stroke = isEscalate
-          ? '#f59e0b'
-          : isPass
-            ? '#10b981'
-            : isTaken
-              ? '#22d3ee'
-              : '#3b4a66';
-        return {
-          id: e.id,
-          source: e.source,
-          target: e.target,
-          sourceHandle: e.sourceHandle,
-          targetHandle: e.targetHandle,
-          label: e.label,
-          animated: srcExec?.status === 'running' || (isTaken && activeRun?.status === 'running'),
-          style: {
-            stroke,
-            strokeWidth: isTaken ? 2.4 : 1.75,
-            strokeDasharray: isEscalate ? '6 3' : undefined,
-          },
-          markerEnd: {
-            type: MarkerType.ArrowClosed,
-            color: stroke,
-            width: 16,
-            height: 16,
-          },
-        };
-      }),
-    [graph.edges, nodeExecutions, activeRun?.status],
-  );
+  // Sync external graph/execution/selection updates into ReactFlow while preserving `measured`
+  useEffect(() => {
+    setRfNodes((prev) => buildRfNodes(graph.nodes, nodeExecutions, selectedNodeId, prev));
+  }, [graph.nodes, nodeExecutions, selectedNodeId]);
+
+  useEffect(() => {
+    setRfEdges(buildRfEdges(graph.edges, nodeExecutions, activeRun?.status));
+  }, [graph.edges, nodeExecutions, activeRun?.status]);
+
+  // Refit view cleanly whenever switching between Workflows (C1/C2/C3/C4/C5/C6)
+  useEffect(() => {
+    const timer = window.setTimeout(() => {
+      void fitView({ padding: 0.16, maxZoom: 1, duration: 220 });
+    }, 60);
+    return () => window.clearTimeout(timer);
+  }, [workflow.id, fitView]);
 
   const handleNodesChange = useCallback(
     (changes: NodeChange<FlowCanvasNode>[]) => {
-      const updated = applyNodeChanges(changes, rfNodes);
+      const updated = applyNodeChanges(changes, rfNodesRef.current);
+      rfNodesRef.current = updated;
+      setRfNodes(updated);
+
+      // ONLY persist structural changes (remove) or finalized user drags (dragging === false)
+      // NEVER call onGraphChange for internal `dimensions` or `select` changes!
+      const hasStructuralOrDrop = changes.some(
+        (c) => c.type === 'remove' || (c.type === 'position' && c.dragging === false),
+      );
+      if (!hasStructuralOrDrop) return;
+
+      const curGraph = graphRef.current;
+      const origById = new Map(curGraph.nodes.map((n) => [n.id, n]));
       const nextNodes: WorkflowNode[] = updated.map((u) => {
-        const orig = graph.nodes.find((n) => n.id === u.id);
+        const orig = origById.get(u.id);
         return {
           id: u.id,
           type: u.data.nodeType,
           label: u.data.label,
-          position: u.position,
+          position: { x: Math.round(u.position.x), y: Math.round(u.position.y) },
           config: orig?.config ?? u.data.config,
           retryPolicy: orig?.retryPolicy,
         };
       });
-      const removedIds = new Set(
-        changes.filter((c) => c.type === 'remove').map((c) => c.id),
-      );
+      const removedIds = new Set(changes.filter((c) => c.type === 'remove').map((c) => c.id));
       const nextEdges =
         removedIds.size > 0
-          ? graph.edges.filter((e) => !removedIds.has(e.source) && !removedIds.has(e.target))
-          : graph.edges;
+          ? curGraph.edges.filter((e) => !removedIds.has(e.source) && !removedIds.has(e.target))
+          : curGraph.edges;
       onGraphChange({ nodes: nextNodes, edges: nextEdges });
     },
-    [rfNodes, graph, onGraphChange],
+    [onGraphChange],
   );
 
   const handleEdgesChange = useCallback(
     (changes: EdgeChange<Edge>[]) => {
-      const updated = applyEdgeChanges(changes, rfEdges);
+      const updated = applyEdgeChanges(changes, rfEdgesRef.current);
+      rfEdgesRef.current = updated;
+      setRfEdges(updated);
+
+      const hasRemoval = changes.some((c) => c.type === 'remove');
+      if (!hasRemoval) return;
+
+      const curGraph = graphRef.current;
       const nextEdges: WorkflowEdge[] = updated.map((e) => ({
         id: e.id,
         source: e.source,
@@ -259,9 +321,9 @@ function FlowCanvasInner({
         ...(e.targetHandle ? { targetHandle: e.targetHandle } : {}),
         ...(typeof e.label === 'string' && e.label ? { label: e.label } : {}),
       }));
-      onGraphChange({ nodes: graph.nodes, edges: nextEdges });
+      onGraphChange({ nodes: curGraph.nodes, edges: nextEdges });
     },
-    [rfEdges, graph.nodes, onGraphChange],
+    [onGraphChange],
   );
 
   const handleConnect = useCallback(
@@ -277,7 +339,8 @@ function FlowCanvasInner({
           ? { label: connection.sourceHandle }
           : {}),
       };
-      const added = addEdge(newEdge as Edge, rfEdges);
+      const curGraph = graphRef.current;
+      const added = addEdge(newEdge as Edge, rfEdgesRef.current);
       const nextEdges: WorkflowEdge[] = added.map((e) => ({
         id: e.id,
         source: e.source,
@@ -286,17 +349,17 @@ function FlowCanvasInner({
         ...(e.targetHandle ? { targetHandle: e.targetHandle } : {}),
         ...(typeof e.label === 'string' && e.label ? { label: e.label } : {}),
       }));
-      onGraphChange({ nodes: graph.nodes, edges: nextEdges });
+      onGraphChange({ nodes: curGraph.nodes, edges: nextEdges });
     },
-    [rfEdges, graph.nodes, onGraphChange],
+    [onGraphChange],
   );
 
   const handleAutoLayout = (): void => {
     const laidOut = autoLayoutWithDagre(graph);
     onGraphChange(laidOut);
     window.setTimeout(() => {
-      void fitView({ padding: 0.18, duration: 280 });
-    }, 30);
+      void fitView({ padding: 0.16, maxZoom: 1, duration: 260 });
+    }, 60);
   };
 
   const handleDragOver = (evt: React.DragEvent): void => {
@@ -313,11 +376,11 @@ function FlowCanvasInner({
   };
 
   return (
-    <div className="flex min-w-0 flex-1 flex-col overflow-hidden">
+    <div className="flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden">
       {/* Studio Canvas Toolbar */}
-      <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[#1E2636] bg-[#0D1119] px-3 py-2">
+      <div className="flex shrink-0 flex-wrap items-center justify-between gap-2 border-b border-[#1E2636] bg-[#0D1119] px-3 py-2">
         <div className="flex min-w-0 items-center gap-2">
-          <span className="rounded-md border border-cyan-500/40 bg-cyan-500/15 px-2 py-0.5 font-mono text-xs font-bold text-cyan-200">
+          <span className="shrink-0 rounded-md border border-cyan-500/40 bg-cyan-500/15 px-2 py-0.5 font-mono text-xs font-bold text-cyan-200">
             {workflow.caseId}
           </span>
           <div className="min-w-0">
@@ -338,7 +401,7 @@ function FlowCanvasInner({
           {/* Live SSE indicator */}
           {activeRun && (
             <div
-              className={`inline-flex items-center gap-1.5 rounded-md border px-2 py-1 font-mono text-[11px] ${
+              className={`inline-flex items-center gap-1.5 rounded-md border px-2 py-1 font-mono text-[11px] whitespace-nowrap ${
                 activeRun.status === 'paused_human'
                   ? 'border-amber-500/50 bg-amber-500/15 text-amber-200'
                   : activeRun.status === 'completed'
@@ -358,7 +421,7 @@ function FlowCanvasInner({
             <button
               type="button"
               onClick={() => navigateTo('/bridge', { runId: activeRun.id })}
-              className="inline-flex items-center gap-1.5 rounded-lg border border-amber-500/50 bg-amber-500/20 px-2.5 py-1.5 text-xs font-semibold text-amber-200 hover:bg-amber-500/30"
+              className="inline-flex shrink-0 items-center gap-1.5 whitespace-nowrap rounded-lg border border-amber-500/50 bg-amber-500/20 px-2.5 py-1.5 text-xs font-semibold text-amber-200 hover:bg-amber-500/30"
             >
               <Clapperboard className="h-3.5 w-3.5" />
               <span>Mở /bridge duyệt</span>
@@ -368,7 +431,7 @@ function FlowCanvasInner({
           <button
             type="button"
             onClick={handleAutoLayout}
-            className="inline-flex items-center gap-1.5 rounded-lg border border-[#253045] bg-[#141A26] px-2.5 py-1.5 text-xs font-medium text-slate-200 hover:border-[#364666] hover:bg-[#192233]"
+            className="inline-flex shrink-0 items-center gap-1.5 whitespace-nowrap rounded-lg border border-[#253045] bg-[#141A26] px-2.5 py-1.5 text-xs font-medium text-slate-200 hover:border-[#364666] hover:bg-[#192233]"
           >
             <LayoutGrid className="h-3.5 w-3.5 text-cyan-400" />
             <span>Auto-Layout</span>
@@ -378,7 +441,7 @@ function FlowCanvasInner({
             type="button"
             onClick={onSave}
             disabled={saving || !kahn.valid}
-            className="inline-flex items-center gap-1.5 rounded-lg border border-[#253045] bg-[#141A26] px-2.5 py-1.5 text-xs font-medium text-slate-200 hover:border-cyan-500/40 hover:text-cyan-100 disabled:opacity-45"
+            className="inline-flex shrink-0 items-center gap-1.5 whitespace-nowrap rounded-lg border border-[#253045] bg-[#141A26] px-2.5 py-1.5 text-xs font-medium text-slate-200 hover:border-cyan-500/40 hover:text-cyan-100 disabled:opacity-45"
           >
             <Save className="h-3.5 w-3.5 text-emerald-400" />
             <span>{saving ? 'Đang lưu...' : 'Lưu đồ thị'}</span>
@@ -387,7 +450,7 @@ function FlowCanvasInner({
           <button
             type="button"
             onClick={onOpenN8nModal}
-            className="inline-flex items-center gap-1.5 rounded-lg border border-violet-500/40 bg-violet-500/12 px-2.5 py-1.5 text-xs font-medium text-violet-200 hover:bg-violet-500/20"
+            className="inline-flex shrink-0 items-center gap-1.5 whitespace-nowrap rounded-lg border border-violet-500/40 bg-violet-500/12 px-2.5 py-1.5 text-xs font-medium text-violet-200 hover:bg-violet-500/20"
           >
             <Download className="h-3.5 w-3.5" />
             <span>Xuất n8n JSON</span>
@@ -397,7 +460,7 @@ function FlowCanvasInner({
             type="button"
             disabled={!kahn.valid}
             onClick={onOpenRunModal}
-            className="inline-flex items-center gap-1.5 rounded-lg bg-cyan-500 px-3 py-1.5 text-xs font-semibold text-slate-950 hover:bg-cyan-400 disabled:opacity-45"
+            className="inline-flex shrink-0 items-center gap-1.5 whitespace-nowrap rounded-lg bg-cyan-500 px-3 py-1.5 text-xs font-semibold text-slate-950 hover:bg-cyan-400 disabled:opacity-45"
           >
             <Play className="h-3.5 w-3.5 fill-current" />
             <span>Chạy Case {workflow.caseId}</span>
@@ -407,7 +470,7 @@ function FlowCanvasInner({
 
       {/* Kahn Cycle Validator Banner */}
       {!kahn.valid ? (
-        <div className="flex items-center gap-2 border-b border-rose-500/40 bg-rose-500/15 px-3.5 py-2 text-xs text-rose-100">
+        <div className="flex shrink-0 items-center gap-2 border-b border-rose-500/40 bg-rose-500/15 px-3.5 py-2 text-xs text-rose-100">
           <AlertOctagon className="h-4 w-4 shrink-0 text-rose-400" />
           <span>
             <strong>Kahn Cycle Validator phát hiện vòng lặp (DAG bị chặn):</strong> Đồ thị có chu trình tại node{' '}
@@ -416,7 +479,7 @@ function FlowCanvasInner({
           </span>
         </div>
       ) : (
-        <div className="flex items-center justify-between border-b border-[#182030] bg-[#0A0D14] px-3.5 py-1 text-[11px] text-slate-400">
+        <div className="flex shrink-0 items-center justify-between border-b border-[#182030] bg-[#0A0D14] px-3.5 py-1 text-[11px] text-slate-400">
           <span className="flex items-center gap-1.5 text-emerald-400/90">
             <CheckCircle2 className="h-3 w-3" />
             Kahn DAG Acyclic hợp lệ ({graph.nodes.length} node)
@@ -427,10 +490,11 @@ function FlowCanvasInner({
         </div>
       )}
 
-      {/* React Flow Viewport */}
+      {/* React Flow Viewport — Explicit non-zero dimensions guaranteed */}
       <div
         ref={wrapperRef}
-        className="relative min-h-0 flex-1"
+        className="relative min-h-[540px] w-full flex-1"
+        style={{ width: '100%', height: '100%', minHeight: 540 }}
         onDragOver={handleDragOver}
         onDrop={handleDrop}
       >
@@ -444,7 +508,7 @@ function FlowCanvasInner({
           onNodeClick={(_, node) => onSelectNode(node.id)}
           onPaneClick={() => onSelectNode(null)}
           fitView
-          fitViewOptions={{ padding: 0.2 }}
+          fitViewOptions={{ padding: 0.16, maxZoom: 1 }}
           minZoom={0.25}
           maxZoom={1.7}
           colorMode="dark"

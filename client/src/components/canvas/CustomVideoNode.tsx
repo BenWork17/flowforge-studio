@@ -161,7 +161,6 @@ export const CustomVideoNode = memo(function CustomVideoNode({
         <Handle
           type="target"
           position={Position.Left}
-          id="in"
           className="!h-3 !w-3 !border-2 !border-[#080A0F] !bg-slate-400 hover:!bg-cyan-400"
         />
       )}
@@ -281,7 +280,6 @@ export const CustomVideoNode = memo(function CustomVideoNode({
         <Handle
           type="source"
           position={Position.Right}
-          id="out"
           className="!h-3 !w-3 !border-2 !border-[#080A0F] !bg-cyan-400"
         />
       )}
