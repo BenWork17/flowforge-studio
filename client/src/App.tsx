@@ -1,20 +1,63 @@
-import React from 'react';
+import React, { Suspense, lazy } from 'react';
+import { AppShell } from '@/components/layout/AppShell';
+import { useRoute } from '@/lib/router';
+import { CasesPage } from '@/pages/CasesPage';
+
+const StudioPage = lazy(() =>
+  import('@/pages/StudioPage').then((m) => ({ default: m.StudioPage })),
+);
+const ChannelsPage = lazy(() =>
+  import('@/pages/ChannelsPage').then((m) => ({ default: m.ChannelsPage })),
+);
+const BiblePage = lazy(() =>
+  import('@/pages/BiblePage').then((m) => ({ default: m.BiblePage })),
+);
+const BridgeQaPage = lazy(() =>
+  import('@/pages/BridgeQaPage').then((m) => ({ default: m.BridgeQaPage })),
+);
+const DistributionPage = lazy(() =>
+  import('@/pages/DistributionPage').then((m) => ({ default: m.DistributionPage })),
+);
+const SettingsPage = lazy(() =>
+  import('@/pages/SettingsPage').then((m) => ({ default: m.SettingsPage })),
+);
+
+function RouteLoader(): React.ReactElement {
+  return (
+    <div className="flex h-full items-center justify-center p-10 text-xs text-slate-400">
+      Đang tải màn hình Studio...
+    </div>
+  );
+}
 
 export function App(): React.ReactElement {
+  const route = useRoute();
+
+  const renderPage = (): React.ReactElement => {
+    switch (route.path) {
+      case '/cases':
+        return <CasesPage />;
+      case '/studio':
+        return <StudioPage />;
+      case '/channels':
+        return <ChannelsPage />;
+      case '/bible':
+        return <BiblePage />;
+      case '/bridge':
+        return <BridgeQaPage />;
+      case '/distribution':
+        return <DistributionPage />;
+      case '/settings':
+        return <SettingsPage />;
+      default:
+        return <CasesPage />;
+    }
+  };
+
   return (
-    <main className="min-h-screen flex items-center justify-center bg-slate-950 text-slate-100 p-6">
-      <div className="max-w-lg w-full rounded-2xl border border-slate-800 bg-slate-900/70 p-8 shadow-xl">
-        <p className="text-xs font-semibold uppercase tracking-widest text-indigo-400">
-          FlowForge Studio
-        </p>
-        <h1 className="mt-2 text-2xl font-bold text-white">
-          Multi-Agent Google Flow &amp; Video Orchestrator
-        </h1>
-        <p className="mt-3 text-sm text-slate-400">
-          Backend &amp; shared core scaffold initialized. Full 7-screen studio UI is mounted here.
-        </p>
-      </div>
-    </main>
+    <AppShell>
+      <Suspense fallback={<RouteLoader />}>{renderPage()}</Suspense>
+    </AppShell>
   );
 }
 
