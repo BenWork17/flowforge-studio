@@ -46,7 +46,7 @@ export const PRICING_2026 = {
     trackLabel: 'Track B — Vertex AI GA (Express Mode / GCP ADC)',
     // NOTE: Gemini Developer API veo-3.1-*-preview shut down 2026-10-22
     veoPerSecUsd: {
-      'veo-3.1-lite-generate-001': { '720p': 0.05 },
+      'veo-3.1-lite-generate-001': { '720p': 0.05, '1080p': 0.08 },
       'veo-3.1-fast-generate-001': { '720p': 0.1, '1080p': 0.12 },
       'veo-3.1-generate-001': { '720p': 0.4, '1080p': 0.4, '4k': 0.6 },
     },
@@ -548,7 +548,7 @@ export function validateShotParameters(input: ShotValidationInput): ShotValidati
     });
   }
 
-  // AUDIO-006: Vietnamese Audio Mode & C6 Muted Video Guard
+  // AUDIO-006: Vietnamese Audio Mode, Dialogue Leak & C6 Muted Video Guard
   if (input.audioMode === 'native_dialogue_hero' && input.durationSec > 6) {
     issues.push({
       code: 'NATIVE_DIALOGUE_DURATION_EXCEEDED',
@@ -558,6 +558,29 @@ export function validateShotParameters(input: ShotValidationInput): ShotValidati
         'Chế độ native_dialogue_hero chỉ được phép cho cận cảnh ≤6 giây 1 người nói để tránh lệch thanh điệu TV và mất lip-sync.',
       fixHint: 'Rút ngắn shot xuống ≤6s hoặc chuyển về voiceover_first (Gemini 3.8 TTS).',
     });
+  }
+  if (input.audioMode === 'voiceover_first') {
+    const hasExplicitNoLipSync =
+      /\b(no\s+spoken\s+dialogue|no\s+lip\s*(sync|movement)|silent\s+lips|không\s+mấp\s+máy\s+môi)\b/i.test(
+        input.promptText,
+      );
+    const hasDialogueLeak =
+      /[“"'][^"”']{4,}[”"']/.test(input.promptText) ||
+      (!hasExplicitNoLipSync &&
+        /\b(speaks\s+directly|lip[\s-]?sync|says\s+to\s+camera|dialogue\s*:|mấp\s+máy\s+môi|nói\s+thẳng\s+vào\s+camera)\b/i.test(
+          input.promptText,
+        ));
+    if (hasDialogueLeak) {
+      issues.push({
+        code: 'VOICEOVER_FIRST_DIALOGUE_LEAK',
+        severity: 'warning',
+        field: 'promptText',
+        message:
+          'Phát hiện dấu hiệu lời thoại / yêu cầu lip-sync trong prompt ở chế độ voiceover_first — dễ gây bẫy double-audio và sai 6 thanh điệu tiếng Việt.',
+        fixHint:
+          'Xóa câu thoại khỏi prompt video, giữ giọng đọc ở Gemini 3.8 TTS và thêm "ambient SFX only, no spoken dialogue or lip movement".',
+      });
+    }
   }
   if (
     input.caseId === 'C6' &&
@@ -718,6 +741,21 @@ export function validateCompliance(req: ComplianceAuditRequest): ComplianceAudit
         fixHint: 'Bật containsSyntheticMedia = true.',
       });
     }
+  } else if (
+    (req.platform === 'tiktok' ||
+      req.platform === 'instagram_reels' ||
+      req.platform === 'facebook_reels') &&
+    !disclosure.isAigc
+  ) {
+    const msg = `Nền tảng ${req.platform} yêu cầu bật nhãn AI (is_aigc / is_ai_generated = true) kể cả với video AI phi thương mại.`;
+    blockedReasons.push(msg);
+    issues.push({
+      code: 'SOCIAL_MISSING_AIGC_DISCLOSURE',
+      severity: 'error',
+      field: 'commercialDisclosure.isAigc',
+      message: msg,
+      fixHint: 'Bật commercialDisclosure.isAigc = true trước khi phát hành lên TikTok / Reels.',
+    });
   }
 
   // 2. FTC 16 CFR Part 465 Fake First-Person Testimonial Hard-Block
