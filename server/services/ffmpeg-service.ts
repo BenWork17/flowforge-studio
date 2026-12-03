@@ -39,6 +39,24 @@ export function toArtifactUrl(artifactsDir: string, absoluteFilePath: string): s
   return `/api/artifacts/${relPosix}`;
 }
 
+function resolveDrawtextFontPrefix(): string | null {
+  const candidates = [
+    'C:\\Windows\\Fonts\\arial.ttf',
+    'C:\\Windows\\Fonts\\segoeui.ttf',
+    'C:\\Windows\\Fonts\\tahoma.ttf',
+    'C:\\Windows\\Fonts\\consola.ttf',
+    '/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf',
+    '/System/Library/Fonts/Supplemental/Arial.ttf',
+  ];
+  for (const fontPath of candidates) {
+    if (fs.existsSync(fontPath)) {
+      const escaped = fontPath.replace(/\\/g, '/').replace(/:/g, '\\:');
+      return `fontfile='${escaped}':`;
+    }
+  }
+  return null;
+}
+
 function escapeDrawtext(text: string): string {
   // Keep ASCII-safe characters for Windows drawtext without fontconfig path surprises
   const safe = text
@@ -186,12 +204,18 @@ export async function generateSampleTake(opts: GenerateSampleTakeOptions): Promi
   const titleText = escapeDrawtext(opts.label);
   const subText = escapeDrawtext(opts.subLabel ?? 'FlowForge Local FFmpeg Sample');
 
-  const vf = [
+  const fontPrefix = resolveDrawtextFontPrefix();
+  const vfParts = [
     `drawbox=x=24:y=24:w=iw-48:h=ih-48:color=0x06b6d4@0.45:t=2`,
     `drawbox=x=0:y=ih*0.38:w=iw:h=110:color=0x020617@0.75:t=fill`,
-    `drawtext=text='${titleText}':fontcolor=white:fontsize=28:x=(w-text_w)/2:y=(h*0.42)`,
-    `drawtext=text='${subText}':fontcolor=0x38bdf8:fontsize=16:x=(w-text_w)/2:y=(h*0.42)+40`,
-  ].join(',');
+  ];
+  if (fontPrefix) {
+    vfParts.push(
+      `drawtext=${fontPrefix}text='${titleText}':fontcolor=white:fontsize=28:x=(w-text_w)/2:y=(h*0.42)`,
+      `drawtext=${fontPrefix}text='${subText}':fontcolor=0x38bdf8:fontsize=16:x=(w-text_w)/2:y=(h*0.42)+40`,
+    );
+  }
+  const vf = vfParts.join(',');
 
   const args = [
     '-y',
@@ -293,14 +317,16 @@ export async function generateDemoContactSheetGrid(opts: {
   const layoutEntries: string[] = [];
   const safeSubject = escapeDrawtext(opts.subjectLabel);
 
+  const fontPrefix = resolveDrawtextFontPrefix();
   for (let i = 0; i < tileCount; i++) {
     const color = palette[i % palette.length]!;
     args.push('-f', 'lavfi', '-i', `color=c=${color}:s=${tileW}x${tileH}:d=1`);
 
     const tileText = escapeDrawtext(`${i + 1}. ${angleLabels[i] ?? `TILE ${i + 1}`}`);
-    filterParts.push(
-      `[${i}:v]drawbox=x=8:y=8:w=iw-16:h=ih-16:color=0x38bdf8@0.6:t=2,drawtext=text='${tileText}':fontcolor=white:fontsize=20:x=(w-text_w)/2:y=ih/2-20,drawtext=text='${safeSubject}':fontcolor=0x94a3b8:fontsize=14:x=(w-text_w)/2:y=ih/2+16[v${i}]`,
-    );
+    const tileFilter = fontPrefix
+      ? `[${i}:v]drawbox=x=8:y=8:w=iw-16:h=ih-16:color=0x38bdf8@0.6:t=2,drawtext=${fontPrefix}text='${tileText}':fontcolor=white:fontsize=20:x=(w-text_w)/2:y=(h/2)-20,drawtext=${fontPrefix}text='${safeSubject}':fontcolor=0x94a3b8:fontsize=14:x=(w-text_w)/2:y=(h/2)+16[v${i}]`
+      : `[${i}:v]drawbox=x=8:y=8:w=iw-16:h=ih-16:color=0x38bdf8@0.6:t=2[v${i}]`;
+    filterParts.push(tileFilter);
     xstackInputs.push(`[v${i}]`);
     const r = Math.floor(i / cols);
     const c = i % cols;
@@ -455,7 +481,7 @@ export async function extractLocalSceneCuts(
       videoPath,
       '-vf',
       `select='gt(scene,${clampedThreshold})',showinfo`,
-      '-vsync',
+      '-fps_mode',
       'vfr',
       '-f',
       'null',
@@ -686,13 +712,23 @@ export async function concatVideosNormalized(opts: {
   const concatInputs: string[] = [];
 
   for (let i = 0; i < opts.inputPaths.length; i++) {
-    args.push('-i', opts.inputPaths[i]!);
+    const inputPath = opts.inputPaths[i]!;
+    const meta = await probeMedia(inputPath);
+    const clipDuration = Math.max(0.5, meta.durationSec || 2);
+    args.push('-i', inputPath);
     filterSegments.push(
       `[${i}:v]scale=${width}:${height}:force_original_aspect_ratio=decrease,pad=${width}:${height}:(ow-iw)/2:(oh-ih)/2:color=black,fps=24,setsar=1[v${i}]`,
     );
-    filterSegments.push(
-      `[${i}:a]aformat=sample_fmts=fltp:sample_rates=44100:channel_layouts=stereo[a${i}]`,
-    );
+    if (meta.hasAudio) {
+      filterSegments.push(
+        `[${i}:a]aformat=sample_fmts=fltp:sample_rates=44100:channel_layouts=stereo[a${i}]`,
+      );
+    } else {
+      // Safe fallback for video-only clips (Google Flow UI / Veo video-only exports)
+      filterSegments.push(
+        `anullsrc=r=44100:cl=stereo:d=${clipDuration},aformat=sample_fmts=fltp:sample_rates=44100:channel_layouts=stereo[a${i}]`,
+      );
+    }
     concatInputs.push(`[v${i}][a${i}]`);
   }
 

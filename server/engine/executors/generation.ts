@@ -435,12 +435,18 @@ export async function executeApiVideoGenerator(
     }
 
     if (!usedLive) {
+      const sampleTier: '360p' | '720p' | '1080p' =
+        mode === 'omni_standalone_upscale' || mode === 'veo_standard_master'
+          ? '720p'
+          : resolution === '360p'
+            ? '360p'
+            : '360p';
       await generateSampleTake({
         outPath: outMp4,
         label: job.label,
         subLabel: `${modelId} | ${resolution} | ${ctx.executionMode}`,
         aspectRatio: job.aspectRatio,
-        resolutionTier: resolution === '360p' ? '360p' : '360p',
+        resolutionTier: sampleTier,
         durationSec: job.durationSec,
         backgroundColor: colors[i % colors.length],
         toneHz: 330 + i * 55,

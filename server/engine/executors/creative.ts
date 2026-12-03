@@ -106,9 +106,30 @@ export async function executeBibleStateLoader(
         | undefined)
     : undefined;
 
-  const stateIn = episode
+  let stateIn = episode
     ? safeJson<EpisodeStateLedger | null>(episode.state_in_json, null)
     : null;
+
+  // In multi-episode batch runs (Phase A sequential chain), inherit the previous episode's
+  // freshly generated `state_out_json` directly into Episode N+1 if it is newer!
+  if (episode && ctx.run.batchRunId) {
+    const prevEp = ctx.db
+      .prepare(
+        'SELECT state_out_json FROM episodes WHERE series_id = ? AND episode_number = ? LIMIT 1',
+      )
+      .get(String(episode.series_id), Number(episode.episode_number) - 1) as
+      | { state_out_json?: string | null }
+      | undefined;
+    if (prevEp?.state_out_json) {
+      const prevStateOut = safeJson<EpisodeStateLedger | null>(prevEp.state_out_json, null);
+      if (prevStateOut) {
+        stateIn = prevStateOut;
+        ctx.db
+          .prepare('UPDATE episodes SET state_in_json = ?, updated_at = ? WHERE id = ?')
+          .run(JSON.stringify(prevStateOut), new Date().toISOString(), String(episode.id));
+      }
+    }
+  }
 
   const refCount = assets.length;
   ctx.log(
@@ -270,11 +291,24 @@ export async function executeStoryScriptAgent(
     cliffhangerHook: beats[beats.length - 1]?.narration ?? existingHook,
   };
 
-  // During Batch Phase A, persist draft state_out on episode if absent so Episode N+1 inherits continuity cleanly
+  // During Batch Phase A, persist draft state_out on Episode N and chain into Episode N+1 (draft)
   if (episodeId && ctx.run.batchRunId) {
+    const nowBatch = new Date().toISOString();
     ctx.db
-      .prepare('UPDATE episodes SET state_out_json = COALESCE(state_out_json, ?), updated_at = ? WHERE id = ?')
-      .run(JSON.stringify(stateOutDraft), new Date().toISOString(), episodeId);
+      .prepare('UPDATE episodes SET state_out_json = ?, updated_at = ? WHERE id = ?')
+      .run(JSON.stringify(stateOutDraft), nowBatch, episodeId);
+    if (episode) {
+      ctx.db
+        .prepare(
+          "UPDATE episodes SET state_in_json = ?, updated_at = ? WHERE series_id = ? AND episode_number = ? AND status = 'draft'",
+        )
+        .run(
+          JSON.stringify(stateOutDraft),
+          nowBatch,
+          String(episode.series_id),
+          Number(episode.episode_number) + 1,
+        );
+    }
   }
 
   ctx.log(

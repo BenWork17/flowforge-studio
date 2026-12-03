@@ -136,6 +136,16 @@ const SAFETY_REFRAMING_RULES: Array<{
     replacement: 'exact locked product from product_plate reference image, preserve original packaging unmodified',
     reason: 'C3 Zero-Redescription: không viết lại chữ nhãn bằng text prompt khi đã khóa Product Plate.',
   },
+  {
+    pattern: /\b(young\s+(boy|girl)|little\s+child|small\s+kid)\b/gi,
+    replacement: 'youthful adult traveler in traditional attire',
+    reason: 'Chặn false-positive bộ lọc an toàn độ tuổi trên Google Flow / Veo 3.1.',
+  },
+  {
+    pattern: /\b(fierce\s+fight|brutal\s+clash|deadly\s+strike|swords\s+clashing)\b/gi,
+    replacement: 'dramatic historical tactical maneuver through swirling river mist',
+    reason: 'Semantic cinematic reframing cho cảnh lịch sử/hành động tránh bị chặn bởi safety filter.',
+  },
 ];
 
 export async function validateAndRepairPromptDna(
@@ -235,9 +245,17 @@ export async function validateAndRepairPromptDna(
   };
 
   const adapter = new DualGoogleAiAdapter(overrideDataDir);
-  const mode: 'dry_run' | 'live_gemini' = adapter.getCredentialStatus().hasGeminiApiKey
-    ? 'live_gemini'
-    : 'dry_run';
+  let mode: 'dry_run' | 'live_gemini' = 'dry_run';
+  if (adapter.getCredentialStatus().hasGeminiApiKey && req.autoRepairSafety) {
+    const liveRefined = await adapter.generateTextLive(
+      `Refine this video generation prompt into 1 concise Veo/Omni-safe cinematic English sentence without adding spoken dialogue or rewriting locked packaging labels:\n${repairedPrompt}`,
+    );
+    if (liveRefined && liveRefined.trim().length > 10) {
+      repairedPrompt = liveRefined.trim();
+      promptDna.compiledPrompt = repairedPrompt;
+      mode = 'live_gemini';
+    }
+  }
 
   recordAiAssistLog(db, {
     feature: 'prompt_dna_validate_repair',
@@ -382,9 +400,26 @@ export async function diagnoseHook3Seconds(
   }
 
   const adapter = new DualGoogleAiAdapter(overrideDataDir);
+  let liveUsed = false;
+  if (adapter.getCredentialStatus().hasGeminiApiKey) {
+    const liveSuggestion = await adapter.generateTextLive(
+      `Write 1 punchy Vietnamese 3-second video hook (<=11 words, immediate visual action, no greeting) for niche "${req.niche}" based on: "${firstSentence}". Return text only.`,
+    );
+    if (liveSuggestion && liveSuggestion.trim().length > 4) {
+      const cleaned = liveSuggestion.trim().replace(/^["']|["']$/g, '');
+      variants[0] = {
+        ...variants[0]!,
+        angle: 'Gemini Live Hook (0.0s)',
+        text: cleaned,
+        estimatedWords: tokenizeNormalizedWords(cleaned).length,
+      };
+      liveUsed = true;
+    }
+  }
+
   recordAiAssistLog(db, {
     feature: 'hook_doctor_3s',
-    mode: adapter.getCredentialStatus().hasGeminiApiKey ? 'live_gemini' : 'dry_run',
+    mode: liveUsed ? 'live_gemini' : 'dry_run',
     entityType: 'episode',
     entityId: req.episodeId ?? 'ad_hoc',
     inputSummary: firstSentence.slice(0, 160),
