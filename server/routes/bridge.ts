@@ -14,11 +14,12 @@ import {
 import { resolveDataPaths } from '../db/client';
 import { auditRenderTakeHonest } from '../services/ai-copilot-service';
 import {
+  assertSafePathWithin,
   extractLastFrame,
   generateSampleTake,
   probeMedia,
   sanitizeSlug,
-  toArtifactUrl,
+  toArtifactUrlIfWithin,
 } from '../services/ffmpeg-service';
 import {
   buildFlowProductionPackZip,
@@ -40,8 +41,8 @@ function mapTakeRow(row: Record<string, unknown>, artifactsDir: string): RenderT
 } {
   const fp = String(row.file_path ?? '');
   const lf = row.last_frame_path ? String(row.last_frame_path) : null;
-  const videoUrl = fp.startsWith(artifactsDir) ? toArtifactUrl(artifactsDir, fp) : '';
-  const lastFrameUrl = lf && lf.startsWith(artifactsDir) ? toArtifactUrl(artifactsDir, lf) : null;
+  const videoUrl = toArtifactUrlIfWithin(artifactsDir, fp) ?? '';
+  const lastFrameUrl = toArtifactUrlIfWithin(artifactsDir, lf);
   return {
     id: String(row.id),
     shotId: String(row.shot_id),
@@ -70,7 +71,7 @@ function mapShotWithTakes(
 ): Shot & { takes: Array<RenderTake & { videoUrl: string; lastFrameUrl: string | null }> } {
   const shotId = String(shotRow.id);
   const takeRows = db
-    .prepare('SELECT * FROM render_takes WHERE shot_id = ? ORDER BY take_number DESC')
+    .prepare('SELECT * FROM render_takes WHERE shot_id = ? ORDER BY take_number ASC')
     .all(shotId) as Array<Record<string, unknown>>;
 
   return {
@@ -388,11 +389,21 @@ export function createBridgeRoutes(db: DatabaseSync, overrideDataDir?: string): 
               .get(run.episode_id) as { id?: string } | undefined
           )?.id ?? ''
         : '');
-    if (!shotId || !body.inboxFilePath || !fs.existsSync(body.inboxFilePath)) {
-      return c.json({ error: 'Missing shotId or valid inboxFilePath.' }, 400);
+    if (!shotId || !body.inboxFilePath) {
+      return c.json({ error: 'Missing shotId or inboxFilePath.' }, 400);
+    }
+    const { dataDir } = resolveDataPaths(overrideDataDir);
+    let safeInboxPath: string;
+    try {
+      safeInboxPath = assertSafePathWithin(dataDir, body.inboxFilePath);
+    } catch {
+      return c.json({ error: 'Forbidden path traversal: inboxFilePath must reside inside dataDir.' }, 403);
+    }
+    if (!fs.existsSync(safeInboxPath)) {
+      return c.json({ error: 'Inbox file does not exist.' }, 404);
     }
     try {
-      const res = await ingestVideoForShot(shotId, body.inboxFilePath, path.basename(body.inboxFilePath));
+      const res = await ingestVideoForShot(shotId, safeInboxPath, path.basename(safeInboxPath));
       return c.json(res, 201);
     } catch (err) {
       return c.json({ error: err instanceof Error ? err.message : String(err) }, 400);
@@ -416,11 +427,21 @@ export function createBridgeRoutes(db: DatabaseSync, overrideDataDir?: string): 
       }
     }
     const body = (await c.req.json().catch(() => ({}))) as { filePath?: string };
-    if (!body.filePath || !fs.existsSync(body.filePath)) {
-      return c.json({ error: 'File path does not exist.' }, 400);
+    if (!body.filePath) {
+      return c.json({ error: 'Missing filePath.' }, 400);
+    }
+    const { dataDir } = resolveDataPaths(overrideDataDir);
+    let safeFilePath: string;
+    try {
+      safeFilePath = assertSafePathWithin(dataDir, body.filePath);
+    } catch {
+      return c.json({ error: 'Forbidden path traversal: filePath must reside inside dataDir.' }, 403);
+    }
+    if (!fs.existsSync(safeFilePath)) {
+      return c.json({ error: 'File path does not exist.' }, 404);
     }
     try {
-      const res = await ingestVideoForShot(shotId, body.filePath, path.basename(body.filePath));
+      const res = await ingestVideoForShot(shotId, safeFilePath, path.basename(safeFilePath));
       return c.json(res, 201);
     } catch (err) {
       return c.json({ error: err instanceof Error ? err.message : String(err) }, 400);
@@ -437,7 +458,7 @@ export function createBridgeRoutes(db: DatabaseSync, overrideDataDir?: string): 
     }
     try {
       const rubric = await auditRenderTakeHonest(db, takeId, parsed.data, overrideDataDir);
-      return c.json({ takeId, rubric });
+      return c.json({ takeId, rubric, audit: rubric });
     } catch (err) {
       return c.json({ error: err instanceof Error ? err.message : String(err) }, 404);
     }

@@ -14,7 +14,7 @@ import {
   runComplianceAuditWithDb,
   runPostMortemAnalyticsLoop,
 } from '../services/ai-copilot-service';
-import { toArtifactUrl } from '../services/ffmpeg-service';
+import { toArtifactUrlIfWithin } from '../services/ffmpeg-service';
 import {
   buildPublishKitZip,
   dispatchDistributionJob,
@@ -80,16 +80,12 @@ export function createDistributionRoutes(db: DatabaseSync, overrideDataDir?: str
       const effectiveSrtPath = mapped.srtPath || (ep?.srt_path ?? null);
 
       const videoUrl =
-        effectiveVideoPath &&
-        fs.existsSync(effectiveVideoPath) &&
-        effectiveVideoPath.startsWith(artifactsDir)
-          ? toArtifactUrl(artifactsDir, effectiveVideoPath)
+        effectiveVideoPath && fs.existsSync(effectiveVideoPath)
+          ? toArtifactUrlIfWithin(artifactsDir, effectiveVideoPath)
           : null;
       const srtUrl =
-        effectiveSrtPath &&
-        fs.existsSync(effectiveSrtPath) &&
-        effectiveSrtPath.startsWith(artifactsDir)
-          ? toArtifactUrl(artifactsDir, effectiveSrtPath)
+        effectiveSrtPath && fs.existsSync(effectiveSrtPath)
+          ? toArtifactUrlIfWithin(artifactsDir, effectiveSrtPath)
           : null;
 
       return {

@@ -194,7 +194,7 @@ describe('End-to-End Hono API Integration Tests (10 Anti-Fake-Demo Criteria)', (
       const traversalRes = await app.request('/api/artifacts/..%2F..%2Fpackage.json');
       expect([400, 403, 404]).toContain(traversalRes.status);
 
-      // 6. Honest Continuity Drift Audit in Dry-Run (ffprobe real, visionScored: false!)
+      // 6. Honest Continuity Drift Audit in Dry-Run (ffprobe real, visionScored: false! Returns BOTH rubric and audit!)
       const auditRes = await app.request(`/api/bridge/takes/${takeId}/audit`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
@@ -206,16 +206,66 @@ describe('End-to-End Hono API Integration Tests (10 Anti-Fake-Demo Criteria)', (
       expect(auditRes.status).toBe(200);
       const auditBody = (await auditRes.json()) as {
         rubric: { mode: string; visionScored: boolean; ffprobeMetrics: { width: number } | null };
+        audit: { mode: string; visionScored: boolean; overallScore: number | null; honestNotice: string };
       };
       expect(auditBody.rubric.mode).toBe('dry_run_ffprobe_manual');
       expect(auditBody.rubric.visionScored).toBe(false);
       expect(auditBody.rubric.ffprobeMetrics?.width).toBeGreaterThan(0);
+      expect(auditBody.audit.mode).toBe('dry_run_ffprobe_manual');
+      expect(auditBody.audit.overallScore).toBe(8.5);
+      expect(auditBody.audit.honestNotice).toBeTruthy();
 
-      // 7. Approve take
-      const approveRes = await app.request(`/api/bridge/takes/${takeId}/approve`, {
+      // Verify reroll + second take orders takes ASC so last element is take #2!
+      const rerollRes = await app.request(`/api/bridge/takes/${takeId}/reroll`, { method: 'POST' });
+      expect(rerollRes.status).toBe(200);
+      const take2Res = await app.request(`/api/bridge/runs/${runId}/generate-sample-take`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({}),
+      });
+      expect(take2Res.status).toBe(201);
+      const take2Id = ((await take2Res.json()) as { take: { id: string } }).take.id;
+
+      const qAfterReroll = (await (await app.request('/api/bridge/queue')).json()) as {
+        queue: Array<{ runId: string; shots: Array<{ takes: Array<{ id: string; takeNumber: number }> }> }>;
+      };
+      const shotTakes = qAfterReroll.queue.find((q) => q.runId === runId)?.shots[0]?.takes ?? [];
+      expect(shotTakes.length).toBeGreaterThanOrEqual(2);
+      expect(shotTakes[shotTakes.length - 1]?.id).toBe(take2Id);
+      expect(shotTakes[shotTakes.length - 1]?.takeNumber).toBe(2);
+
+      // 7. Approve latest take (v2)
+      const approveRes = await app.request(`/api/bridge/takes/${take2Id}/approve`, {
         method: 'POST',
       });
       expect(approveRes.status).toBe(200);
+
+      // Verify workflowId filter on GET /api/runs isolates C2 runs from C3 runs
+      const filteredRuns = (await (
+        await app.request('/api/runs?workflowId=wf_c3_coffee_ugc')
+      ).json()) as { runs: Array<{ id: string; workflowId: string }> };
+      expect(filteredRuns.runs.every((r) => r.workflowId === 'wf_c3_coffee_ugc')).toBe(true);
+      expect(filteredRuns.runs.some((r) => r.id === runId)).toBe(false);
+
+      // Verify JSON path traversal guards on /api/ai/reference/extract-dna and /api/bridge/runs/:id/upload-take
+      const aiTrav = await app.request('/api/ai/reference/extract-dna', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          sourceType: 'local_mp4',
+          localFilePath: path.resolve(process.cwd(), 'package.json'),
+        }),
+      });
+      expect(aiTrav.status).toBe(403);
+
+      const bridgeTrav = await app.request(`/api/bridge/runs/${runId}/upload-take`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          inboxFilePath: path.resolve(process.cwd(), 'package.json'),
+        }),
+      });
+      expect(bridgeTrav.status).toBe(403);
     } finally {
       db.close();
     }
@@ -265,13 +315,23 @@ describe('End-to-End Hono API Integration Tests (10 Anti-Fake-Demo Criteria)', (
   it('builds & slices 2x2 Contact Sheet PNGs via /api/bible endpoints and runs C3 Matrix & C5 Zero-Gen workflows', async () => {
     const { db, app } = createIsolatedApp();
     try {
-      // Bible 2x2 Demo Grid -> FFmpeg Crop Slicer
+      // Bible 2x2 Demo Grid (auto-slices by default for /bible 1-click button!) + explicit slice-grid
       const gridRes = await app.request('/api/bible/assets/asset_linh_char/demo-grid', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ gridLayout: '2x2' }),
       });
       expect(gridRes.status).toBe(200);
+      const gridBody = (await gridRes.json()) as {
+        slicedAssets: Array<{ previewUrl: string }>;
+        refCeilingWarning: string;
+        veoMaxRefs: number;
+        omniMaxRefs: number;
+      };
+      expect(gridBody.slicedAssets).toHaveLength(4);
+      expect(gridBody.refCeilingWarning).toBeTruthy();
+      expect(gridBody.veoMaxRefs).toBe(3);
+      expect(gridBody.omniMaxRefs).toBe(6);
 
       const sliceRes = await app.request('/api/bible/assets/asset_linh_char/slice-grid', {
         method: 'POST',

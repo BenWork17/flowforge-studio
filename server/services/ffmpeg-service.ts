@@ -26,7 +26,9 @@ export function sanitizeSlug(input: string, fallback = 'item'): string {
 export function assertSafePathWithin(baseDir: string, targetPath: string): string {
   const resolvedBase = path.resolve(baseDir);
   const resolvedTarget = path.resolve(targetPath);
-  const rel = path.relative(resolvedBase, resolvedTarget);
+  const normBase = process.platform === 'win32' ? resolvedBase.toLowerCase() : resolvedBase;
+  const normTarget = process.platform === 'win32' ? resolvedTarget.toLowerCase() : resolvedTarget;
+  const rel = path.relative(normBase, normTarget);
   if (rel.startsWith('..') || path.isAbsolute(rel)) {
     throw new Error(`Security error: path "${targetPath}" escapes base directory "${resolvedBase}".`);
   }
@@ -37,6 +39,18 @@ export function toArtifactUrl(artifactsDir: string, absoluteFilePath: string): s
   const safePath = assertSafePathWithin(artifactsDir, absoluteFilePath);
   const relPosix = path.relative(path.resolve(artifactsDir), safePath).split(path.sep).join('/');
   return `/api/artifacts/${relPosix}`;
+}
+
+export function toArtifactUrlIfWithin(
+  artifactsDir: string,
+  filePath: string | null | undefined,
+): string | null {
+  if (!filePath || !filePath.trim()) return null;
+  try {
+    return toArtifactUrl(artifactsDir, filePath);
+  } catch {
+    return null;
+  }
 }
 
 function resolveDrawtextFontPrefix(): string | null {

@@ -349,10 +349,24 @@ export function createBibleRoutes(db: DatabaseSync, overrideDataDir?: string): {
   // Mount under BOTH `/api/bibles/...` AND `/api/bible/...` for 100% FE compatibility
   for (const router of [biblesApp, bibleAliasApp]) {
     router.post('/assets/:id/demo-grid', async (c) => {
+      const assetId = c.req.param('id');
       const body = (await c.req.json().catch(() => ({}))) as Record<string, unknown>;
       const layout = body.gridLayout === '3x3' ? '3x3' : '2x2';
-      const res = await handleDemoGridForAsset(c.req.param('id'), layout);
-      return c.json(res.json, res.status);
+      const demoRes = await handleDemoGridForAsset(assetId, layout);
+      if (demoRes.status !== 200) {
+        return c.json(demoRes.json, demoRes.status);
+      }
+      if (body.autoSlice === false) {
+        return c.json(demoRes.json, 200);
+      }
+      const sliceRes = await handleSliceGridForAsset(assetId, {
+        gridLayout: layout,
+        tileLabels: body.tileLabels,
+      });
+      if (sliceRes.status !== 200) {
+        return c.json(sliceRes.json, sliceRes.status);
+      }
+      return c.json({ ...demoRes.json, ...sliceRes.json }, 200);
     });
 
     router.post('/assets/:id/slice-grid', async (c) => {

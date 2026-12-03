@@ -19,9 +19,14 @@ export function createRunsRoutes(
 
   app.get('/', (c) => {
     const limit = Math.min(100, Math.max(1, Number(c.req.query('limit') ?? 40) || 40));
-    const rows = db
-      .prepare('SELECT * FROM workflow_runs ORDER BY created_at DESC LIMIT ?')
-      .all(limit) as Array<Record<string, unknown>>;
+    const workflowId = c.req.query('workflowId')?.trim();
+    const rows = workflowId
+      ? (db
+          .prepare('SELECT * FROM workflow_runs WHERE workflow_id = ? ORDER BY created_at DESC LIMIT ?')
+          .all(workflowId, limit) as Array<Record<string, unknown>>)
+      : (db
+          .prepare('SELECT * FROM workflow_runs ORDER BY created_at DESC LIMIT ?')
+          .all(limit) as Array<Record<string, unknown>>);
     const runs = rows.map(mapRunRow);
     const pausedRow = db
       .prepare("SELECT COUNT(*) AS c FROM node_executions WHERE status = 'paused_human'")

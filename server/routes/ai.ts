@@ -18,7 +18,7 @@ import {
   runComplianceAuditWithDb,
   validateAndRepairPromptDna,
 } from '../services/ai-copilot-service';
-import { sanitizeSlug } from '../services/ffmpeg-service';
+import { assertSafePathWithin, sanitizeSlug } from '../services/ffmpeg-service';
 
 export function createAiRoutes(db: DatabaseSync, overrideDataDir?: string): Hono {
   const app = new Hono();
@@ -112,6 +112,17 @@ export function createAiRoutes(db: DatabaseSync, overrideDataDir?: string): Hono
     const parsed = ExtractReferenceDnaRequestSchema.safeParse(body);
     if (!parsed.success) {
       return c.json({ error: 'Invalid reference DNA request', details: parsed.error.flatten() }, 400);
+    }
+    if (parsed.data.sourceType === 'local_mp4' && parsed.data.localFilePath?.trim()) {
+      const { dataDir } = resolveDataPaths(overrideDataDir);
+      try {
+        parsed.data.localFilePath = assertSafePathWithin(dataDir, parsed.data.localFilePath);
+      } catch {
+        return c.json(
+          { error: 'Forbidden path traversal: localFilePath must reside inside dataDir.' },
+          403,
+        );
+      }
     }
     try {
       const result = await extractReferenceShotDna(db, parsed.data, overrideDataDir);
