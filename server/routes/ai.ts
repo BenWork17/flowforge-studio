@@ -1,0 +1,147 @@
+import crypto from 'node:crypto';
+import fs from 'node:fs';
+import path from 'node:path';
+import type { DatabaseSync } from 'node:sqlite';
+import { Hono } from 'hono';
+import {
+  ComplianceAuditRequestSchema,
+  ExtractReferenceDnaRequestSchema,
+  HookApplyRequestSchema,
+  HookDiagnoseRequestSchema,
+  PromptValidateRepairRequestSchema,
+} from '@shared/index';
+import { resolveDataPaths } from '../db/client';
+import {
+  applyHookVariantToEpisode,
+  diagnoseHook3Seconds,
+  extractReferenceShotDna,
+  runComplianceAuditWithDb,
+  validateAndRepairPromptDna,
+} from '../services/ai-copilot-service';
+import { sanitizeSlug } from '../services/ffmpeg-service';
+
+export function createAiRoutes(db: DatabaseSync, overrideDataDir?: string): Hono {
+  const app = new Hono();
+
+  app.post('/prompt/validate-and-repair', async (c) => {
+    const body = await c.req.json().catch(() => ({}));
+    const parsed = PromptValidateRepairRequestSchema.safeParse(body);
+    if (!parsed.success) {
+      return c.json({ error: 'Invalid prompt validation input', details: parsed.error.flatten() }, 400);
+    }
+    const result = await validateAndRepairPromptDna(db, parsed.data, overrideDataDir);
+    return c.json(result);
+  });
+
+  app.post('/compliance/audit', async (c) => {
+    const body = await c.req.json().catch(() => ({}));
+    const parsed = ComplianceAuditRequestSchema.safeParse(body);
+    if (!parsed.success) {
+      return c.json({ error: 'Invalid compliance audit input', details: parsed.error.flatten() }, 400);
+    }
+    const result = runComplianceAuditWithDb(db, parsed.data);
+    return c.json(result);
+  });
+
+  app.post('/hooks/diagnose', async (c) => {
+    const body = await c.req.json().catch(() => ({}));
+    const parsed = HookDiagnoseRequestSchema.safeParse(body);
+    if (!parsed.success) {
+      return c.json({ error: 'Invalid hook diagnose input', details: parsed.error.flatten() }, 400);
+    }
+    const result = await diagnoseHook3Seconds(db, parsed.data, overrideDataDir);
+    return c.json(result);
+  });
+
+  app.post('/hooks/apply', async (c) => {
+    const body = await c.req.json().catch(() => ({}));
+    const parsed = HookApplyRequestSchema.safeParse(body);
+    if (!parsed.success) {
+      return c.json({ error: 'Invalid hook apply input', details: parsed.error.flatten() }, 400);
+    }
+    try {
+      const updated = applyHookVariantToEpisode(db, parsed.data.episodeId, parsed.data.hookText);
+      return c.json(updated);
+    } catch (err) {
+      return c.json({ error: err instanceof Error ? err.message : String(err) }, 404);
+    }
+  });
+
+  // Supports BOTH JSON (`youtube_url` or `local_mp4`) AND multipart/form-data (`file` MP4 upload)
+  app.post('/reference/extract-dna', async (c) => {
+    const contentType = c.req.header('content-type') ?? '';
+    if (contentType.includes('multipart/form-data')) {
+      const formData = await c.req.formData();
+      const file = formData.get('file');
+      const thresholdRaw = Number(formData.get('sceneThreshold') ?? 0.35);
+      const sceneThreshold = Number.isFinite(thresholdRaw) ? thresholdRaw : 0.35;
+
+      if (!(file instanceof File)) {
+        return c.json({ error: 'Expected multipart form field "file" containing an MP4 video.' }, 400);
+      }
+
+      const { artifactsDir } = resolveDataPaths(overrideDataDir);
+      const uploadDir = path.join(artifactsDir, 'uploads');
+      fs.mkdirSync(uploadDir, { recursive: true });
+      const ext = path.extname(file.name) || '.mp4';
+      const savedPath = path.join(
+        uploadDir,
+        `${sanitizeSlug(path.basename(file.name, ext), 'ref')}_${crypto.randomUUID().slice(0, 8)}${ext}`,
+      );
+      const buf = Buffer.from(await file.arrayBuffer());
+      fs.writeFileSync(savedPath, buf);
+
+      try {
+        const result = await extractReferenceShotDna(
+          db,
+          {
+            sourceType: 'local_mp4',
+            localFilePath: savedPath,
+            sceneThreshold,
+            generateDemoClipIfMissing: false,
+          },
+          overrideDataDir,
+        );
+        return c.json(result);
+      } catch (err) {
+        return c.json({ error: err instanceof Error ? err.message : String(err) }, 400);
+      }
+    }
+
+    const body = await c.req.json().catch(() => ({}));
+    const parsed = ExtractReferenceDnaRequestSchema.safeParse(body);
+    if (!parsed.success) {
+      return c.json({ error: 'Invalid reference DNA request', details: parsed.error.flatten() }, 400);
+    }
+    try {
+      const result = await extractReferenceShotDna(db, parsed.data, overrideDataDir);
+      return c.json(result);
+    } catch (err) {
+      return c.json({ error: err instanceof Error ? err.message : String(err) }, 400);
+    }
+  });
+
+  app.get('/logs', (c) => {
+    const limit = Math.min(100, Math.max(1, Number(c.req.query('limit') ?? 40) || 40));
+    const rows = db
+      .prepare('SELECT * FROM ai_assist_logs ORDER BY created_at DESC LIMIT ?')
+      .all(limit) as Array<Record<string, unknown>>;
+
+    return c.json({
+      logs: rows.map((r) => ({
+        id: String(r.id),
+        feature: String(r.feature),
+        mode: String(r.mode),
+        entityType: String(r.entity_type),
+        entityId: String(r.entity_id),
+        inputSummary: String(r.input_summary),
+        outputSummary: String(r.output_summary),
+        latencyMs: Number(r.latency_ms),
+        estimatedCostUsd: Number(r.estimated_cost_usd),
+        createdAt: String(r.created_at),
+      })),
+    });
+  });
+
+  return app;
+}
