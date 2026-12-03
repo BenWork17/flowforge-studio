@@ -1,0 +1,46 @@
+{
+  "name": "flowforge-studio",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "description": "FlowForge Studio: Multi-Agent Google Flow & n8n-like Multi-Channel Video Production & Distribution Orchestrator",
+  "engines": {
+    "node": ">=22.5.0"
+  },
+  "scripts": {
+    "dev": "concurrently -n api,web -c cyan,magenta \"pnpm run dev:server\" \"pnpm run dev:client\"",
+    "dev:server": "tsx watch server/index.ts",
+    "dev:client": "vite",
+    "build": "vite build && tsc --noEmit",
+    "typecheck": "tsc --noEmit",
+    "test": "vitest run",
+    "start": "tsx server/index.ts"
+  },
+  "dependencies": {
+    "@dagrejs/dagre": "^1.1.5",
+    "@google/genai": "^1.27.0",
+    "@hono/node-server": "^1.14.1",
+    "@xyflow/react": "^12.6.0",
+    "archiver": "^7.0.1",
+    "hono": "^4.7.10",
+    "lucide-react": "^0.511.0",
+    "react": "^19.1.0",
+    "react-dom": "^19.1.0",
+    "zod": "^3.25.0",
+    "zustand": "^5.0.5"
+  },
+  "devDependencies": {
+    "@tailwindcss/vite": "^4.1.7",
+    "@types/archiver": "^6.0.3",
+    "@types/node": "^22.15.21",
+    "@types/react": "^19.1.5",
+    "@types/react-dom": "^19.1.5",
+    "@vitejs/plugin-react": "^4.5.0",
+    "concurrently": "^9.1.2",
+    "tailwindcss": "^4.1.7",
+    "tsx": "^4.19.4",
+    "typescript": "^5.8.3",
+    "vite": "^6.3.5",
+    "vitest": "^3.1.4"
+  }
+}

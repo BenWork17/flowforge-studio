@@ -1,0 +1,30 @@
+# Dependencies
+node_modules/
+.pnpm-store/
+
+# Build outputs
+dist/
+build/
+*.tsbuildinfo
+
+# Environment & local secrets (NEVER commit)
+.env
+.env.*
+!.env.example
+data/secrets.local.json
+
+# Runtime database, artifacts, watch-folder inbox
+data/*.sqlite
+data/*.sqlite-*
+data/*.db
+data/*.db-*
+data/artifacts/
+data/flow-inbox/
+
+# Logs & OS artifacts
+*.log
+npm-debug.log*
+pnpm-debug.log*
+.DS_Store
+Thumbs.db
+coverage/
