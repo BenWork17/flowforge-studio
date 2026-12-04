@@ -21,13 +21,13 @@ import { api, resolveArtifactUrl, type BibleWithAssets } from '@/lib/api';
 import { useStudioStore } from '@/lib/store';
 
 const ASSET_TYPE_LABELS: Record<BibleAssetType, { label: string; color: string }> = {
-  character: { label: 'Nhân vật', color: 'text-cyan-300 border-cyan-500/35 bg-cyan-500/10' },
-  location: { label: 'Bối cảnh', color: 'text-violet-300 border-violet-500/35 bg-violet-500/10' },
-  prop: { label: 'Đạo cụ', color: 'text-emerald-300 border-emerald-500/35 bg-emerald-500/10' },
-  style_plate: { label: 'Style Plate', color: 'text-pink-300 border-pink-500/35 bg-pink-500/10' },
-  product_plate: { label: 'Product Plate (C3)', color: 'text-amber-300 border-amber-500/45 bg-amber-500/15' },
-  contact_sheet: { label: 'Contact Sheet', color: 'text-sky-300 border-sky-500/35 bg-sky-500/10' },
-  sliced_tile: { label: 'Tile Đã Cắt', color: 'text-teal-300 border-teal-500/35 bg-teal-500/10' },
+  character: { label: 'Nhân vật', color: 'border-[#0284C7]/25 bg-[#0284C7]/10 text-[#0369A1]' },
+  location: { label: 'Bối cảnh', color: 'border-[#92400E]/25 bg-[#FEF3C7] text-[#92400E]' },
+  prop: { label: 'Đạo cụ', color: 'border-[#16A34A]/25 bg-[#16A34A]/12 text-[#15803D]' },
+  style_plate: { label: 'Style Plate', color: 'border-[#92400E]/20 bg-[#92400E]/10 text-[#78350F]' },
+  product_plate: { label: 'Product Plate (C3)', color: 'border-[#D97706]/30 bg-[#D97706]/12 text-[#B45309]' },
+  contact_sheet: { label: 'Contact Sheet', color: 'border-[#0284C7]/25 bg-[#0284C7]/10 text-[#0369A1]' },
+  sliced_tile: { label: 'Tile Đã Cắt', color: 'border-[#84CC16]/35 bg-[#84CC16]/18 text-[#3F6212]' },
 };
 
 export function BiblePage(): React.ReactElement {
@@ -236,49 +236,51 @@ export function BiblePage(): React.ReactElement {
   const omniOk = refCount <= 6;
 
   return (
-    <div className="mx-auto max-w-[1440px] space-y-5 p-5">
+    <div className="mx-auto max-w-[1440px] space-y-6 p-6 font-sans text-[#1C1917]">
       {/* Top Bible Switcher + Veo 3-Image / Omni 6-Image Live Limit Meter */}
-      <section className="flex flex-wrap items-center justify-between gap-4 rounded-xl border border-[#1E2636] bg-[#0D1119] p-4">
+      <section className="flex flex-wrap items-center justify-between gap-4 rounded-[8px] border border-[#E7E5E4] bg-[#FFFBEB] p-4 shadow-[0_1px_3px_rgba(146,64,14,0.06)]">
         <div className="flex flex-wrap items-center gap-2">
-          <BookOpen className="h-5 w-5 text-violet-400" />
-          <span className="text-xs font-semibold text-slate-300">Visual Bible:</span>
+          <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-[8px] border border-[#92400E]/20 bg-[#FEF3C7] text-[#92400E]">
+            <BookOpen className="h-4 w-4" />
+          </div>
+          <span className="font-display text-sm font-normal text-[#1C1917]">Visual Bible:</span>
           {bibles.map((b) => (
             <button
               key={b.id}
               type="button"
               onClick={() => setSelectedBibleId(b.id)}
-              className={`rounded-lg border px-3 py-1.5 text-xs font-medium transition-colors ${
+              className={`rounded-[8px] border px-3 py-1.5 text-xs font-semibold transition-colors ${
                 b.id === activeBible?.id
-                  ? 'border-violet-500/55 bg-violet-500/15 text-violet-100'
-                  : 'border-[#253045] bg-[#131823] text-slate-400 hover:text-slate-100'
+                  ? 'border-[#92400E] bg-[#92400E] text-white shadow-[0_1px_3px_rgba(146,64,14,0.06)]'
+                  : 'border-[#E7E5E4] bg-white text-[#1C1917] hover:border-[#92400E] hover:text-[#92400E]'
               }`}
             >
-              {b.name} ({b.assets.length})
+              {b.name} (<span className="font-mono tabular-nums">{b.assets.length}</span>)
             </button>
           ))}
         </div>
 
         {/* Live Reference Image Limit Meter */}
-        <div className="flex flex-wrap items-center gap-3">
-          <div className="rounded-lg border border-[#242F44] bg-[#090C12] px-3 py-1.5 text-xs">
-            <span className="text-slate-400">Đang chọn làm Ingredients: </span>
-            <span className="font-mono font-bold text-slate-100 tabular-nums">{refCount} ảnh</span>
+        <div className="flex flex-wrap items-center gap-2.5">
+          <div className="rounded-[8px] border border-[#E7E5E4] bg-white px-3 py-1.5 text-xs">
+            <span className="text-[#78716C]">Đang chọn làm Ingredients: </span>
+            <span className="font-mono font-bold text-[#1C1917] tabular-nums">{refCount} ảnh</span>
           </div>
           <div
-            className={`inline-flex items-center gap-1.5 rounded-lg border px-2.5 py-1.5 font-mono text-[11px] font-semibold ${
+            className={`inline-flex items-center gap-1.5 rounded-[4px] border px-2.5 py-1.5 font-mono text-xs font-semibold tabular-nums ${
               veoOk
-                ? 'border-emerald-500/35 bg-emerald-500/10 text-emerald-300'
-                : 'border-rose-500/45 bg-rose-500/15 text-rose-200'
+                ? 'border-[#16A34A]/25 bg-[#16A34A]/12 text-[#15803D]'
+                : 'border-[#DC2626]/25 bg-[#DC2626]/10 text-[#DC2626]'
             }`}
           >
             {veoOk ? <ShieldCheck className="h-3.5 w-3.5" /> : <AlertTriangle className="h-3.5 w-3.5" />}
             <span>Veo 3.1: {refCount}/3 (8s lock)</span>
           </div>
           <div
-            className={`inline-flex items-center gap-1.5 rounded-lg border px-2.5 py-1.5 font-mono text-[11px] font-semibold ${
+            className={`inline-flex items-center gap-1.5 rounded-[4px] border px-2.5 py-1.5 font-mono text-xs font-semibold tabular-nums ${
               omniOk
-                ? 'border-cyan-500/35 bg-cyan-500/10 text-cyan-200'
-                : 'border-rose-500/45 bg-rose-500/15 text-rose-200'
+                ? 'border-[#0284C7]/25 bg-[#0284C7]/10 text-[#0369A1]'
+                : 'border-[#DC2626]/25 bg-[#DC2626]/10 text-[#DC2626]'
             }`}
           >
             {omniOk ? <ShieldCheck className="h-3.5 w-3.5" /> : <AlertTriangle className="h-3.5 w-3.5" />}
@@ -288,33 +290,40 @@ export function BiblePage(): React.ReactElement {
       </section>
 
       {loading && !activeBible ? (
-        <div className="studio-panel rounded-xl p-8 text-center text-xs text-slate-400">
+        <div className="rounded-[8px] border border-[#E7E5E4] bg-[#FFFBEB] p-8 text-center text-xs text-[#78716C] shadow-[0_1px_3px_rgba(146,64,14,0.06)]">
           Đang tải Visual Bible &amp; Asset Vault...
         </div>
       ) : activeBible ? (
-        <div className="grid gap-5 xl:grid-cols-12">
+        <div className="grid gap-6 xl:grid-cols-12">
           {/* Left Column: Style DNA + 2x2/3x3 Contact Sheet Builder & FFmpeg Grid-Slicer */}
           <div className="space-y-5 xl:col-span-5">
             {/* 2x2 / 3x3 Contact Sheet Builder & Local FFmpeg Auto Grid-Slicer */}
-            <section className="studio-panel space-y-3.5 rounded-xl border-cyan-500/30 p-4">
-              <div className="flex items-center justify-between gap-2 border-b border-[#1E2636] pb-3">
-                <div className="flex items-center gap-2">
-                  <Scissors className="h-4 w-4 text-cyan-400" />
+            <section className="space-y-4 rounded-[8px] border border-[#E7E5E4] bg-[#FFFBEB] p-5 shadow-[0_1px_3px_rgba(146,64,14,0.06)]">
+              <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[#E7E5E4] pb-3.5">
+                <div className="flex items-center gap-2.5">
+                  <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-[8px] border border-[#92400E]/20 bg-[#FEF3C7] text-[#92400E]">
+                    <Scissors className="h-4 w-4" />
+                  </div>
                   <div>
-                    <h2 className="text-sm font-semibold text-slate-100">
+                    <h2 className="font-display text-base font-normal text-[#1C1917]">
                       Contact Sheet Builder &amp; Local FFmpeg Grid-Slicer
                     </h2>
-                    <p className="text-[11px] text-slate-400">
-                      Giảm 4x–9x tiền ảnh Nano Banana rồi cắt tự động bằng <code className="font-mono text-cyan-300">ffmpeg -vf crop</code>
+                    <p className="text-[11px] text-[#78716C]">
+                      Giảm 4x–9x tiền ảnh Nano Banana rồi cắt tự động bằng{' '}
+                      <code className="rounded-[4px] border border-[#E7E5E4] bg-white px-1 py-0.5 font-mono text-[10px] text-[#92400E]">
+                        ffmpeg -vf crop
+                      </code>
                     </p>
                   </div>
                 </div>
-                <div className="flex rounded-lg border border-[#253045] bg-[#090C12] p-0.5">
+                <div className="flex rounded-[8px] border border-[#E7E5E4] bg-[#FEF3C7]/60 p-1">
                   <button
                     type="button"
                     onClick={() => setGridLayout('2x2')}
-                    className={`inline-flex items-center gap-1 rounded px-2 py-1 font-mono text-[11px] font-semibold ${
-                      gridLayout === '2x2' ? 'bg-cyan-500 text-slate-950' : 'text-slate-400'
+                    className={`inline-flex items-center gap-1 rounded-[4px] px-2.5 py-1 font-mono text-[11px] font-semibold transition-colors ${
+                      gridLayout === '2x2'
+                        ? 'bg-[#92400E] text-white shadow-[0_1px_3px_rgba(146,64,14,0.06)]'
+                        : 'text-[#57534E] hover:bg-white hover:text-[#1C1917]'
                     }`}
                   >
                     <Grid2x2 className="h-3 w-3" /> 2x2 (4)
@@ -322,8 +331,10 @@ export function BiblePage(): React.ReactElement {
                   <button
                     type="button"
                     onClick={() => setGridLayout('3x3')}
-                    className={`inline-flex items-center gap-1 rounded px-2 py-1 font-mono text-[11px] font-semibold ${
-                      gridLayout === '3x3' ? 'bg-cyan-500 text-slate-950' : 'text-slate-400'
+                    className={`inline-flex items-center gap-1 rounded-[4px] px-2.5 py-1 font-mono text-[11px] font-semibold transition-colors ${
+                      gridLayout === '3x3'
+                        ? 'bg-[#92400E] text-white shadow-[0_1px_3px_rgba(146,64,14,0.06)]'
+                        : 'text-[#57534E] hover:bg-white hover:text-[#1C1917]'
                     }`}
                   >
                     <Grid3x3 className="h-3 w-3" /> 3x3 (9)
@@ -332,13 +343,13 @@ export function BiblePage(): React.ReactElement {
               </div>
 
               <div>
-                <label className="mb-1 block text-[11px] font-medium text-slate-300">
+                <label className="mb-1.5 block text-xs font-semibold text-[#1C1917]">
                   Tài sản đích để tạo / gắn lưới Contact Sheet
                 </label>
                 <select
                   value={slicerTargetId}
                   onChange={(e) => setSlicerTargetId(e.target.value)}
-                  className="w-full rounded-lg border border-[#253045] bg-[#090C12] px-2.5 py-2 text-xs text-slate-100"
+                  className="w-full rounded-[8px] border border-[#E7E5E4] bg-white px-3 py-2 text-xs text-[#1C1917] transition-colors hover:border-[#92400E] focus:border-[#92400E] focus:ring-2 focus:ring-[#92400E]/20 focus:outline-none"
                 >
                   {activeBible.assets
                     .filter((a) => a.assetType !== 'sliced_tile')
@@ -351,9 +362,9 @@ export function BiblePage(): React.ReactElement {
               </div>
 
               {/* Generated Nano Banana Grid Prompt */}
-              <div className="rounded-lg border border-[#222C3F] bg-[#090C12] p-3">
-                <div className="mb-1.5 flex items-center justify-between text-[11px]">
-                  <span className="font-semibold text-violet-300">
+              <div className="rounded-[8px] border border-[#E7E5E4] bg-white p-3.5">
+                <div className="mb-1.5 flex items-center justify-between text-xs">
+                  <span className="font-semibold text-[#92400E]">
                     Nano Banana {gridLayout} Prompt DNA
                   </span>
                   <button
@@ -364,13 +375,13 @@ export function BiblePage(): React.ReactElement {
                       pushToast({ tone: 'success', title: 'Đã sao chép Prompt Contact Sheet Nano Banana' });
                       window.setTimeout(() => setCopiedPrompt(false), 1600);
                     }}
-                    className="inline-flex items-center gap-1 text-cyan-300 hover:text-cyan-200"
+                    className="inline-flex items-center gap-1 rounded-[4px] px-2 py-0.5 text-[11px] font-semibold text-[#92400E] transition-colors hover:bg-[#FEF3C7]"
                   >
-                    {copiedPrompt ? <Check className="h-3 w-3" /> : <Copy className="h-3 w-3" />}
+                    {copiedPrompt ? <Check className="h-3 w-3 text-[#15803D]" /> : <Copy className="h-3 w-3" />}
                     <span>{copiedPrompt ? 'Đã copy' : 'Copy prompt'}</span>
                   </button>
                 </div>
-                <p className="font-mono text-[10px] leading-relaxed text-slate-300">
+                <p className="font-mono text-[11px] leading-relaxed text-[#57534E]">
                   {nanoBananaGridPrompt}
                 </p>
               </div>
@@ -381,17 +392,17 @@ export function BiblePage(): React.ReactElement {
                   type="button"
                   disabled={slicing || !slicerTargetId}
                   onClick={() => void handleDemoGridAndSlice()}
-                  className="flex flex-1 items-center justify-center gap-1.5 rounded-lg bg-cyan-500 px-3 py-2 text-xs font-semibold text-slate-950 hover:bg-cyan-400 disabled:opacity-50"
+                  className="flex flex-1 items-center justify-center gap-1.5 rounded-[8px] bg-[#92400E] px-3.5 py-2 text-xs font-semibold text-white shadow-[0_1px_3px_rgba(146,64,14,0.06)] transition-colors hover:bg-[#78350F] disabled:cursor-not-allowed disabled:opacity-50"
                 >
-                  <Sparkles className="h-3.5 w-3.5" />
+                  <Sparkles className="h-3.5 w-3.5 shrink-0" />
                   <span>
                     {slicing
                       ? 'FFmpeg đang tạo & cắt PNG...'
                       : `Tạo Contact Sheet mẫu ${gridLayout} & Cắt bằng FFmpeg local`}
                   </span>
                 </button>
-                <label className="inline-flex cursor-pointer items-center gap-1.5 rounded-lg border border-[#2A364F] bg-[#141B29] px-3 py-2 text-xs font-medium text-slate-200 hover:border-cyan-500/45">
-                  <Upload className="h-3.5 w-3.5 text-cyan-400" />
+                <label className="inline-flex shrink-0 cursor-pointer items-center gap-1.5 rounded-[8px] border border-[#92400E] bg-transparent px-3 py-2 text-xs font-semibold text-[#92400E] transition-colors hover:bg-[#92400E]/[0.06]">
+                  <Upload className="h-3.5 w-3.5" />
                   <span>Tải ảnh &amp; Cắt</span>
                   <input
                     type="file"
@@ -404,68 +415,71 @@ export function BiblePage(): React.ReactElement {
             </section>
 
             {/* Structured Bible Style DNA Editor */}
-            <section className="studio-panel space-y-3 rounded-xl p-4 text-xs">
-              <div className="flex items-center justify-between border-b border-[#1E2636] pb-2.5">
-                <h2 className="text-sm font-semibold text-slate-100">
+            <section className="space-y-3.5 rounded-[8px] border border-[#E7E5E4] bg-[#FFFBEB] p-5 text-xs shadow-[0_1px_3px_rgba(146,64,14,0.06)]">
+              <div className="flex items-center justify-between gap-2 border-b border-[#E7E5E4] pb-3">
+                <h2 className="font-display text-base font-normal text-[#1C1917]">
                   Khóa Style DNA Toàn Kênh ({activeBible.name})
                 </h2>
                 <button
                   type="button"
                   disabled={savingBible}
                   onClick={() => void handleSaveBibleStyle()}
-                  className="inline-flex items-center gap-1 rounded-lg border border-cyan-500/40 bg-cyan-500/12 px-2.5 py-1 text-[11px] font-semibold text-cyan-200 hover:bg-cyan-500/20"
+                  className="inline-flex shrink-0 items-center gap-1 rounded-[8px] border border-[#92400E] bg-transparent px-3 py-1.5 text-xs font-semibold text-[#92400E] transition-colors hover:bg-[#92400E]/[0.06] disabled:cursor-not-allowed disabled:opacity-50"
                 >
-                  <Save className="h-3 w-3" />
+                  <Save className="h-3.5 w-3.5" />
                   <span>{savingBible ? 'Đang lưu...' : 'Lưu DNA'}</span>
                 </button>
               </div>
 
               <div>
-                <label className="mb-1 block text-[11px] text-slate-400">Style Token</label>
+                <label className="mb-1 block text-xs font-semibold text-[#1C1917]">Style Token</label>
                 <textarea
                   rows={2}
                   value={styleToken}
                   onChange={(e) => setStyleToken(e.target.value)}
-                  className="w-full rounded-lg border border-[#253045] bg-[#090C12] px-2.5 py-1.5 font-mono text-[11px] text-slate-100"
+                  className="w-full rounded-[8px] border border-[#E7E5E4] bg-white px-3 py-2 font-mono text-[11px] text-[#1C1917] transition-colors hover:border-[#92400E] focus:border-[#92400E] focus:ring-2 focus:ring-[#92400E]/20 focus:outline-none"
                 />
               </div>
               <div>
-                <label className="mb-1 block text-[11px] text-slate-400">Lighting Lock</label>
+                <label className="mb-1 block text-xs font-semibold text-[#1C1917]">Lighting Lock</label>
                 <input
                   type="text"
                   value={lightingLock}
                   onChange={(e) => setLightingLock(e.target.value)}
-                  className="w-full rounded-lg border border-[#253045] bg-[#090C12] px-2.5 py-1.5 font-mono text-[11px] text-slate-100"
+                  className="w-full rounded-[8px] border border-[#E7E5E4] bg-white px-3 py-2 font-mono text-[11px] text-[#1C1917] transition-colors hover:border-[#92400E] focus:border-[#92400E] focus:ring-2 focus:ring-[#92400E]/20 focus:outline-none"
                 />
               </div>
               <div>
-                <label className="mb-1 block text-[11px] text-slate-400">Lens Grammar</label>
+                <label className="mb-1 block text-xs font-semibold text-[#1C1917]">Lens Grammar</label>
                 <input
                   type="text"
                   value={lensGrammar}
                   onChange={(e) => setLensGrammar(e.target.value)}
-                  className="w-full rounded-lg border border-[#253045] bg-[#090C12] px-2.5 py-1.5 font-mono text-[11px] text-slate-100"
+                  className="w-full rounded-[8px] border border-[#E7E5E4] bg-white px-3 py-2 font-mono text-[11px] text-[#1C1917] transition-colors hover:border-[#92400E] focus:border-[#92400E] focus:ring-2 focus:ring-[#92400E]/20 focus:outline-none"
                 />
               </div>
               <div>
-                <label className="mb-1 block text-[11px] text-slate-400">Global Negative Prompt</label>
+                <label className="mb-1 block text-xs font-semibold text-[#1C1917]">Global Negative Prompt</label>
                 <input
                   type="text"
                   value={negativeGlobal}
                   onChange={(e) => setNegativeGlobal(e.target.value)}
-                  className="w-full rounded-lg border border-[#253045] bg-[#090C12] px-2.5 py-1.5 font-mono text-[11px] text-rose-200"
+                  className="w-full rounded-[8px] border border-[#E7E5E4] bg-white px-3 py-2 font-mono text-[11px] text-[#B91C1C] transition-colors hover:border-[#92400E] focus:border-[#92400E] focus:ring-2 focus:ring-[#92400E]/20 focus:outline-none"
                 />
               </div>
 
               {activeBible.colorPalette.length > 0 && (
-                <div className="flex items-center gap-2 pt-1">
-                  <span className="text-[11px] text-slate-400">Bảng màu khóa:</span>
+                <div className="flex flex-wrap items-center gap-2 pt-1">
+                  <span className="text-xs font-medium text-[#78716C]">Bảng màu khóa:</span>
                   {activeBible.colorPalette.map((hex) => (
                     <span
                       key={hex}
-                      className="inline-flex items-center gap-1 rounded border border-[#242F44] bg-[#090C12] px-1.5 py-0.5 font-mono text-[10px] text-slate-300"
+                      className="inline-flex items-center gap-1.5 rounded-[4px] border border-[#E7E5E4] bg-white px-2 py-0.5 font-mono text-[11px] font-medium text-[#1C1917]"
                     >
-                      <span className="h-2.5 w-2.5 rounded-xs" style={{ backgroundColor: hex }} />
+                      <span
+                        className="h-3 w-3 rounded-[4px] border border-[#E7E5E4]"
+                        style={{ backgroundColor: hex }}
+                      />
                       {hex}
                     </span>
                   ))}
@@ -475,8 +489,8 @@ export function BiblePage(): React.ReactElement {
           </div>
 
           {/* Right Column: Asset Vault Gallery & Sliced PNGs */}
-          <div className="studio-panel flex flex-col space-y-4 rounded-xl p-4 xl:col-span-7">
-            <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[#1E2636] pb-3">
+          <div className="flex flex-col space-y-4 rounded-[8px] border border-[#E7E5E4] bg-[#FFFBEB] p-5 shadow-[0_1px_3px_rgba(146,64,14,0.06)] xl:col-span-7">
+            <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[#E7E5E4] pb-3.5">
               <div className="flex flex-wrap items-center gap-1.5">
                 {(
                   [
@@ -492,10 +506,10 @@ export function BiblePage(): React.ReactElement {
                     key={f.id}
                     type="button"
                     onClick={() => setFilterType(f.id)}
-                    className={`rounded-md px-2.5 py-1 text-[11px] font-medium ${
+                    className={`rounded-[4px] border px-2.5 py-1 text-xs font-semibold transition-colors ${
                       filterType === f.id
-                        ? 'bg-cyan-500/20 text-cyan-200'
-                        : 'bg-[#121723] text-slate-400 hover:text-slate-200'
+                        ? 'border-[#92400E] bg-[#92400E] text-white shadow-[0_1px_3px_rgba(146,64,14,0.06)]'
+                        : 'border-[#E7E5E4] bg-white text-[#1C1917] hover:border-[#92400E] hover:text-[#92400E]'
                     }`}
                   >
                     {f.label}
@@ -505,7 +519,7 @@ export function BiblePage(): React.ReactElement {
               <button
                 type="button"
                 onClick={() => setShowAddForm((v) => !v)}
-                className="inline-flex items-center gap-1.5 rounded-lg bg-cyan-500 px-3 py-1.5 text-xs font-semibold text-slate-950 hover:bg-cyan-400"
+                className="inline-flex shrink-0 items-center gap-1.5 whitespace-nowrap rounded-[8px] bg-[#92400E] px-3.5 py-1.5 text-xs font-semibold text-white shadow-[0_1px_3px_rgba(146,64,14,0.06)] transition-colors hover:bg-[#78350F]"
               >
                 <Plus className="h-3.5 w-3.5" />
                 <span>Thêm tài sản</span>
@@ -515,7 +529,7 @@ export function BiblePage(): React.ReactElement {
             {showAddForm && (
               <form
                 onSubmit={handleCreateAsset}
-                className="grid gap-2.5 rounded-xl border border-cyan-500/35 bg-[#0C121D] p-3.5 text-xs sm:grid-cols-2"
+                className="grid gap-2.5 rounded-[8px] border border-[#92400E]/30 bg-white p-4 text-xs shadow-[0_4px_16px_rgba(146,64,14,0.10)] sm:grid-cols-2"
               >
                 <input
                   type="text"
@@ -523,12 +537,12 @@ export function BiblePage(): React.ReactElement {
                   value={newName}
                   onChange={(e) => setNewName(e.target.value)}
                   placeholder="Tên tài sản (VD: Trà Thảo Mộc Lon 330ml)"
-                  className="rounded border border-[#253045] bg-[#090C12] px-2.5 py-1.5 text-xs text-slate-100"
+                  className="rounded-[8px] border border-[#E7E5E4] bg-white px-3 py-2 text-xs text-[#1C1917] placeholder:text-[#78716C] hover:border-[#92400E] focus:border-[#92400E] focus:ring-2 focus:ring-[#92400E]/20 focus:outline-none"
                 />
                 <select
                   value={newType}
                   onChange={(e) => setNewType(e.target.value as BibleAssetType)}
-                  className="rounded border border-[#253045] bg-[#090C12] px-2.5 py-1.5 text-xs text-slate-100"
+                  className="rounded-[8px] border border-[#E7E5E4] bg-white px-3 py-2 text-xs text-[#1C1917] hover:border-[#92400E] focus:border-[#92400E] focus:ring-2 focus:ring-[#92400E]/20 focus:outline-none"
                 >
                   <option value="character">character (Nhân vật)</option>
                   <option value="location">location (Bối cảnh)</option>
@@ -542,7 +556,7 @@ export function BiblePage(): React.ReactElement {
                   value={newRoleTag}
                   onChange={(e) => setNewRoleTag(e.target.value)}
                   placeholder="Role Tag (VD: PROTAGONIST, LOCKED_PRODUCT_PLATE)"
-                  className="rounded border border-[#253045] bg-[#090C12] px-2.5 py-1.5 font-mono text-xs text-slate-100"
+                  className="rounded-[8px] border border-[#E7E5E4] bg-white px-3 py-2 font-mono text-xs text-[#1C1917] placeholder:text-[#78716C] hover:border-[#92400E] focus:border-[#92400E] focus:ring-2 focus:ring-[#92400E]/20 focus:outline-none"
                 />
                 {newType === 'product_plate' ? (
                   <input
@@ -550,10 +564,10 @@ export function BiblePage(): React.ReactElement {
                     value={newBrandLabel}
                     onChange={(e) => setNewBrandLabel(e.target.value)}
                     placeholder="Chữ nhãn gốc trên bao bì (chỉ lưu metadata, không viết lại trong prompt)"
-                    className="rounded border border-amber-500/40 bg-[#090C12] px-2.5 py-1.5 text-xs text-amber-200"
+                    className="rounded-[8px] border border-[#D97706]/45 bg-[#FEF3C7]/35 px-3 py-2 text-xs text-[#92400E] placeholder:text-[#78716C] focus:border-[#92400E] focus:ring-2 focus:ring-[#92400E]/20 focus:outline-none"
                   />
                 ) : (
-                  <div className="flex items-center text-[11px] text-slate-400">
+                  <div className="flex items-center text-[11px] text-[#78716C]">
                     Token khóa hình ảnh nhất quán giữa các tập
                   </div>
                 )}
@@ -562,13 +576,20 @@ export function BiblePage(): React.ReactElement {
                   value={newPromptToken}
                   onChange={(e) => setNewPromptToken(e.target.value)}
                   placeholder="Prompt DNA token..."
-                  className="rounded border border-[#253045] bg-[#090C12] px-2.5 py-1.5 font-mono text-[11px] text-slate-100 sm:col-span-2"
+                  className="rounded-[8px] border border-[#E7E5E4] bg-white px-3 py-2 font-mono text-[11px] text-[#1C1917] placeholder:text-[#78716C] hover:border-[#92400E] focus:border-[#92400E] focus:ring-2 focus:ring-[#92400E]/20 focus:outline-none sm:col-span-2"
                 />
                 <div className="flex justify-end gap-2 sm:col-span-2">
-                  <button type="button" onClick={() => setShowAddForm(false)} className="px-2.5 py-1 text-slate-400">
+                  <button
+                    type="button"
+                    onClick={() => setShowAddForm(false)}
+                    className="rounded-[8px] px-3 py-1.5 text-xs font-medium text-[#78716C] hover:bg-[#F5F5F4] hover:text-[#1C1917]"
+                  >
                     Hủy
                   </button>
-                  <button type="submit" className="rounded bg-cyan-500 px-3 py-1.5 font-semibold text-slate-950">
+                  <button
+                    type="submit"
+                    className="rounded-[8px] bg-[#92400E] px-3.5 py-1.5 text-xs font-semibold text-white hover:bg-[#78350F]"
+                  >
                     Lưu vào Vault
                   </button>
                 </div>
@@ -576,7 +597,7 @@ export function BiblePage(): React.ReactElement {
             )}
 
             {/* Asset Cards Grid */}
-            <div className="grid gap-3 sm:grid-cols-2">
+            <div className="grid gap-4 sm:grid-cols-2">
               {filteredAssets.map((asset: BibleAsset) => {
                 const badge = ASSET_TYPE_LABELS[asset.assetType];
                 const isSelected = selectedRefIds.includes(asset.id);
@@ -586,47 +607,49 @@ export function BiblePage(): React.ReactElement {
                 return (
                   <div
                     key={asset.id}
-                    className={`flex flex-col rounded-xl border p-3 transition-colors ${
+                    className={`flex flex-col rounded-[8px] border p-4 transition-all ${
                       isSelected
-                        ? 'border-cyan-500/55 bg-[#101826]'
-                        : 'border-[#20293B] bg-[#10141E]'
+                        ? 'border-[#92400E] bg-white shadow-[0_4px_16px_rgba(146,64,14,0.10)] ring-1 ring-[#92400E]/15'
+                        : 'border-[#E7E5E4] bg-white shadow-[0_1px_3px_rgba(146,64,14,0.06)] hover:border-[#92400E]/45 hover:shadow-[0_2px_8px_rgba(146,64,14,0.08)]'
                     }`}
                   >
                     <div className="flex items-start justify-between gap-2">
                       <div className="min-w-0">
                         <div className="flex flex-wrap items-center gap-1.5">
-                          <span className={`rounded border px-1.5 py-0.5 font-mono text-[10px] font-semibold ${badge.color}`}>
+                          <span
+                            className={`rounded-[4px] border px-2 py-0.5 font-mono text-[10px] font-semibold ${badge.color}`}
+                          >
                             {badge.label}
                           </span>
                           {asset.roleTag && (
-                            <span className="font-mono text-[10px] text-slate-500">{asset.roleTag}</span>
+                            <span className="font-mono text-[10px] text-[#78716C]">{asset.roleTag}</span>
                           )}
                         </div>
-                        <h3 className="mt-1 truncate text-xs font-semibold text-slate-100">
+                        <h3 className="mt-1.5 truncate font-display text-sm font-normal text-[#1C1917]">
                           {asset.name}
                         </h3>
                       </div>
-                      <div className="flex shrink-0 items-center gap-1">
+                      <div className="flex shrink-0 items-center gap-1.5">
                         <input
                           type="checkbox"
                           checked={isSelected}
                           onChange={() => toggleRefSelection(asset.id)}
                           title="Chọn làm ảnh Reference đo trần 3/6 ảnh"
-                          className="h-4 w-4 cursor-pointer accent-cyan-400"
+                          className="h-4 w-4 cursor-pointer rounded-[4px] accent-[#92400E]"
                         />
                         <button
                           type="button"
                           onClick={() => void handleDeleteAsset(asset.id)}
-                          className="rounded p-1 text-slate-500 hover:bg-rose-500/15 hover:text-rose-300"
+                          className="rounded-[8px] p-1 text-[#78716C] transition-colors hover:bg-[#DC2626]/10 hover:text-[#DC2626]"
                         >
                           <Trash2 className="h-3.5 w-3.5" />
                         </button>
                       </div>
                     </div>
 
-                    {/* Real Image Preview if sliced / uploaded */}
+                    {/* Real Image Preview if sliced / uploaded (rounded-[16px] lg gallery radius per DESIGN.md) */}
                     {imgUrl ? (
-                      <div className="mt-2.5 overflow-hidden rounded-lg border border-[#242F44] bg-[#07090E]">
+                      <div className="mt-3 overflow-hidden rounded-[16px] border border-[#E7E5E4] bg-[#FEF3C7]/35 shadow-[0_2px_8px_rgba(146,64,14,0.08)]">
                         <img
                           src={imgUrl}
                           alt={asset.name}
@@ -634,23 +657,23 @@ export function BiblePage(): React.ReactElement {
                         />
                       </div>
                     ) : (
-                      <div className="mt-2.5 flex h-24 items-center justify-center rounded-lg border border-dashed border-[#242F44] bg-[#090C12] text-[11px] text-slate-500">
-                        <ImageIcon className="mr-1.5 h-4 w-4" />
+                      <div className="mt-3 flex h-24 items-center justify-center rounded-[16px] border border-dashed border-[#D6D3D1] bg-[#FEF3C7]/30 px-3 text-center text-[11px] text-[#78716C]">
+                        <ImageIcon className="mr-1.5 h-4 w-4 shrink-0 text-[#92400E]/60" />
                         <span>Chưa có ảnh — bấm Tạo Contact Sheet hoặc Upload</span>
                       </div>
                     )}
 
                     {/* C3 Zero-Redescription Reminder on product_plate */}
                     {isProduct && (
-                      <div className="mt-2 flex items-start gap-1.5 rounded-lg border border-amber-500/40 bg-amber-500/10 px-2.5 py-1.5 text-[10px] text-amber-200">
-                        <Lock className="mt-0.5 h-3.5 w-3.5 shrink-0 text-amber-400" />
+                      <div className="mt-2.5 flex items-start gap-1.5 rounded-[8px] border border-[#D97706]/30 bg-[#D97706]/10 px-2.5 py-2 text-[11px] text-[#92400E]">
+                        <Lock className="mt-0.5 h-3.5 w-3.5 shrink-0 text-[#D97706]" />
                         <span>
                           <strong>Luật C3 Zero-Redescription:</strong> Không viết lại chữ trên nhãn bao bì trong prompt và cấm xoay camera 360° nhanh.
                         </span>
                       </div>
                     )}
 
-                    <p className="mt-2 line-clamp-3 font-mono text-[10px] leading-relaxed text-slate-400">
+                    <p className="mt-2.5 line-clamp-3 font-mono text-[11px] leading-relaxed text-[#57534E]">
                       {asset.promptToken || '(Chưa có Prompt DNA token)'}
                     </p>
                   </div>

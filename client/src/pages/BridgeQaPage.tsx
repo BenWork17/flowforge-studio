@@ -287,25 +287,28 @@ export function BridgeQaPage(): React.ReactElement {
   };
 
   return (
-    <div className="mx-auto max-w-[1440px] space-y-5 p-5">
+    <div className="mx-auto max-w-[1440px] space-y-6 p-6 font-sans text-[#1C1917]">
       {/* Top Row: Queue + Watch-Folder Diagnostics */}
-      <div className="grid gap-5 xl:grid-cols-12">
+      <div className="grid gap-6 xl:grid-cols-12">
         {/* Left Column: Paused Human Runs Inbox (Persisted in SQLite across restarts) */}
-        <section className="studio-panel flex flex-col space-y-3.5 rounded-xl p-4 xl:col-span-4">
-          <div className="flex items-center justify-between border-b border-[#1E2636] pb-3">
+        <section className="flex flex-col space-y-4 rounded-[8px] border border-[#E7E5E4] bg-[#FFFBEB] p-5 shadow-[0_1px_3px_rgba(146,64,14,0.06)] xl:col-span-4">
+          <div className="flex items-center justify-between gap-2 border-b border-[#E7E5E4] pb-3.5">
             <div>
-              <h2 className="flex items-center gap-2 text-sm font-semibold text-slate-100">
-                <Clapperboard className="h-4 w-4 text-amber-400" />
-                <span>Hàng Đợi paused_human ({queue.length})</span>
+              <h2 className="flex items-center gap-2 font-display text-base font-normal text-[#1C1917]">
+                <Clapperboard className="h-4 w-4 text-[#D97706]" />
+                <span>
+                  Hàng Đợi paused_human (
+                  <span className="font-mono tabular-nums">{queue.length}</span>)
+                </span>
               </h2>
-              <p className="mt-0.5 text-[11px] text-slate-400">
+              <p className="mt-0.5 text-[11px] text-[#78716C]">
                 Lưu bền vững trong SQLite WAL — không mất khi restart server
               </p>
             </div>
             <button
               type="button"
               onClick={() => void loadBridgeData()}
-              className="rounded-lg border border-[#253045] bg-[#131926] p-1.5 text-slate-300 hover:text-white"
+              className="rounded-[8px] border border-[#E7E5E4] bg-white p-2 text-[#57534E] transition-colors hover:border-[#92400E] hover:text-[#92400E]"
               title="Làm mới hàng đợi"
             >
               <RefreshCw className={`h-3.5 w-3.5 ${loading ? 'animate-spin' : ''}`} />
@@ -313,24 +316,24 @@ export function BridgeQaPage(): React.ReactElement {
           </div>
 
           {queue.length === 0 ? (
-            <div className="rounded-xl border border-dashed border-[#243045] p-6 text-center text-xs text-slate-400">
-              <CheckCircle2 className="mx-auto h-7 w-7 text-emerald-400" />
-              <div className="mt-2 font-medium text-slate-200">
+            <div className="rounded-[8px] border border-dashed border-[#D6D3D1] bg-[#FEF3C7]/35 p-6 text-center text-xs text-[#78716C]">
+              <CheckCircle2 className="mx-auto h-7 w-7 text-[#16A34A]" />
+              <div className="mt-2 font-display text-sm font-normal text-[#1C1917]">
                 Không có phiên nào đang tạm dừng
               </div>
-              <p className="mt-1 text-[11px] text-slate-400">
-                Hãy vào <strong className="text-cyan-300">/studio</strong> và chạy 1 Case (VD: C2 Micro-Drama) để dừng tại Flow Bridge hoặc Human Gate 1/2/3.
+              <p className="mt-1 text-[11px] text-[#78716C]">
+                Hãy vào <strong className="font-mono text-[#92400E]">/studio</strong> và chạy 1 Case (VD: C2 Micro-Drama) để dừng tại Flow Bridge hoặc Human Gate 1/2/3.
               </p>
               <button
                 type="button"
                 onClick={() => navigateTo('/studio')}
-                className="mt-3 rounded-lg bg-cyan-500 px-3 py-1.5 text-xs font-semibold text-slate-950 hover:bg-cyan-400"
+                className="mt-3 rounded-[8px] bg-[#92400E] px-3.5 py-2 text-xs font-semibold text-white shadow-[0_1px_3px_rgba(146,64,14,0.06)] transition-colors hover:bg-[#78350F]"
               >
                 Mở Flow Studio
               </button>
             </div>
           ) : (
-            <div className="space-y-2">
+            <div className="space-y-2.5">
               {queue.map((item) => {
                 const key = `${item.runId}:${item.nodeId}`;
                 const active = activeItem && `${activeItem.runId}:${activeItem.nodeId}` === key;
@@ -339,25 +342,26 @@ export function BridgeQaPage(): React.ReactElement {
                     key={key}
                     type="button"
                     onClick={() => setSelectedRunKey(key)}
-                    className={`w-full rounded-xl border p-3 text-left transition-colors ${
+                    className={`w-full rounded-[8px] border p-3.5 text-left transition-all ${
                       active
-                        ? 'border-amber-500/60 bg-amber-500/12'
-                        : 'border-[#212A3C] bg-[#101520] hover:border-[#32405C]'
+                        ? 'border-[#92400E] bg-white shadow-[0_4px_16px_rgba(146,64,14,0.10)] ring-1 ring-[#92400E]/15'
+                        : 'border-[#E7E5E4] bg-white/80 hover:border-[#92400E]/45 hover:bg-white'
                     }`}
                   >
                     <div className="flex items-center justify-between gap-2">
-                      <span className="rounded bg-amber-500/20 px-1.5 py-0.5 font-mono text-[10px] font-bold text-amber-300">
+                      <span className="rounded-[4px] border border-[#D97706]/25 bg-[#D97706]/12 px-2 py-0.5 font-mono text-[10px] font-bold text-[#B45309]">
                         {item.caseId} · {item.nodeType === 'flow_bridge_handoff' ? 'FLOW BRIDGE' : 'HUMAN GATE'}
                       </span>
-                      <span className="font-mono text-[10px] text-slate-400">
+                      <span className="font-mono text-[10px] text-[#78716C] tabular-nums">
                         {item.runId.slice(0, 8)}
                       </span>
                     </div>
-                    <div className="mt-1.5 truncate text-xs font-semibold text-slate-100">
+                    <div className="mt-1.5 truncate font-display text-sm font-normal text-[#1C1917]">
                       {item.workflowName}
                     </div>
-                    <div className="mt-0.5 truncate text-[11px] text-slate-400">
-                      {item.episodeTitle ?? `Node: ${item.nodeId}`} · {item.shots.length} shots
+                    <div className="mt-0.5 truncate text-[11px] text-[#78716C]">
+                      {item.episodeTitle ?? `Node: ${item.nodeId}`} ·{' '}
+                      <span className="font-mono tabular-nums">{item.shots.length} shots</span>
                     </div>
                   </button>
                 );
@@ -366,28 +370,34 @@ export function BridgeQaPage(): React.ReactElement {
           )}
 
           {/* Watch-Folder Status Panel */}
-          <div className="mt-auto rounded-xl border border-[#1E2738] bg-[#0A0E16] p-3 text-xs">
-            <div className="flex items-center justify-between">
-              <span className="flex items-center gap-1.5 font-semibold text-slate-200">
-                <FolderSearch className="h-3.5 w-3.5 text-cyan-400" />
+          <div className="mt-auto rounded-[8px] border border-[#E7E5E4] bg-white p-3.5 text-xs shadow-[0_1px_3px_rgba(146,64,14,0.06)]">
+            <div className="flex items-center justify-between gap-2">
+              <span className="flex items-center gap-1.5 font-semibold text-[#1C1917]">
+                <FolderSearch className="h-4 w-4 text-[#92400E]" />
                 Watch-Folder Cục Bộ
               </span>
-              <span className="rounded bg-emerald-500/15 px-1.5 py-0.5 font-mono text-[9px] font-semibold text-emerald-300">
+              <span className="rounded-[4px] border border-[#84CC16]/35 bg-[#84CC16]/18 px-2 py-0.5 font-mono text-[10px] font-semibold text-[#3F6212]">
                 {inbox?.watching ? 'ACTIVE · 750ms' : 'READY'}
               </span>
             </div>
-            <div className="mt-1.5 truncate font-mono text-[10px] text-cyan-300">
+            <div className="mt-1.5 truncate font-mono text-[11px] font-medium text-[#92400E]">
               {inbox?.watchFolderPath ?? 'data/flow-inbox/'}
             </div>
-            <div className="mt-1 text-[10px] text-slate-500">
-              Bỏ qua tệp tải dở: {(inbox?.ignoredExtensions ?? ['.crdownload', '.part', '.tmp']).join(', ')}
+            <div className="mt-1 text-[11px] text-[#78716C]">
+              Bỏ qua tệp tải dở:{' '}
+              <span className="font-mono text-[10px]">
+                {(inbox?.ignoredExtensions ?? ['.crdownload', '.part', '.tmp']).join(', ')}
+              </span>
             </div>
             {inbox && inbox.recentFiles.length > 0 && (
-              <div className="mt-2 space-y-1 border-t border-[#1C2434] pt-2">
+              <div className="mt-2.5 divide-y divide-[#F5F5F4] border-t border-[#F5F5F4] pt-2">
                 {inbox.recentFiles.slice(0, 4).map((f) => (
-                  <div key={f.name} className="flex items-center justify-between font-mono text-[10px] text-slate-300">
+                  <div
+                    key={f.name}
+                    className="flex items-center justify-between py-1 font-mono text-[11px] text-[#57534E] tabular-nums"
+                  >
                     <span className="truncate">{f.name}</span>
-                    <span className="shrink-0 text-slate-500">{Math.round(f.sizeBytes / 1024)} KB</span>
+                    <span className="shrink-0 text-[#78716C]">{Math.round(f.sizeBytes / 1024)} KB</span>
                   </div>
                 ))}
               </div>
@@ -400,18 +410,18 @@ export function BridgeQaPage(): React.ReactElement {
           {activeItem ? (
             <>
               {/* Flow Companion Pack & Shotlist */}
-              <section className="studio-panel space-y-4 rounded-xl p-5">
-                <div className="flex flex-wrap items-center justify-between gap-3 border-b border-[#1E2636] pb-3.5">
+              <section className="space-y-4 rounded-[8px] border border-[#E7E5E4] bg-[#FFFBEB] p-5 shadow-[0_1px_3px_rgba(146,64,14,0.06)]">
+                <div className="flex flex-wrap items-center justify-between gap-3 border-b border-[#E7E5E4] pb-3.5">
                   <div>
-                    <div className="flex items-center gap-2">
-                      <span className="rounded bg-amber-500/20 px-2 py-0.5 font-mono text-xs font-bold text-amber-300">
+                    <div className="flex flex-wrap items-center gap-2">
+                      <span className="rounded-[4px] border border-[#D97706]/25 bg-[#D97706]/12 px-2 py-0.5 font-mono text-xs font-bold text-[#B45309]">
                         PAUSED · {activeItem.nodeId}
                       </span>
-                      <h2 className="text-sm font-semibold text-slate-100">
+                      <h2 className="font-display text-base font-normal text-[#1C1917]">
                         {activeItem.workflowName}
                       </h2>
                     </div>
-                    <p className="mt-0.5 text-[11px] text-slate-400">
+                    <p className="mt-1 text-xs text-[#78716C]">
                       An toàn ToS 100%: Không auto-click DOM hay móc cookie Google Flow — tải Pack, dán Prompt hoặc tạo clip mẫu FFmpeg local.
                     </p>
                   </div>
@@ -419,7 +429,7 @@ export function BridgeQaPage(): React.ReactElement {
                     <button
                       type="button"
                       onClick={() => void handleDownloadPack()}
-                      className="inline-flex items-center gap-1.5 rounded-lg border border-cyan-500/40 bg-cyan-500/12 px-3 py-1.5 text-xs font-semibold text-cyan-200 hover:bg-cyan-500/20"
+                      className="inline-flex shrink-0 items-center gap-1.5 whitespace-nowrap rounded-[8px] bg-[#92400E] px-3.5 py-2 text-xs font-semibold text-white shadow-[0_1px_3px_rgba(146,64,14,0.06)] transition-colors hover:bg-[#78350F]"
                     >
                       <Download className="h-3.5 w-3.5" />
                       <span>Tải FlowProductionPack.zip</span>
@@ -428,7 +438,7 @@ export function BridgeQaPage(): React.ReactElement {
                       href="https://flow.google.com"
                       target="_blank"
                       rel="noreferrer"
-                      className="inline-flex items-center gap-1.5 rounded-lg border border-amber-500/40 bg-amber-500/12 px-3 py-1.5 text-xs font-semibold text-amber-200 hover:bg-amber-500/20"
+                      className="inline-flex shrink-0 items-center gap-1.5 whitespace-nowrap rounded-[8px] border border-[#92400E] bg-transparent px-3 py-2 text-xs font-semibold text-[#92400E] transition-colors hover:bg-[#92400E]/[0.06]"
                     >
                       <span>Mở Google Flow</span>
                       <ExternalLink className="h-3.5 w-3.5" />
@@ -447,10 +457,10 @@ export function BridgeQaPage(): React.ReactElement {
                             key={shot.id}
                             type="button"
                             onClick={() => setSelectedShotId(shot.id)}
-                            className={`rounded-lg border px-2.5 py-1.5 font-mono text-[11px] transition-colors ${
+                            className={`rounded-[4px] border px-2.5 py-1.5 font-mono text-xs font-semibold tabular-nums transition-colors ${
                               sel
-                                ? 'border-cyan-500/60 bg-cyan-500/15 text-cyan-100'
-                                : 'border-[#222C3F] bg-[#0B0F17] text-slate-400 hover:text-slate-200'
+                                ? 'border-[#92400E] bg-[#92400E] text-white shadow-[0_1px_3px_rgba(146,64,14,0.06)]'
+                                : 'border-[#E7E5E4] bg-white text-[#1C1917] hover:border-[#92400E] hover:text-[#92400E]'
                             }`}
                           >
                             {shot.shotCode} ({shot.takes.length} take)
@@ -460,17 +470,17 @@ export function BridgeQaPage(): React.ReactElement {
                     </div>
 
                     {activeShot && (
-                      <div className="rounded-xl border border-[#222C3F] bg-[#0B0F17] p-3.5 text-xs">
+                      <div className="rounded-[8px] border border-[#E7E5E4] bg-white p-4 text-xs shadow-[0_1px_3px_rgba(146,64,14,0.06)]">
                         <div className="flex flex-wrap items-center justify-between gap-2">
-                          <div className="flex flex-wrap items-center gap-2 font-mono text-[11px]">
-                            <span className="font-bold text-cyan-300">{activeShot.shotCode}</span>
-                            <span className="rounded bg-[#171F2E] px-1.5 py-0.5 text-slate-300">
+                          <div className="flex flex-wrap items-center gap-1.5 font-mono text-[11px] tabular-nums">
+                            <span className="font-bold text-[#92400E]">{activeShot.shotCode}</span>
+                            <span className="rounded-[4px] border border-[#E7E5E4] bg-[#F5F5F4] px-2 py-0.5 text-[#1C1917]">
                               {activeShot.modelId}
                             </span>
-                            <span className="rounded bg-[#171F2E] px-1.5 py-0.5 text-slate-300">
+                            <span className="rounded-[4px] border border-[#E7E5E4] bg-[#F5F5F4] px-2 py-0.5 text-[#1C1917]">
                               {activeShot.aspectRatio} · {activeShot.resolution} · {activeShot.durationSec}s
                             </span>
-                            <span className="rounded bg-[#171F2E] px-1.5 py-0.5 text-slate-300">
+                            <span className="rounded-[4px] border border-[#E7E5E4] bg-[#F5F5F4] px-2 py-0.5 text-[#57534E]">
                               cam: {activeShot.cameraMovement}
                             </span>
                           </div>
@@ -482,7 +492,7 @@ export function BridgeQaPage(): React.ReactElement {
                               pushToast({ tone: 'success', title: `Đã copy Prompt của ${activeShot.shotCode}` });
                               window.setTimeout(() => setCopiedShotId(null), 1600);
                             }}
-                            className="inline-flex items-center gap-1.5 rounded-lg bg-cyan-500 px-2.5 py-1 text-[11px] font-semibold text-slate-950 hover:bg-cyan-400"
+                            className="inline-flex shrink-0 items-center gap-1.5 rounded-[8px] bg-[#92400E] px-3 py-1.5 text-[11px] font-semibold text-white shadow-[0_1px_3px_rgba(146,64,14,0.06)] transition-colors hover:bg-[#78350F]"
                           >
                             {copiedShotId === activeShot.id ? (
                               <Check className="h-3.5 w-3.5" />
@@ -493,20 +503,20 @@ export function BridgeQaPage(): React.ReactElement {
                           </button>
                         </div>
 
-                        <p className="mt-2.5 rounded-lg border border-[#1E2636] bg-[#07090F] p-2.5 font-mono text-[11px] leading-relaxed text-slate-200">
+                        <p className="mt-3 rounded-[8px] border border-[#E7E5E4] bg-[#FEF3C7]/40 p-3 font-mono text-[11px] leading-relaxed text-[#1C1917]">
                           {activeShot.promptDna.compiledPrompt}
                         </p>
 
                         {/* Ingredient Reference Checklist */}
                         <div className="mt-2.5 flex flex-wrap items-center gap-2 text-[11px]">
-                          <span className="text-slate-400">Ingredients đính kèm:</span>
+                          <span className="font-medium text-[#78716C]">Ingredients đính kèm:</span>
                           {activeShot.referenceAssetIds.length === 0 ? (
-                            <span className="text-slate-500">Không có ảnh ref</span>
+                            <span className="text-[#78716C]">Không có ảnh ref</span>
                           ) : (
                             activeShot.referenceAssetIds.map((refId) => (
                               <span
                                 key={refId}
-                                className="rounded border border-violet-500/35 bg-violet-500/12 px-2 py-0.5 font-mono text-[10px] text-violet-200"
+                                className="rounded-[4px] border border-[#92400E]/20 bg-[#FEF3C7] px-2 py-0.5 font-mono text-[10px] font-semibold text-[#92400E]"
                               >
                                 ✓ {refId}
                               </span>
@@ -531,19 +541,26 @@ export function BridgeQaPage(): React.ReactElement {
                     const file = e.dataTransfer.files?.[0];
                     if (file) void handleUploadTakeFile(file);
                   }}
-                  className={`flex flex-wrap items-center justify-between gap-3 rounded-xl border-2 border-dashed p-4 transition-colors ${
+                  className={`flex flex-wrap items-center justify-between gap-3 rounded-[8px] border-2 border-dashed p-4 transition-colors ${
                     dragOver
-                      ? 'border-cyan-400 bg-cyan-500/12'
-                      : 'border-[#27334A] bg-[#0A0E16]'
+                      ? 'border-[#92400E] bg-[#FEF3C7]/75'
+                      : 'border-[#D6D3D1] bg-white'
                   }`}
                 >
                   <div className="text-xs">
-                    <div className="font-semibold text-slate-100">
+                    <div className="font-semibold text-[#1C1917]">
                       Nạp Take Video (Kéo-thả MP4 tải từ Google Flow hoặc tạo clip mẫu FFmpeg local)
                     </div>
-                    <p className="mt-0.5 text-[11px] text-slate-400">
-                      Ngay khi nhận MP4, server tự chạy <code className="font-mono text-cyan-300">ffprobe</code> &amp; trích{' '}
-                      <code className="font-mono text-emerald-300">last_frame.png</code> để khóa Match-Cut cho shot kế tiếp.
+                    <p className="mt-0.5 text-[11px] text-[#78716C]">
+                      Ngay khi nhận MP4, server tự chạy{' '}
+                      <code className="rounded-[4px] border border-[#E7E5E4] bg-[#FEF3C7]/50 px-1 py-0.5 font-mono text-[10px] text-[#92400E]">
+                        ffprobe
+                      </code>{' '}
+                      &amp; trích{' '}
+                      <code className="rounded-[4px] border border-[#16A34A]/25 bg-[#16A34A]/10 px-1 py-0.5 font-mono text-[10px] text-[#15803D]">
+                        last_frame.png
+                      </code>{' '}
+                      để khóa Match-Cut cho shot kế tiếp.
                     </p>
                   </div>
                   <div className="flex flex-wrap items-center gap-2">
@@ -551,7 +568,7 @@ export function BridgeQaPage(): React.ReactElement {
                       type="button"
                       disabled={generatingSample}
                       onClick={() => void handleGenerateSampleTake()}
-                      className="inline-flex items-center gap-1.5 rounded-lg bg-emerald-500 px-3.5 py-2 text-xs font-semibold text-slate-950 hover:bg-emerald-400 disabled:opacity-50"
+                      className="inline-flex shrink-0 items-center gap-1.5 whitespace-nowrap rounded-[8px] bg-[#92400E] px-3.5 py-2 text-xs font-semibold text-white shadow-[0_1px_3px_rgba(146,64,14,0.06)] transition-colors hover:bg-[#78350F] disabled:cursor-not-allowed disabled:opacity-50"
                     >
                       <Play className="h-3.5 w-3.5 fill-current" />
                       <span>
@@ -560,8 +577,8 @@ export function BridgeQaPage(): React.ReactElement {
                           : 'Tạo clip mẫu bằng FFmpeg local'}
                       </span>
                     </button>
-                    <label className="inline-flex cursor-pointer items-center gap-1.5 rounded-lg border border-[#2C3952] bg-[#141B29] px-3 py-2 text-xs font-medium text-slate-200 hover:border-cyan-500/45">
-                      <Upload className="h-3.5 w-3.5 text-cyan-400" />
+                    <label className="inline-flex shrink-0 cursor-pointer items-center gap-1.5 rounded-[8px] border border-[#92400E] bg-transparent px-3 py-2 text-xs font-semibold text-[#92400E] transition-colors hover:bg-[#92400E]/[0.06]">
+                      <Upload className="h-3.5 w-3.5" />
                       <span>{uploadingTake ? 'Đang tải lên...' : 'Chọn file MP4'}</span>
                       <input
                         type="file"
@@ -579,19 +596,19 @@ export function BridgeQaPage(): React.ReactElement {
               </section>
 
               {/* Preview + Honest Continuity Drift Auditor + Approve/Resume / Re-roll */}
-              <section className="studio-panel space-y-4 rounded-xl p-5">
-                <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[#1E2636] pb-3">
+              <section className="space-y-4 rounded-[8px] border border-[#E7E5E4] bg-[#FFFBEB] p-5 shadow-[0_1px_3px_rgba(146,64,14,0.06)]">
+                <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[#E7E5E4] pb-3.5">
                   <div className="flex items-center gap-2">
-                    <Sliders className="h-4 w-4 text-cyan-400" />
-                    <h3 className="text-sm font-semibold text-slate-100">
+                    <Sliders className="h-4 w-4 text-[#92400E]" />
+                    <h3 className="font-display text-base font-normal text-[#1C1917]">
                       Kiểm Định Liên Tục 5 Trục Trung Thực &amp; Quyết Định Đạo Diễn
                     </h3>
                   </div>
                   <span
-                    className={`rounded-full px-2.5 py-0.5 font-mono text-[10px] font-semibold ${
+                    className={`rounded-[4px] border px-2.5 py-1 font-mono text-[10px] font-semibold ${
                       health?.tracks.geminiApiConfigured
-                        ? 'border border-emerald-500/40 bg-emerald-500/15 text-emerald-300'
-                        : 'border border-amber-500/40 bg-amber-500/15 text-amber-200'
+                        ? 'border-[#16A34A]/25 bg-[#16A34A]/12 text-[#15803D]'
+                        : 'border-[#D97706]/25 bg-[#D97706]/12 text-[#B45309]'
                     }`}
                   >
                     {health?.tracks.geminiApiConfigured
@@ -600,16 +617,16 @@ export function BridgeQaPage(): React.ReactElement {
                   </span>
                 </div>
 
-                {/* Real Take Video + Real last_frame.png + ffprobe metadata */}
+                {/* Real Take Video + Real last_frame.png + ffprobe metadata (rounded-[16px] media containers) */}
                 {latestTake ? (
                   <div className="grid gap-4 md:grid-cols-2">
-                    <div className="space-y-2 rounded-xl border border-[#222C3F] bg-[#090C12] p-3">
-                      <div className="flex items-center justify-between text-[11px]">
-                        <span className="flex items-center gap-1.5 font-semibold text-slate-200">
-                          <Film className="h-3.5 w-3.5 text-cyan-400" />
+                    <div className="space-y-2.5 rounded-[8px] border border-[#E7E5E4] bg-white p-3.5 shadow-[0_1px_3px_rgba(146,64,14,0.06)]">
+                      <div className="flex items-center justify-between text-xs">
+                        <span className="flex items-center gap-1.5 font-semibold text-[#1C1917]">
+                          <Film className="h-3.5 w-3.5 text-[#92400E]" />
                           Take #{latestTake.takeNumber} ({latestTake.status})
                         </span>
-                        <span className="font-mono text-[10px] text-slate-400">
+                        <span className="font-mono text-[11px] text-[#78716C] tabular-nums">
                           {latestTake.resolution} · {latestTake.durationSec}s
                         </span>
                       </div>
@@ -617,78 +634,95 @@ export function BridgeQaPage(): React.ReactElement {
                         key={latestTake.filePath}
                         src={resolveArtifactUrl(latestTake.filePath)}
                         controls
-                        className="h-44 w-full rounded-lg bg-black object-contain"
+                        className="h-44 w-full rounded-[16px] border border-[#E7E5E4] bg-[#1C1917] object-contain shadow-[0_2px_8px_rgba(146,64,14,0.08)]"
                       />
                     </div>
 
-                    <div className="space-y-2 rounded-xl border border-[#222C3F] bg-[#090C12] p-3">
-                      <div className="flex items-center justify-between text-[11px]">
-                        <span className="flex items-center gap-1.5 font-semibold text-emerald-300">
+                    <div className="space-y-2.5 rounded-[8px] border border-[#E7E5E4] bg-white p-3.5 shadow-[0_1px_3px_rgba(146,64,14,0.06)]">
+                      <div className="flex items-center justify-between text-xs">
+                        <span className="flex items-center gap-1.5 font-semibold text-[#15803D]">
                           <ImageIcon className="h-3.5 w-3.5" />
                           last_frame.png (FFmpeg trích thật)
                         </span>
-                        <span className="font-mono text-[10px] text-slate-400">Match-Cut Anchor</span>
+                        <span className="font-mono text-[11px] text-[#78716C]">Match-Cut Anchor</span>
                       </div>
                       {latestTake.lastFramePath ? (
-                        <img
-                          src={resolveArtifactUrl(latestTake.lastFramePath)}
-                          alt="Last Frame extracted by FFmpeg"
-                          className="h-44 w-full rounded-lg bg-black object-contain"
-                        />
+                        <div className="overflow-hidden rounded-[16px] border border-[#E7E5E4] bg-[#FEF3C7]/35 shadow-[0_2px_8px_rgba(146,64,14,0.08)]">
+                          <img
+                            src={resolveArtifactUrl(latestTake.lastFramePath)}
+                            alt="Last Frame extracted by FFmpeg"
+                            className="h-44 w-full object-contain"
+                          />
+                        </div>
                       ) : (
-                        <div className="flex h-44 items-center justify-center rounded-lg border border-dashed border-[#243045] text-[11px] text-slate-500">
+                        <div className="flex h-44 items-center justify-center rounded-[16px] border border-dashed border-[#D6D3D1] bg-[#FEF3C7]/30 text-xs text-[#78716C]">
                           Chưa có last_frame.png
                         </div>
                       )}
                     </div>
                   </div>
                 ) : (
-                  <div className="rounded-xl border border-amber-500/30 bg-amber-500/6 p-3.5 text-xs text-amber-200">
-                    Chưa có Take video nào cho shot này. Bấm <strong>&ldquo;Tạo clip mẫu bằng FFmpeg local&rdquo;</strong> ở trên (hoặc upload MP4) để sinh video &amp; <code className="font-mono">last_frame.png</code> thật, hoặc duyệt thẳng Gate nếu đây là Human Gate 1/3.
+                  <div className="rounded-[8px] border border-[#D97706]/30 bg-[#D97706]/10 p-4 text-xs text-[#92400E]">
+                    Chưa có Take video nào cho shot này. Bấm <strong>&ldquo;Tạo clip mẫu bằng FFmpeg local&rdquo;</strong> ở trên (hoặc upload MP4) để sinh video &amp;{' '}
+                    <code className="rounded-[4px] border border-[#D97706]/25 bg-white px-1 py-0.5 font-mono text-[11px] text-[#92400E]">
+                      last_frame.png
+                    </code>{' '}
+                    thật, hoặc duyệt thẳng Gate nếu đây là Human Gate 1/3.
                   </div>
                 )}
 
                 {/* Honest Notice + ffprobe real metrics */}
-                <div className="rounded-xl border border-cyan-500/25 bg-[#0C121D] p-3.5 text-xs">
-                  <div className="flex items-start gap-2 text-cyan-100">
-                    <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-amber-400" />
-                    <div className="text-[11px] leading-relaxed">
-                      <strong>Cam kết trung thực kỹ thuật:</strong> Ở chế độ Dry-Run (khi chưa nhập{' '}
-                      <code className="font-mono">GEMINI_API_KEY</code>), hệ thống tuyệt đối{' '}
-                      <strong>không tự bịa điểm Vision AI giả</strong>. Thay vào đó, server đọc thông số kỹ thuật thật qua{' '}
-                      <code className="font-mono">ffprobe</code> và để Đạo diễn tự kéo 5 thanh trượt dưới đây (khi bật Live Key sẽ gọi Gemini Vision chấm 5 trục).
+                <div className="rounded-[8px] border border-[#0284C7]/25 bg-[#0284C7]/[0.06] p-4 text-xs">
+                  <div className="flex items-start gap-2.5 text-[#1C1917]">
+                    <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-[#D97706]" />
+                    <div className="text-xs leading-relaxed text-[#57534E]">
+                      <strong className="text-[#1C1917]">Cam kết trung thực kỹ thuật:</strong> Ở chế độ Dry-Run (khi chưa nhập{' '}
+                      <code className="rounded-[4px] border border-[#E7E5E4] bg-white px-1 py-0.5 font-mono text-[11px] text-[#92400E]">
+                        GEMINI_API_KEY
+                      </code>
+                      ), hệ thống tuyệt đối <strong className="text-[#1C1917]">không tự bịa điểm Vision AI giả</strong>. Thay vào đó, server đọc thông số kỹ thuật thật qua{' '}
+                      <code className="rounded-[4px] border border-[#E7E5E4] bg-white px-1 py-0.5 font-mono text-[11px] text-[#92400E]">
+                        ffprobe
+                      </code>{' '}
+                      và để Đạo diễn tự kéo 5 thanh trượt dưới đây (khi bật Live Key sẽ gọi Gemini Vision chấm 5 trục).
                     </div>
                   </div>
 
                   {latestTake?.auditReport?.ffprobeMetrics && (
-                    <div className="mt-3 grid grid-cols-2 gap-2 border-t border-[#1E2A3D] pt-2.5 font-mono text-[11px] sm:grid-cols-5 tabular-nums">
-                      <div>
-                        <span className="block text-[9px] text-slate-500">ĐỘ PHÂN GIẢI</span>
-                        <span className="text-emerald-300">
+                    <div className="mt-3 grid grid-cols-2 gap-2.5 border-t border-[#0284C7]/20 pt-3 font-mono text-xs tabular-nums sm:grid-cols-5">
+                      <div className="rounded-[8px] border border-[#E7E5E4] bg-white p-2">
+                        <span className="block text-[9px] font-semibold text-[#78716C]">ĐỘ PHÂN GIẢI</span>
+                        <span className="font-bold text-[#15803D]">
                           {latestTake.auditReport.ffprobeMetrics.width}×{latestTake.auditReport.ffprobeMetrics.height}
                         </span>
                       </div>
-                      <div>
-                        <span className="block text-[9px] text-slate-500">THỜI LƯỢNG</span>
-                        <span className="text-cyan-300">
+                      <div className="rounded-[8px] border border-[#E7E5E4] bg-white p-2">
+                        <span className="block text-[9px] font-semibold text-[#78716C]">THỜI LƯỢNG</span>
+                        <span className="font-bold text-[#0369A1]">
                           {latestTake.auditReport.ffprobeMetrics.durationSec.toFixed(2)}s
                         </span>
                       </div>
-                      <div>
-                        <span className="block text-[9px] text-slate-500">FPS / CODEC</span>
-                        <span className="text-slate-200">
+                      <div className="rounded-[8px] border border-[#E7E5E4] bg-white p-2">
+                        <span className="block text-[9px] font-semibold text-[#78716C]">FPS / CODEC</span>
+                        <span className="font-semibold text-[#1C1917]">
                           {latestTake.auditReport.ffprobeMetrics.fps.toFixed(1)} · {latestTake.auditReport.ffprobeMetrics.codec}
                         </span>
                       </div>
-                      <div>
-                        <span className="block text-[9px] text-slate-500">AUDIO TRACK</span>
-                        <span className={latestTake.auditReport.ffprobeMetrics.hasAudio ? 'text-emerald-300' : 'text-amber-300'}>
+                      <div className="rounded-[8px] border border-[#E7E5E4] bg-white p-2">
+                        <span className="block text-[9px] font-semibold text-[#78716C]">AUDIO TRACK</span>
+                        <span
+                          className={
+                            latestTake.auditReport.ffprobeMetrics.hasAudio
+                              ? 'font-bold text-[#15803D]'
+                              : 'font-bold text-[#B45309]'
+                          }
+                        >
                           {latestTake.auditReport.ffprobeMetrics.hasAudio ? 'Có âm thanh' : 'Im lặng'}
                         </span>
                       </div>
-                      <div>
-                        <span className="block text-[9px] text-slate-500">DUNG LƯỢNG</span>
-                        <span className="text-slate-200">
+                      <div className="rounded-[8px] border border-[#E7E5E4] bg-white p-2">
+                        <span className="block text-[9px] font-semibold text-[#78716C]">DUNG LƯỢNG</span>
+                        <span className="font-semibold text-[#1C1917]">
                           {(latestTake.auditReport.ffprobeMetrics.fileSizeBytes / 1024).toFixed(1)} KB
                         </span>
                       </div>
@@ -699,10 +733,13 @@ export function BridgeQaPage(): React.ReactElement {
                 {/* 5-Axis Director Rubric Sliders */}
                 <div className="grid gap-3 sm:grid-cols-2">
                   {AXIS_DEFINITIONS.map((axis) => (
-                    <div key={axis.key} className="studio-well rounded-lg p-3">
+                    <div
+                      key={axis.key}
+                      className="rounded-[8px] border border-[#E7E5E4] bg-white p-3.5 shadow-[0_1px_3px_rgba(146,64,14,0.06)]"
+                    >
                       <div className="flex items-center justify-between text-xs">
-                        <span className="font-medium text-slate-200">{axis.label}</span>
-                        <span className="font-mono font-bold text-cyan-300 tabular-nums">
+                        <span className="font-semibold text-[#1C1917]">{axis.label}</span>
+                        <span className="font-mono font-bold text-[#92400E] tabular-nums">
                           {manualScores[axis.key].toFixed(1)} / 10
                         </span>
                       </div>
@@ -715,14 +752,14 @@ export function BridgeQaPage(): React.ReactElement {
                         onChange={(e) =>
                           setManualScores((prev) => ({ ...prev, [axis.key]: Number(e.target.value) }))
                         }
-                        className="mt-1.5 w-full accent-cyan-400"
+                        className="mt-2 w-full accent-[#92400E]"
                       />
-                      <div className="mt-0.5 text-[10px] text-slate-500">{axis.hint}</div>
+                      <div className="mt-1 text-[11px] text-[#78716C]">{axis.hint}</div>
                     </div>
                   ))}
-                  <div className="studio-well flex flex-col justify-between rounded-lg p-3">
+                  <div className="flex flex-col justify-between rounded-[8px] border border-[#E7E5E4] bg-white p-3.5 shadow-[0_1px_3px_rgba(146,64,14,0.06)]">
                     <div>
-                      <label className="block text-xs font-medium text-slate-200">
+                      <label className="block text-xs font-semibold text-[#1C1917]">
                         Ghi chú Đạo diễn / Yêu cầu sửa Drift
                       </label>
                       <textarea
@@ -730,7 +767,7 @@ export function BridgeQaPage(): React.ReactElement {
                         value={directorNotes}
                         onChange={(e) => setDirectorNotes(e.target.value)}
                         placeholder="VD: Khớp ánh sáng neon tốt, duyệt ghép Master..."
-                        className="mt-1.5 w-full rounded border border-[#243045] bg-[#0D111A] p-2 text-xs text-slate-100"
+                        className="mt-1.5 w-full rounded-[8px] border border-[#E7E5E4] bg-white p-2.5 text-xs text-[#1C1917] placeholder:text-[#78716C] transition-colors hover:border-[#92400E] focus:border-[#92400E] focus:ring-2 focus:ring-[#92400E]/20 focus:outline-none"
                       />
                     </div>
                     {latestTake && (
@@ -738,7 +775,7 @@ export function BridgeQaPage(): React.ReactElement {
                         type="button"
                         disabled={auditingTake}
                         onClick={() => void handleRunAudit()}
-                        className="mt-2 inline-flex items-center justify-center gap-1.5 rounded-lg border border-cyan-500/45 bg-cyan-500/12 py-1.5 text-xs font-semibold text-cyan-200 hover:bg-cyan-500/25 disabled:opacity-50"
+                        className="mt-2.5 inline-flex items-center justify-center gap-1.5 rounded-[8px] border border-[#92400E] bg-transparent py-2 text-xs font-semibold text-[#92400E] transition-colors hover:bg-[#92400E]/[0.06] disabled:cursor-not-allowed disabled:opacity-50"
                       >
                         <ShieldCheck className="h-3.5 w-3.5" />
                         <span>
@@ -754,19 +791,19 @@ export function BridgeQaPage(): React.ReactElement {
                 </div>
 
                 {/* Director Checklist & Final Approve / Re-roll Actions */}
-                <div className="flex flex-wrap items-center justify-between gap-3 border-t border-[#1E2636] pt-3.5">
-                  <div className="flex flex-wrap gap-3 text-[11px] text-slate-300">
+                <div className="flex flex-wrap items-center justify-between gap-3 border-t border-[#E7E5E4] pt-4">
+                  <div className="flex flex-wrap gap-3 text-xs text-[#1C1917]">
                     {[
                       { id: 'ffprobe_verified', label: 'Đạt thông số kỹ thuật' },
                       { id: 'continuity_checked', label: 'Khớp Visual Bible' },
                       { id: 'vn_watermark_reviewed', label: 'Đã rà soát Watermark VN' },
                     ].map((chk) => (
-                      <label key={chk.id} className="flex cursor-pointer items-center gap-1.5">
+                      <label key={chk.id} className="flex cursor-pointer items-center gap-1.5 font-medium">
                         <input
                           type="checkbox"
                           checked={checkedChecklist.includes(chk.id)}
                           onChange={() => toggleCheck(chk.id)}
-                          className="accent-emerald-400"
+                          className="h-4 w-4 rounded-[4px] accent-[#92400E]"
                         />
                         <span>{chk.label}</span>
                       </label>
@@ -779,17 +816,21 @@ export function BridgeQaPage(): React.ReactElement {
                         type="button"
                         disabled={rerolling}
                         onClick={() => void handleTriggerReroll()}
-                        className="inline-flex items-center gap-1.5 rounded-lg border border-rose-500/40 bg-rose-500/12 px-3 py-2 text-xs font-semibold text-rose-200 hover:bg-rose-500/20 disabled:opacity-50"
+                        className="inline-flex shrink-0 items-center gap-1.5 whitespace-nowrap rounded-[8px] border border-[#DC2626]/35 bg-[#DC2626]/10 px-3.5 py-2 text-xs font-semibold text-[#DC2626] transition-colors hover:bg-[#DC2626]/15 disabled:cursor-not-allowed disabled:opacity-50"
                       >
                         <RotateCcw className="h-3.5 w-3.5" />
-                        <span>{rerolling ? 'Đang tạo Re-roll...' : `Trigger Re-roll (v${latestTake.takeNumber + 1})`}</span>
+                        <span>
+                          {rerolling
+                            ? 'Đang tạo Re-roll...'
+                            : `Trigger Re-roll (v${latestTake.takeNumber + 1})`}
+                        </span>
                       </button>
                     )}
                     <button
                       type="button"
                       disabled={resuming}
                       onClick={() => void handleApproveAndResume()}
-                      className="inline-flex items-center gap-1.5 rounded-lg bg-emerald-500 px-4 py-2 text-xs font-semibold text-slate-950 hover:bg-emerald-400 disabled:opacity-50"
+                      className="inline-flex shrink-0 items-center gap-1.5 whitespace-nowrap rounded-[8px] bg-[#92400E] px-4 py-2 text-xs font-semibold text-white shadow-[0_1px_3px_rgba(146,64,14,0.06)] transition-colors hover:bg-[#78350F] disabled:cursor-not-allowed disabled:opacity-50"
                     >
                       <CheckCircle2 className="h-4 w-4" />
                       <span>{resuming ? 'Đang nối tiếp DAG...' : 'Approve & Resume DAG'}</span>
@@ -799,7 +840,7 @@ export function BridgeQaPage(): React.ReactElement {
               </section>
             </>
           ) : (
-            <div className="studio-panel rounded-xl p-10 text-center text-xs text-slate-400">
+            <div className="rounded-[8px] border border-[#E7E5E4] bg-[#FFFBEB] p-10 text-center text-xs text-[#78716C] shadow-[0_1px_3px_rgba(146,64,14,0.06)]">
               Chọn một mục đang chờ duyệt ở cột trái để thao tác Flow Companion Bridge &amp; Kiểm định 5 trục.
             </div>
           )}

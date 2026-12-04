@@ -17,7 +17,6 @@ import {
 } from 'lucide-react';
 import type {
   ComplianceAuditResult,
-  DistributionJob,
   PlatformType,
   PostMortemResponse,
 } from '@shared/index';
@@ -334,25 +333,28 @@ export function DistributionPage(): React.ReactElement {
   };
 
   return (
-    <div className="mx-auto max-w-[1440px] space-y-5 p-5">
+    <div className="mx-auto max-w-[1440px] space-y-6 p-6 font-sans text-[#1C1917]">
       {/* Main Top Split: Left Queue | Right Master Player, Compliance & Post-Mortem */}
-      <div className="grid gap-5 xl:grid-cols-12">
+      <div className="grid gap-6 xl:grid-cols-12">
         {/* Left: Multi-Platform Distribution Queue */}
-        <section className="studio-panel flex flex-col space-y-3.5 rounded-xl p-4 xl:col-span-4">
-          <div className="flex items-center justify-between border-b border-[#1E2636] pb-3">
+        <section className="flex flex-col space-y-4 rounded-[8px] border border-[#E7E5E4] bg-[#FFFBEB] p-5 shadow-[0_1px_3px_rgba(146,64,14,0.06)] xl:col-span-4">
+          <div className="flex items-center justify-between gap-2 border-b border-[#E7E5E4] pb-3.5">
             <div>
-              <h2 className="flex items-center gap-2 text-sm font-semibold text-slate-100">
-                <Send className="h-4 w-4 text-emerald-400" />
-                <span>Hàng Đợi Phân Phối ({overview.jobs.length})</span>
+              <h2 className="flex items-center gap-2 font-display text-base font-normal text-[#1C1917]">
+                <Send className="h-4 w-4 text-[#92400E]" />
+                <span>
+                  Hàng Đợi Phân Phối (
+                  <span className="font-mono tabular-nums">{overview.jobs.length}</span>)
+                </span>
               </h2>
-              <p className="mt-0.5 text-[11px] text-slate-400">
+              <p className="mt-0.5 text-[11px] text-[#78716C]">
                 3 tầng: API Direct · Postiz/n8n Webhook · PublishKit.zip
               </p>
             </div>
             <button
               type="button"
               onClick={() => setShowCreateJob((v) => !v)}
-              className="inline-flex items-center gap-1 rounded-lg bg-cyan-500 px-2.5 py-1.5 text-xs font-semibold text-slate-950 hover:bg-cyan-400"
+              className="inline-flex shrink-0 items-center gap-1 whitespace-nowrap rounded-[8px] bg-[#92400E] px-3 py-1.5 text-xs font-semibold text-white shadow-[0_1px_3px_rgba(146,64,14,0.06)] transition-colors hover:bg-[#78350F]"
             >
               <Plus className="h-3.5 w-3.5" />
               <span>Thêm lịch</span>
@@ -362,9 +364,11 @@ export function DistributionPage(): React.ReactElement {
           {showCreateJob && (
             <form
               onSubmit={handleCreateJob}
-              className="space-y-2.5 rounded-xl border border-cyan-500/35 bg-[#0C121D] p-3 text-xs"
+              className="space-y-2.5 rounded-[8px] border border-[#92400E]/30 bg-white p-4 text-xs shadow-[0_4px_16px_rgba(146,64,14,0.10)]"
             >
-              <div className="font-semibold text-cyan-200">Tạo lệnh phân phối đa nền tảng</div>
+              <div className="font-display text-sm font-normal text-[#1C1917]">
+                Tạo lệnh phân phối đa nền tảng
+              </div>
               <select
                 value={newEpisodeId}
                 onChange={(e) => {
@@ -372,7 +376,7 @@ export function DistributionPage(): React.ReactElement {
                   const ep = allEpisodes.find((x) => x.id === e.target.value);
                   if (ep) setNewTitle(ep.title);
                 }}
-                className="w-full rounded border border-[#253045] bg-[#090C12] px-2.5 py-1.5 text-xs text-slate-100"
+                className="w-full rounded-[8px] border border-[#E7E5E4] bg-white px-3 py-2 text-xs text-[#1C1917] hover:border-[#92400E] focus:border-[#92400E] focus:ring-2 focus:ring-[#92400E]/20 focus:outline-none"
               >
                 {allEpisodes.map((ep) => (
                   <option key={ep.id} value={ep.id}>
@@ -384,7 +388,7 @@ export function DistributionPage(): React.ReactElement {
                 <select
                   value={newPlatform}
                   onChange={(e) => setNewPlatform(e.target.value as PlatformType)}
-                  className="rounded border border-[#253045] bg-[#090C12] px-2 py-1.5 text-xs text-slate-100"
+                  className="rounded-[8px] border border-[#E7E5E4] bg-white px-2.5 py-2 text-xs text-[#1C1917] hover:border-[#92400E] focus:border-[#92400E] focus:ring-2 focus:ring-[#92400E]/20 focus:outline-none"
                 >
                   <option value="youtube_long">YouTube Long</option>
                   <option value="youtube_shorts">YouTube Shorts</option>
@@ -395,7 +399,7 @@ export function DistributionPage(): React.ReactElement {
                 <select
                   value={newLanguage}
                   onChange={(e) => setNewLanguage(e.target.value)}
-                  className="rounded border border-[#253045] bg-[#090C12] px-2 py-1.5 font-mono text-xs text-slate-100"
+                  className="rounded-[8px] border border-[#E7E5E4] bg-white px-2.5 py-2 font-mono text-xs text-[#1C1917] hover:border-[#92400E] focus:border-[#92400E] focus:ring-2 focus:ring-[#92400E]/20 focus:outline-none"
                 >
                   <option value="vi-VN">vi-VN (VN)</option>
                   <option value="en-US">en-US (Global)</option>
@@ -408,7 +412,7 @@ export function DistributionPage(): React.ReactElement {
                 value={newTitle}
                 onChange={(e) => setNewTitle(e.target.value)}
                 placeholder="Tiêu đề đăng tải..."
-                className="w-full rounded border border-[#253045] bg-[#090C12] px-2.5 py-1.5 text-xs text-slate-100"
+                className="w-full rounded-[8px] border border-[#E7E5E4] bg-white px-3 py-2 text-xs text-[#1C1917] placeholder:text-[#78716C] hover:border-[#92400E] focus:border-[#92400E] focus:ring-2 focus:ring-[#92400E]/20 focus:outline-none"
               />
               <div className="grid grid-cols-2 gap-2">
                 <input
@@ -416,7 +420,7 @@ export function DistributionPage(): React.ReactElement {
                   value={newThumbText}
                   onChange={(e) => setNewThumbText(e.target.value)}
                   placeholder="Chữ Thumbnail (≤4 từ)"
-                  className="rounded border border-[#253045] bg-[#090C12] px-2 py-1.5 text-xs text-slate-100"
+                  className="rounded-[8px] border border-[#E7E5E4] bg-white px-3 py-2 text-xs text-[#1C1917] placeholder:text-[#78716C] hover:border-[#92400E] focus:border-[#92400E] focus:ring-2 focus:ring-[#92400E]/20 focus:outline-none"
                 />
                 <select
                   value={newDeliveryTier}
@@ -425,38 +429,45 @@ export function DistributionPage(): React.ReactElement {
                       e.target.value as 'tier1_api_direct' | 'tier2_webhook' | 'tier3_publish_kit_zip',
                     )
                   }
-                  className="rounded border border-[#253045] bg-[#090C12] px-2 py-1.5 text-[11px] text-slate-100"
+                  className="rounded-[8px] border border-[#E7E5E4] bg-white px-2.5 py-2 text-[11px] text-[#1C1917] hover:border-[#92400E] focus:border-[#92400E] focus:ring-2 focus:ring-[#92400E]/20 focus:outline-none"
                 >
                   <option value="tier3_publish_kit_zip">Tier 3: PublishKit ZIP</option>
                   <option value="tier2_webhook">Tier 2: Postiz/n8n Webhook</option>
                   <option value="tier1_api_direct">Tier 1: Official API Direct</option>
                 </select>
               </div>
-              <div className="flex flex-wrap gap-3 text-[11px] text-slate-300">
-                <label className="flex items-center gap-1.5">
+              <div className="flex flex-wrap gap-3 text-xs text-[#1C1917]">
+                <label className="flex cursor-pointer items-center gap-1.5 font-medium">
                   <input
                     type="checkbox"
                     checked={newIsAd}
                     onChange={(e) => setNewIsAd(e.target.checked)}
-                    className="accent-amber-400"
+                    className="h-4 w-4 rounded-[4px] accent-[#92400E]"
                   />
                   <span>Quảng cáo C3 (#Ad)</span>
                 </label>
-                <label className="flex items-center gap-1.5">
+                <label className="flex cursor-pointer items-center gap-1.5 font-medium">
                   <input
                     type="checkbox"
                     checked={newBrandToggle}
                     onChange={(e) => setNewBrandToggle(e.target.checked)}
-                    className="accent-amber-400"
+                    className="h-4 w-4 rounded-[4px] accent-[#92400E]"
                   />
                   <span>brand_content_toggle</span>
                 </label>
               </div>
-              <div className="flex justify-end gap-2">
-                <button type="button" onClick={() => setShowCreateJob(false)} className="px-2 py-1 text-slate-400">
+              <div className="flex justify-end gap-2 pt-1">
+                <button
+                  type="button"
+                  onClick={() => setShowCreateJob(false)}
+                  className="rounded-[8px] px-3 py-1.5 text-xs font-medium text-[#78716C] hover:bg-[#F5F5F4] hover:text-[#1C1917]"
+                >
                   Hủy
                 </button>
-                <button type="submit" className="rounded bg-cyan-500 px-3 py-1 font-semibold text-slate-950">
+                <button
+                  type="submit"
+                  className="rounded-[8px] bg-[#92400E] px-3.5 py-1.5 text-xs font-semibold text-white hover:bg-[#78350F]"
+                >
                   Tạo lệnh
                 </button>
               </div>
@@ -464,9 +475,9 @@ export function DistributionPage(): React.ReactElement {
           )}
 
           {loading && overview.jobs.length === 0 ? (
-            <div className="p-6 text-center text-xs text-slate-400">Đang tải danh sách phân phối...</div>
+            <div className="p-6 text-center text-xs text-[#78716C]">Đang tải danh sách phân phối...</div>
           ) : (
-            <div className="space-y-2">
+            <div className="space-y-2.5">
               {overview.jobs.map((job) => {
                 const active = job.id === activeJob?.id;
                 const isYt = job.platform === 'youtube_long' || job.platform === 'youtube_shorts';
@@ -475,48 +486,48 @@ export function DistributionPage(): React.ReactElement {
                     key={job.id}
                     type="button"
                     onClick={() => setSelectedJobId(job.id)}
-                    className={`w-full rounded-xl border p-3 text-left transition-colors ${
+                    className={`w-full rounded-[8px] border p-3.5 text-left transition-all ${
                       active
-                        ? 'border-cyan-500/55 bg-cyan-500/10'
-                        : 'border-[#20293B] bg-[#101520] hover:border-[#32405B]'
+                        ? 'border-[#92400E] bg-white shadow-[0_4px_16px_rgba(146,64,14,0.10)] ring-1 ring-[#92400E]/15'
+                        : 'border-[#E7E5E4] bg-white/80 hover:border-[#92400E]/45 hover:bg-white'
                     }`}
                   >
                     <div className="flex items-center justify-between gap-2">
-                      <span className="font-mono text-[10px] font-semibold text-cyan-300">
+                      <span className="font-mono text-[11px] font-bold text-[#92400E]">
                         {PLATFORM_LABELS[job.platform]}
                       </span>
                       <span
-                        className={`rounded px-1.5 py-0.5 font-mono text-[9px] font-semibold ${
+                        className={`rounded-[4px] border px-2 py-0.5 font-mono text-[10px] font-semibold ${
                           job.status === 'published'
-                            ? 'bg-emerald-500/20 text-emerald-300'
+                            ? 'border-[#16A34A]/25 bg-[#16A34A]/12 text-[#15803D]'
                             : job.status === 'blocked_compliance'
-                              ? 'bg-rose-500/20 text-rose-300'
-                              : 'bg-amber-500/20 text-amber-300'
+                              ? 'border-[#DC2626]/25 bg-[#DC2626]/10 text-[#DC2626]'
+                              : 'border-[#D97706]/25 bg-[#D97706]/12 text-[#B45309]'
                         }`}
                       >
                         {job.status}
                       </span>
                     </div>
-                    <div className="mt-1 line-clamp-2 text-xs font-semibold text-slate-100">
+                    <div className="mt-1.5 line-clamp-2 font-display text-sm font-normal text-[#1C1917]">
                       {job.title}
                     </div>
-                    <div className="mt-2 flex flex-wrap gap-1 font-mono text-[9px]">
+                    <div className="mt-2 flex flex-wrap gap-1.5 font-mono text-[10px]">
                       {isYt && (
-                        <span className="rounded border border-emerald-500/35 bg-emerald-500/10 px-1.5 py-0.5 text-emerald-300">
+                        <span className="rounded-[4px] border border-[#16A34A]/25 bg-[#16A34A]/12 px-1.5 py-0.5 font-semibold text-[#15803D]">
                           privacy: {job.privacyStatus}
                         </span>
                       )}
                       {job.commercialDisclosure.containsSyntheticMedia && (
-                        <span className="rounded border border-cyan-500/30 bg-cyan-500/10 px-1.5 py-0.5 text-cyan-200">
+                        <span className="rounded-[4px] border border-[#0284C7]/25 bg-[#0284C7]/10 px-1.5 py-0.5 font-semibold text-[#0369A1]">
                           synthetic_media
                         </span>
                       )}
                       {job.commercialDisclosure.isAigc && (
-                        <span className="rounded border border-violet-500/30 bg-violet-500/10 px-1.5 py-0.5 text-violet-200">
+                        <span className="rounded-[4px] border border-[#92400E]/20 bg-[#FEF3C7] px-1.5 py-0.5 font-semibold text-[#92400E]">
                           is_aigc
                         </span>
                       )}
-                      <span className="rounded bg-[#171F2E] px-1.5 py-0.5 text-slate-400">
+                      <span className="rounded-[4px] border border-[#E7E5E4] bg-[#F5F5F4] px-1.5 py-0.5 text-[#57534E]">
                         {job.languageCode}
                       </span>
                     </div>
@@ -532,25 +543,25 @@ export function DistributionPage(): React.ReactElement {
           {activeJob && (
             <>
               {/* MasterVideo.mp4 Native HTML5 Player + Vietnamese SRT + PublishKit.zip */}
-              <section className="studio-panel space-y-4 rounded-xl p-5">
-                <div className="flex flex-wrap items-start justify-between gap-3 border-b border-[#1E2636] pb-3.5">
+              <section className="space-y-4 rounded-[8px] border border-[#E7E5E4] bg-[#FFFBEB] p-5 shadow-[0_1px_3px_rgba(146,64,14,0.06)]">
+                <div className="flex flex-wrap items-start justify-between gap-3 border-b border-[#E7E5E4] pb-3.5">
                   <div>
                     <div className="flex flex-wrap items-center gap-2">
-                      <span className="rounded bg-emerald-500/20 px-2 py-0.5 font-mono text-[11px] font-bold text-emerald-300">
+                      <span className="rounded-[4px] border border-[#16A34A]/25 bg-[#16A34A]/12 px-2 py-0.5 font-mono text-[11px] font-bold text-[#15803D]">
                         {PLATFORM_LABELS[activeJob.platform]}
                       </span>
-                      <span className="rounded bg-[#171F2E] px-2 py-0.5 font-mono text-[10px] text-slate-300">
+                      <span className="rounded-[4px] border border-[#E7E5E4] bg-white px-2 py-0.5 font-mono text-[10px] font-medium text-[#57534E]">
                         {activeJob.deliveryTier}
                       </span>
                       {(activeJob.platform === 'youtube_long' ||
                         activeJob.platform === 'youtube_shorts') && (
-                        <span className="inline-flex items-center gap-1 rounded border border-emerald-500/40 bg-emerald-500/15 px-2 py-0.5 font-mono text-[10px] font-semibold text-emerald-200">
+                        <span className="inline-flex items-center gap-1 rounded-[4px] border border-[#16A34A]/30 bg-[#16A34A]/12 px-2 py-0.5 font-mono text-[10px] font-semibold text-[#15803D]">
                           <Lock className="h-3 w-3" />
                           privacyStatus: &quot;{activeJob.privacyStatus}&quot;
                         </span>
                       )}
                     </div>
-                    <h2 className="mt-1.5 text-sm font-semibold text-slate-100">
+                    <h2 className="mt-2 font-display text-base font-normal text-[#1C1917]">
                       {activeJob.title}
                     </h2>
                   </div>
@@ -560,7 +571,7 @@ export function DistributionPage(): React.ReactElement {
                       type="button"
                       disabled={auditing}
                       onClick={() => void handleRunComplianceAudit()}
-                      className="inline-flex items-center gap-1.5 rounded-lg border border-amber-500/40 bg-amber-500/12 px-3 py-1.5 text-xs font-semibold text-amber-200 hover:bg-amber-500/20 disabled:opacity-50"
+                      className="inline-flex shrink-0 items-center gap-1.5 whitespace-nowrap rounded-[8px] border border-[#92400E] bg-transparent px-3 py-1.5 text-xs font-semibold text-[#92400E] transition-colors hover:bg-[#92400E]/[0.06] disabled:cursor-not-allowed disabled:opacity-50"
                     >
                       <ShieldCheck className="h-3.5 w-3.5" />
                       <span>{auditing ? 'Đang kiểm...' : 'Kiểm Compliance 2026'}</span>
@@ -568,7 +579,7 @@ export function DistributionPage(): React.ReactElement {
                     <button
                       type="button"
                       onClick={() => void handleDownloadKit(activeJob.id)}
-                      className="inline-flex items-center gap-1.5 rounded-lg border border-cyan-500/40 bg-cyan-500/12 px-3 py-1.5 text-xs font-semibold text-cyan-200 hover:bg-cyan-500/20"
+                      className="inline-flex shrink-0 items-center gap-1.5 whitespace-nowrap rounded-[8px] border border-[#92400E] bg-transparent px-3 py-1.5 text-xs font-semibold text-[#92400E] transition-colors hover:bg-[#92400E]/[0.06]"
                     >
                       <Download className="h-3.5 w-3.5" />
                       <span>Tải PublishKit.zip</span>
@@ -577,7 +588,7 @@ export function DistributionPage(): React.ReactElement {
                       type="button"
                       disabled={publishingId === activeJob.id}
                       onClick={() => void handlePublish(activeJob.id)}
-                      className="inline-flex items-center gap-1.5 rounded-lg bg-emerald-500 px-3.5 py-1.5 text-xs font-semibold text-slate-950 hover:bg-emerald-400 disabled:opacity-50"
+                      className="inline-flex shrink-0 items-center gap-1.5 whitespace-nowrap rounded-[8px] bg-[#92400E] px-3.5 py-1.5 text-xs font-semibold text-white shadow-[0_1px_3px_rgba(146,64,14,0.06)] transition-colors hover:bg-[#78350F] disabled:cursor-not-allowed disabled:opacity-50"
                     >
                       <Send className="h-3.5 w-3.5" />
                       <span>
@@ -590,16 +601,16 @@ export function DistributionPage(): React.ReactElement {
                 {/* Video Player + SRT Preview Grid */}
                 <div className="grid gap-4 lg:grid-cols-12">
                   <div className="space-y-2 lg:col-span-7">
-                    <div className="flex items-center justify-between text-[11px] text-slate-400">
-                      <span className="flex items-center gap-1.5 font-medium text-slate-200">
-                        <Film className="h-3.5 w-3.5 text-cyan-400" />
+                    <div className="flex items-center justify-between text-xs text-[#78716C]">
+                      <span className="flex items-center gap-1.5 font-semibold text-[#1C1917]">
+                        <Film className="h-3.5 w-3.5 text-[#92400E]" />
                         Trình phát MasterVideo.mp4 (FFmpeg local ghép thật)
                       </span>
                       {activeVideoUrl && (
                         <a
                           href={activeVideoUrl}
                           download
-                          className="font-mono text-[10px] text-cyan-300 hover:underline"
+                          className="font-mono text-[11px] font-semibold text-[#92400E] hover:underline"
                         >
                           Tải MP4 trực tiếp
                         </a>
@@ -610,15 +621,15 @@ export function DistributionPage(): React.ReactElement {
                         key={activeVideoUrl}
                         src={activeVideoUrl}
                         controls
-                        className="h-60 w-full rounded-xl border border-[#232D42] bg-black object-contain"
+                        className="h-60 w-full rounded-[16px] border border-[#E7E5E4] bg-[#1C1917] object-contain shadow-[0_2px_8px_rgba(146,64,14,0.08)]"
                       />
                     ) : (
-                      <div className="flex h-60 flex-col items-center justify-center rounded-xl border border-dashed border-[#263248] bg-[#090C12] p-4 text-center text-xs text-slate-400">
-                        <Film className="h-8 w-8 text-slate-600" />
-                        <div className="mt-2 font-medium text-slate-300">
+                      <div className="flex h-60 flex-col items-center justify-center rounded-[16px] border border-dashed border-[#D6D3D1] bg-[#FEF3C7]/35 p-5 text-center text-xs text-[#78716C]">
+                        <Film className="h-8 w-8 text-[#92400E]/50" />
+                        <div className="mt-2 font-display text-sm font-normal text-[#1C1917]">
                           Chưa có file MasterVideo.mp4 cho lệnh phân phối này
                         </div>
-                        <p className="mt-1 max-w-sm text-[11px] text-slate-500">
+                        <p className="mt-1 max-w-sm text-[11px] text-[#78716C]">
                           Chạy hoàn tất 1 Workflow tại /studio (hoặc duyệt qua /bridge) để FFmpeg local ghép xuất MasterVideo.mp4 + phụ đề .srt tiếng Việt.
                         </p>
                       </div>
@@ -627,41 +638,51 @@ export function DistributionPage(): React.ReactElement {
 
                   {/* Vietnamese SRT & Platform Guardrails */}
                   <div className="flex flex-col space-y-2.5 lg:col-span-5">
-                    <div className="flex items-center justify-between text-[11px]">
-                      <span className="flex items-center gap-1.5 font-medium text-slate-200">
-                        <FileText className="h-3.5 w-3.5 text-violet-400" />
+                    <div className="flex items-center justify-between text-xs">
+                      <span className="flex items-center gap-1.5 font-semibold text-[#1C1917]">
+                        <FileText className="h-3.5 w-3.5 text-[#92400E]" />
                         Phụ đề Tiếng Việt (.srt)
                       </span>
                       {activeSrtUrl && (
                         <a
                           href={activeSrtUrl}
                           download
-                          className="font-mono text-[10px] text-cyan-300 hover:underline"
+                          className="font-mono text-[11px] font-semibold text-[#92400E] hover:underline"
                         >
                           Tải .srt
                         </a>
                       )}
                     </div>
-                    <pre className="h-36 overflow-auto rounded-xl border border-[#222C3F] bg-[#080B11] p-2.5 font-mono text-[10px] leading-relaxed text-slate-300">
+                    <pre className="h-36 overflow-auto rounded-[8px] border border-[#E7E5E4] bg-white p-3 font-mono text-[11px] leading-relaxed text-[#1C1917] tabular-nums">
                       {srtPreview ||
                         '1\n00:00:00,000 --> 00:00:03,000\n(Chạy Post-Prod FFmpeg Assembler để xuất phụ đề .srt đồng bộ theo shot)'}
                     </pre>
 
                     {/* Platform-Specific 2026 Compliance Advisories */}
-                    <div className="space-y-1.5 rounded-xl border border-[#222C3F] bg-[#0B0F17] p-3 text-[11px]">
-                      <div className="font-semibold text-slate-200">
+                    <div className="space-y-1.5 rounded-[8px] border border-[#E7E5E4] bg-white p-3.5 text-[11px]">
+                      <div className="font-semibold text-[#1C1917]">
                         Rào chắn nền tảng ({PLATFORM_LABELS[activeJob.platform]})
                       </div>
                       {(activeJob.platform === 'youtube_long' ||
                         activeJob.platform === 'youtube_shorts') && (
-                        <div className="text-emerald-300/90">
-                          ✓ Luật YouTube (02/11/2026): Bắt buộc khóa <code>privacyStatus: &quot;private&quot;</code> +{' '}
-                          <code>containsSyntheticMedia: true</code>.
+                        <div className="text-[#15803D]">
+                          ✓ Luật YouTube (02/11/2026): Bắt buộc khóa{' '}
+                          <code className="rounded-[4px] border border-[#16A34A]/25 bg-[#16A34A]/10 px-1 py-0.5 font-mono text-[10px]">
+                            privacyStatus: &quot;private&quot;
+                          </code>{' '}
+                          +{' '}
+                          <code className="rounded-[4px] border border-[#16A34A]/25 bg-[#16A34A]/10 px-1 py-0.5 font-mono text-[10px]">
+                            containsSyntheticMedia: true
+                          </code>
+                          .
                         </div>
                       )}
                       {activeJob.platform === 'tiktok' && (
-                        <div className="text-cyan-200/90">
-                          ✓ TikTok Day-1 Inbox Draft + <code>is_aigc: true</code>
+                        <div className="text-[#0369A1]">
+                          ✓ TikTok Day-1 Inbox Draft +{' '}
+                          <code className="rounded-[4px] border border-[#0284C7]/25 bg-[#0284C7]/10 px-1 py-0.5 font-mono text-[10px]">
+                            is_aigc: true
+                          </code>
                           {activeJob.commercialDisclosure.isCommercialAd
                             ? ' + brand_content_toggle (#Ad)'
                             : ''}
@@ -670,10 +691,14 @@ export function DistributionPage(): React.ReactElement {
                       )}
                       {(activeJob.platform === 'instagram_reels' ||
                         activeJob.platform === 'facebook_reels') && (
-                        <div className="flex items-start gap-1.5 text-amber-200">
-                          <Globe className="mt-0.5 h-3.5 w-3.5 shrink-0 text-amber-400" />
+                        <div className="flex items-start gap-1.5 text-[#B45309]">
+                          <Globe className="mt-0.5 h-3.5 w-3.5 shrink-0 text-[#D97706]" />
                           <span>
-                            IG/FB Reels Graph API yêu cầu <code>is_ai_generated: true</code> và link video HTTPS công khai (không nhận localhost; hãy dùng PublishKit.zip hoặc Postiz Webhook).
+                            IG/FB Reels Graph API yêu cầu{' '}
+                            <code className="rounded-[4px] border border-[#D97706]/25 bg-[#D97706]/10 px-1 py-0.5 font-mono text-[10px]">
+                              is_ai_generated: true
+                            </code>{' '}
+                            và link video HTTPS công khai (không nhận localhost; hãy dùng PublishKit.zip hoặc Postiz Webhook).
                           </span>
                         </div>
                       )}
@@ -684,34 +709,37 @@ export function DistributionPage(): React.ReactElement {
                 {/* Live Compliance Audit Results */}
                 {auditResult && (
                   <div
-                    className={`rounded-xl border p-3.5 text-xs ${
+                    className={`rounded-[8px] border p-4 text-xs ${
                       auditResult.passed
-                        ? 'border-emerald-500/40 bg-emerald-500/10'
-                        : 'border-rose-500/45 bg-rose-500/10'
+                        ? 'border-[#16A34A]/30 bg-[#16A34A]/10'
+                        : 'border-[#DC2626]/30 bg-[#DC2626]/10'
                     }`}
                   >
                     <div className="flex flex-wrap items-center justify-between gap-2 font-semibold">
-                      <span className="flex items-center gap-1.5 text-slate-100">
+                      <span className="flex items-center gap-1.5 text-[#1C1917]">
                         {auditResult.passed ? (
-                          <CheckCircle2 className="h-4 w-4 text-emerald-400" />
+                          <CheckCircle2 className="h-4 w-4 text-[#15803D]" />
                         ) : (
-                          <ShieldAlert className="h-4 w-4 text-rose-400" />
+                          <ShieldAlert className="h-4 w-4 text-[#DC2626]" />
                         )}
                         {auditResult.passed
                           ? 'Đạt toàn bộ tiêu chuẩn Compliance & Anti-Slop 2026'
                           : 'BỊ CHẶN — Cần khắc phục lỗi trước khi phát hành'}
                       </span>
-                      <span className="font-mono text-[11px] text-cyan-300 tabular-nums">
+                      <span className="rounded-[4px] border border-[#E7E5E4] bg-white px-2 py-0.5 font-mono text-[11px] font-semibold text-[#0369A1] tabular-nums">
                         Originality: {auditResult.antiSlop.originalityScore.toFixed(1)}% · Same-Platform Dup:{' '}
                         {auditResult.flags.samePlatformDuplicateSafe ? 'OK' : 'BLOCKED'}
                       </span>
                     </div>
                     {auditResult.issues.length > 0 && (
-                      <div className="mt-2 space-y-1">
+                      <div className="mt-2.5 space-y-1.5">
                         {auditResult.issues.map((iss, idx) => (
-                          <div key={idx} className="rounded bg-[#0A0D14] px-2.5 py-1.5 text-[11px]">
-                            <span className="font-mono font-bold text-amber-300">[{iss.code}]</span>{' '}
-                            <span className="text-slate-200">{iss.message}</span>
+                          <div
+                            key={idx}
+                            className="rounded-[8px] border border-[#E7E5E4] bg-white px-3 py-2 text-[11px]"
+                          >
+                            <span className="font-mono font-bold text-[#B45309]">[{iss.code}]</span>{' '}
+                            <span className="text-[#1C1917]">{iss.message}</span>
                           </div>
                         ))}
                       </div>
@@ -721,17 +749,22 @@ export function DistributionPage(): React.ReactElement {
               </section>
 
               {/* AI Post-Mortem Analytics Loop -> updates series.next_episode_tuning_json */}
-              <section className="studio-panel space-y-4 rounded-xl p-5">
-                <div className="flex items-center justify-between border-b border-[#1E2636] pb-3">
-                  <div className="flex items-center gap-2">
-                    <TrendingUp className="h-4 w-4 text-cyan-400" />
+              <section className="space-y-4 rounded-[8px] border border-[#E7E5E4] bg-[#FFFBEB] p-5 shadow-[0_1px_3px_rgba(146,64,14,0.06)]">
+                <div className="flex items-center justify-between border-b border-[#E7E5E4] pb-3.5">
+                  <div className="flex items-center gap-2.5">
+                    <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-[8px] border border-[#92400E]/20 bg-[#FEF3C7] text-[#92400E]">
+                      <TrendingUp className="h-4 w-4" />
+                    </div>
                     <div>
-                      <h3 className="text-sm font-semibold text-slate-100">
+                      <h3 className="font-display text-base font-normal text-[#1C1917]">
                         AI Post-Mortem Analytics Loop (Phản hồi trực tiếp sang Tập N+1)
                       </h3>
-                      <p className="text-[11px] text-slate-400">
+                      <p className="text-xs text-[#78716C]">
                         Nhập chỉ số CTR / 3s Hook Rate / AVD drop-off → hệ thống cập nhật{' '}
-                        <code className="font-mono text-cyan-300">series.next_episode_tuning_json</code> tự động điều chỉnh kịch bản tập tiếp theo.
+                        <code className="rounded-[4px] border border-[#E7E5E4] bg-white px-1 py-0.5 font-mono text-[11px] text-[#92400E]">
+                          series.next_episode_tuning_json
+                        </code>{' '}
+                        tự động điều chỉnh kịch bản tập tiếp theo.
                       </p>
                     </div>
                   </div>
@@ -740,17 +773,17 @@ export function DistributionPage(): React.ReactElement {
                 <form onSubmit={handleSubmitPostMortem} className="space-y-3 text-xs">
                   <div className="grid gap-2.5 sm:grid-cols-3 lg:grid-cols-6">
                     <div>
-                      <label className="mb-1 block text-[10px] text-slate-400">Lượt xem (Views)</label>
+                      <label className="mb-1 block text-[11px] font-semibold text-[#57534E]">Lượt xem (Views)</label>
                       <input
                         type="number"
                         min={0}
                         value={pmViews}
                         onChange={(e) => setPmViews(Number(e.target.value))}
-                        className="w-full rounded border border-[#253045] bg-[#090C12] px-2 py-1.5 font-mono text-xs text-slate-100 tabular-nums"
+                        className="w-full rounded-[8px] border border-[#E7E5E4] bg-white px-2.5 py-2 font-mono text-xs text-[#1C1917] tabular-nums hover:border-[#92400E] focus:border-[#92400E] focus:ring-2 focus:ring-[#92400E]/20 focus:outline-none"
                       />
                     </div>
                     <div>
-                      <label className="mb-1 block text-[10px] text-slate-400">CTR (%)</label>
+                      <label className="mb-1 block text-[11px] font-semibold text-[#57534E]">CTR (%)</label>
                       <input
                         type="number"
                         step="0.1"
@@ -758,11 +791,11 @@ export function DistributionPage(): React.ReactElement {
                         max={100}
                         value={pmCtr}
                         onChange={(e) => setPmCtr(Number(e.target.value))}
-                        className="w-full rounded border border-[#253045] bg-[#090C12] px-2 py-1.5 font-mono text-xs text-slate-100 tabular-nums"
+                        className="w-full rounded-[8px] border border-[#E7E5E4] bg-white px-2.5 py-2 font-mono text-xs text-[#1C1917] tabular-nums hover:border-[#92400E] focus:border-[#92400E] focus:ring-2 focus:ring-[#92400E]/20 focus:outline-none"
                       />
                     </div>
                     <div>
-                      <label className="mb-1 block text-[10px] text-slate-400">3s Hook Rate (%)</label>
+                      <label className="mb-1 block text-[11px] font-semibold text-[#57534E]">3s Hook Rate (%)</label>
                       <input
                         type="number"
                         step="0.1"
@@ -770,11 +803,11 @@ export function DistributionPage(): React.ReactElement {
                         max={100}
                         value={pmHookRate}
                         onChange={(e) => setPmHookRate(Number(e.target.value))}
-                        className="w-full rounded border border-[#253045] bg-[#090C12] px-2 py-1.5 font-mono text-xs text-slate-100 tabular-nums"
+                        className="w-full rounded-[8px] border border-[#E7E5E4] bg-white px-2.5 py-2 font-mono text-xs text-[#1C1917] tabular-nums hover:border-[#92400E] focus:border-[#92400E] focus:ring-2 focus:ring-[#92400E]/20 focus:outline-none"
                       />
                     </div>
                     <div>
-                      <label className="mb-1 block text-[10px] text-slate-400">AVD (%)</label>
+                      <label className="mb-1 block text-[11px] font-semibold text-[#57534E]">AVD (%)</label>
                       <input
                         type="number"
                         step="0.1"
@@ -782,28 +815,28 @@ export function DistributionPage(): React.ReactElement {
                         max={100}
                         value={pmAvd}
                         onChange={(e) => setPmAvd(Number(e.target.value))}
-                        className="w-full rounded border border-[#253045] bg-[#090C12] px-2 py-1.5 font-mono text-xs text-slate-100 tabular-nums"
+                        className="w-full rounded-[8px] border border-[#E7E5E4] bg-white px-2.5 py-2 font-mono text-xs text-[#1C1917] tabular-nums hover:border-[#92400E] focus:border-[#92400E] focus:ring-2 focus:ring-[#92400E]/20 focus:outline-none"
                       />
                     </div>
                     <div>
-                      <label className="mb-1 block text-[10px] text-slate-400">Giây tụt view</label>
+                      <label className="mb-1 block text-[11px] font-semibold text-[#57534E]">Giây tụt view</label>
                       <input
                         type="number"
                         step="0.1"
                         min={0}
                         value={pmDropSec}
                         onChange={(e) => setPmDropSec(Number(e.target.value))}
-                        className="w-full rounded border border-[#253045] bg-[#090C12] px-2 py-1.5 font-mono text-xs text-slate-100 tabular-nums"
+                        className="w-full rounded-[8px] border border-[#E7E5E4] bg-white px-2.5 py-2 font-mono text-xs text-[#1C1917] tabular-nums hover:border-[#92400E] focus:border-[#92400E] focus:ring-2 focus:ring-[#92400E]/20 focus:outline-none"
                       />
                     </div>
                     <div>
-                      <label className="mb-1 block text-[10px] text-slate-400">Chuyển đổi</label>
+                      <label className="mb-1 block text-[11px] font-semibold text-[#57534E]">Chuyển đổi</label>
                       <input
                         type="number"
                         min={0}
                         value={pmConversions}
                         onChange={(e) => setPmConversions(Number(e.target.value))}
-                        className="w-full rounded border border-[#253045] bg-[#090C12] px-2 py-1.5 font-mono text-xs text-slate-100 tabular-nums"
+                        className="w-full rounded-[8px] border border-[#E7E5E4] bg-white px-2.5 py-2 font-mono text-xs text-[#1C1917] tabular-nums hover:border-[#92400E] focus:border-[#92400E] focus:ring-2 focus:ring-[#92400E]/20 focus:outline-none"
                       />
                     </div>
                   </div>
@@ -814,12 +847,12 @@ export function DistributionPage(): React.ReactElement {
                       value={pmNotes}
                       onChange={(e) => setPmNotes(e.target.value)}
                       placeholder="Ghi chú quan sát của Đạo diễn về biểu đồ giữ chân khán giả..."
-                      className="flex-1 rounded-lg border border-[#253045] bg-[#090C12] px-3 py-2 text-xs text-slate-100"
+                      className="flex-1 rounded-[8px] border border-[#E7E5E4] bg-white px-3 py-2 text-xs text-[#1C1917] placeholder:text-[#78716C] hover:border-[#92400E] focus:border-[#92400E] focus:ring-2 focus:ring-[#92400E]/20 focus:outline-none"
                     />
                     <button
                       type="submit"
                       disabled={submittingPm}
-                      className="inline-flex shrink-0 items-center justify-center gap-1.5 rounded-lg bg-cyan-500 px-4 py-2 text-xs font-semibold text-slate-950 hover:bg-cyan-400 disabled:opacity-50"
+                      className="inline-flex shrink-0 items-center justify-center gap-1.5 whitespace-nowrap rounded-[8px] bg-[#92400E] px-4 py-2 text-xs font-semibold text-white shadow-[0_1px_3px_rgba(146,64,14,0.06)] transition-colors hover:bg-[#78350F] disabled:cursor-not-allowed disabled:opacity-50"
                     >
                       <Sparkles className="h-3.5 w-3.5" />
                       <span>{submittingPm ? 'Đang phân tích...' : 'Chạy Post-Mortem → Tập N+1'}</span>
@@ -828,16 +861,16 @@ export function DistributionPage(): React.ReactElement {
                 </form>
 
                 {pmResult && (
-                  <div className="rounded-xl border border-emerald-500/35 bg-emerald-500/8 p-3.5 text-xs">
-                    <div className="flex items-center justify-between">
-                      <span className="font-semibold text-emerald-200">
+                  <div className="rounded-[8px] border border-[#16A34A]/30 bg-[#16A34A]/10 p-4 text-xs">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <span className="font-semibold text-[#15803D]">
                         Đã ghi Tuning mới cho Series ({pmResult.seriesId})
                       </span>
-                      <span className="font-mono text-[10px] text-emerald-300">
+                      <span className="rounded-[4px] border border-[#84CC16]/35 bg-[#84CC16]/18 px-2 py-0.5 font-mono text-[11px] font-bold text-[#3F6212] tabular-nums">
                         Hook max: {pmResult.nextEpisodeTuning.targetHookWordsMax} từ/3s
                       </span>
                     </div>
-                    <div className="mt-1.5 space-y-1 text-slate-200">
+                    <div className="mt-2 space-y-1 text-[#1C1917]">
                       <div>• <strong>Hook:</strong> {pmResult.nextEpisodeTuning.hookPacingAdjustment}</div>
                       <div>• <strong>Tiêu đề:</strong> {pmResult.nextEpisodeTuning.titleDirective}</div>
                       <div>• <strong>Thumbnail:</strong> {pmResult.nextEpisodeTuning.thumbnailDirective}</div>
@@ -851,27 +884,27 @@ export function DistributionPage(): React.ReactElement {
       </div>
 
       {/* Bottom: Cost & VN Watermark Ledger */}
-      <section className="studio-panel space-y-3 rounded-xl p-5">
-        <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[#1E2636] pb-3">
+      <section className="space-y-4 rounded-[8px] border border-[#E7E5E4] bg-[#FFFBEB] p-5 shadow-[0_1px_3px_rgba(146,64,14,0.06)]">
+        <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[#E7E5E4] pb-3.5">
           <div className="flex items-center gap-2">
-            <BarChart3 className="h-4 w-4 text-emerald-400" />
-            <h2 className="text-sm font-semibold text-slate-100">
+            <BarChart3 className="h-4 w-4 text-[#15803D]" />
+            <h2 className="font-display text-base font-normal text-[#1C1917]">
               Sổ Cái Chi Phí Sản Xuất &amp; Minh Bạch Watermark Việt Nam
             </h2>
           </div>
           {overview.ledger && (
-            <div className="flex flex-wrap gap-3 font-mono text-xs tabular-nums">
-              <span className="text-emerald-300">
+            <div className="flex flex-wrap gap-2 font-mono text-xs font-semibold tabular-nums">
+              <span className="rounded-[4px] border border-[#16A34A]/25 bg-[#16A34A]/12 px-2.5 py-1 text-[#15803D]">
                 Tổng API: ${overview.ledger.totalEstimatedUsd.toFixed(2)}
               </span>
-              <span className="text-amber-300">
+              <span className="rounded-[4px] border border-[#D97706]/25 bg-[#D97706]/12 px-2.5 py-1 text-[#B45309]">
                 Flow Credits: {overview.ledger.totalFlowCredits} cr
               </span>
-              <span className="text-cyan-300">
+              <span className="rounded-[4px] border border-[#0284C7]/25 bg-[#0284C7]/10 px-2.5 py-1 text-[#0369A1]">
                 Sạch Watermark VN: {overview.ledger.cleanApiVideoCount}
               </span>
               {overview.ledger.flowWatermarkRiskCount > 0 && (
-                <span className="text-rose-300">
+                <span className="rounded-[4px] border border-[#DC2626]/25 bg-[#DC2626]/10 px-2.5 py-1 text-[#DC2626]">
                   Cảnh báo Flow UI VN: {overview.ledger.flowWatermarkRiskCount}
                 </span>
               )}
@@ -880,37 +913,37 @@ export function DistributionPage(): React.ReactElement {
         </div>
 
         {overview.ledger && overview.ledger.entries.length > 0 ? (
-          <div className="overflow-x-auto rounded-lg border border-[#1E2636]">
+          <div className="overflow-x-auto rounded-[8px] border border-[#E7E5E4] bg-white">
             <table className="w-full text-left text-xs">
-              <thead className="border-b border-[#1E2636] bg-[#0B0F17] text-[11px] text-slate-400">
+              <thead className="border-b border-[#E7E5E4] bg-[#FEF3C7]/45 text-[11px] text-[#57534E]">
                 <tr>
-                  <th className="px-3 py-2 font-medium">Run ID</th>
-                  <th className="px-3 py-2 font-medium">Case</th>
-                  <th className="px-3 py-2 font-medium">Chế độ</th>
-                  <th className="px-3 py-2 text-right font-medium">Ước tính USD</th>
-                  <th className="px-3 py-2 text-right font-medium">Flow Credits</th>
-                  <th className="px-3 py-2 text-right font-medium">Watermark VN</th>
+                  <th className="px-3.5 py-2.5 font-semibold">Run ID</th>
+                  <th className="px-3.5 py-2.5 font-semibold">Case</th>
+                  <th className="px-3.5 py-2.5 font-semibold">Chế độ</th>
+                  <th className="px-3.5 py-2.5 text-right font-semibold">Ước tính USD</th>
+                  <th className="px-3.5 py-2.5 text-right font-semibold">Flow Credits</th>
+                  <th className="px-3.5 py-2.5 text-right font-semibold">Watermark VN</th>
                 </tr>
               </thead>
-              <tbody className="divide-y divide-[#1A2130]">
+              <tbody className="divide-y divide-[#F5F5F4]">
                 {overview.ledger.entries.map((entry) => (
-                  <tr key={entry.runId} className="bg-[#0E1117]">
-                    <td className="px-3 py-2 font-mono text-slate-300">{entry.runId.slice(0, 10)}</td>
-                    <td className="px-3 py-2 font-mono font-bold text-cyan-300">{entry.caseId}</td>
-                    <td className="px-3 py-2 font-mono text-slate-400">{entry.executionMode}</td>
-                    <td className="px-3 py-2 text-right font-mono text-emerald-300 tabular-nums">
+                  <tr key={entry.runId} className="bg-white transition-colors hover:bg-[#FEF3C7]/35">
+                    <td className="px-3.5 py-2.5 font-mono text-[#57534E] tabular-nums">{entry.runId.slice(0, 10)}</td>
+                    <td className="px-3.5 py-2.5 font-mono font-bold text-[#92400E]">{entry.caseId}</td>
+                    <td className="px-3.5 py-2.5 font-mono text-[#78716C]">{entry.executionMode}</td>
+                    <td className="px-3.5 py-2.5 text-right font-mono font-bold text-[#15803D] tabular-nums">
                       ${entry.costUsd.toFixed(2)}
                     </td>
-                    <td className="px-3 py-2 text-right font-mono text-amber-300 tabular-nums">
+                    <td className="px-3.5 py-2.5 text-right font-mono font-semibold text-[#B45309] tabular-nums">
                       {entry.flowCredits} cr
                     </td>
-                    <td className="px-3 py-2 text-right">
+                    <td className="px-3.5 py-2.5 text-right">
                       {entry.vnWatermarkSafe ? (
-                        <span className="inline-flex items-center gap-1 rounded bg-emerald-500/15 px-1.5 py-0.5 text-[10px] text-emerald-300">
+                        <span className="inline-flex items-center gap-1 rounded-[4px] border border-[#16A34A]/25 bg-[#16A34A]/12 px-2 py-0.5 text-[10px] font-semibold text-[#15803D]">
                           <ShieldCheck className="h-3 w-3" /> Sạch (SynthID ẩn)
                         </span>
                       ) : (
-                        <span className="inline-flex items-center gap-1 rounded bg-amber-500/20 px-1.5 py-0.5 text-[10px] text-amber-300">
+                        <span className="inline-flex items-center gap-1 rounded-[4px] border border-[#D97706]/25 bg-[#D97706]/12 px-2 py-0.5 text-[10px] font-semibold text-[#B45309]">
                           <AlertTriangle className="h-3 w-3" /> Rủi ro Visible WM
                         </span>
                       )}
@@ -921,7 +954,7 @@ export function DistributionPage(): React.ReactElement {
             </table>
           </div>
         ) : (
-          <div className="rounded-lg border border-dashed border-[#243045] p-4 text-center text-xs text-slate-500">
+          <div className="rounded-[8px] border border-dashed border-[#D6D3D1] bg-[#FEF3C7]/30 p-5 text-center text-xs text-[#78716C]">
             Chi phí từng phiên chạy Workflow sẽ tự động tổng hợp tại đây kèm cảnh báo Visible Watermark thị trường Việt Nam.
           </div>
         )}
