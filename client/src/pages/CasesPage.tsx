@@ -34,17 +34,17 @@ import { api } from '@/lib/api';
 import { navigateTo } from '@/lib/router';
 import { useStudioStore } from '@/lib/store';
 
-/** Matches WARM_GROUP_ACCENT in CustomVideoNode without pulling @xyflow/react into the /cases chunk. */
+/** Signal Orange / DSS categorical palette for Mini DAG nodes without importing @xyflow/react into /cases. */
 const MINI_DAG_GROUP_STROKE: Record<NodeGroup, string> = {
-  trigger: '#92400E',
-  upstream: '#0369A1',
-  creative: '#7E22CE',
-  visual: '#BE185D',
+  trigger: '#FF5A1F',
+  upstream: '#0EA5E9',
+  creative: '#8B5CF6',
+  visual: '#EA580C',
   audio: '#0F766E',
-  generation: '#B45309',
-  qa_gate: '#B91C1C',
-  postprod: '#15803D',
-  distribution: '#3F6212',
+  generation: '#F59E0B',
+  qa_gate: '#EF4444',
+  postprod: '#10B981',
+  distribution: '#475569',
 };
 
 function MiniDagPreview({ blueprint }: { blueprint: CaseBlueprint }): React.ReactElement {
@@ -56,10 +56,10 @@ function MiniDagPreview({ blueprint }: { blueprint: CaseBlueprint }): React.Reac
   const minY = Math.min(...ys);
   const maxY = Math.max(...ys, minY + 100);
 
-  const width = 320;
-  const height = 74;
-  const padX = 18;
-  const padY = 16;
+  const width = 360;
+  const height = 88;
+  const padX = 20;
+  const padY = 18;
 
   const scaleX = (x: number): number =>
     padX + ((x - minX) / Math.max(1, maxX - minX)) * (width - padX * 2);
@@ -71,8 +71,8 @@ function MiniDagPreview({ blueprint }: { blueprint: CaseBlueprint }): React.Reac
   const posMap = new Map(nodes.map((n) => [n.id, { x: scaleX(n.position.x), y: scaleY(n.position.y) }]));
 
   return (
-    <div className="rounded-[8px] border border-[#E7E5E4] bg-[#FEF3C7]/45 px-2.5 py-2">
-      <svg viewBox={`0 0 ${width} ${height}`} className="h-[68px] w-full overflow-visible">
+    <div className="rounded-[10px] border border-[#E2E8F0] bg-white/70 px-3 py-2.5">
+      <svg viewBox={`0 0 ${width} ${height}`} className="h-[88px] w-full overflow-visible">
         {edges.map((edge) => {
           const from = posMap.get(edge.source);
           const to = posMap.get(edge.target);
@@ -85,9 +85,9 @@ function MiniDagPreview({ blueprint }: { blueprint: CaseBlueprint }): React.Reac
               y1={from.y}
               x2={to.x}
               y2={to.y}
-              stroke={isEscalate ? '#D97706' : '#78716C'}
-              strokeWidth={isEscalate ? 1.8 : 1.5}
-              strokeDasharray={isEscalate ? '3 2' : undefined}
+              stroke={isEscalate ? '#F59E0B' : '#475569'}
+              strokeWidth={isEscalate ? 2.2 : 1.8}
+              strokeDasharray={isEscalate ? '4 3' : undefined}
             />
           );
         })}
@@ -100,10 +100,10 @@ function MiniDagPreview({ blueprint }: { blueprint: CaseBlueprint }): React.Reac
               <circle
                 cx={pt.x}
                 cy={pt.y}
-                r={5.5}
+                r={6.5}
                 fill="#FFFFFF"
                 stroke={MINI_DAG_GROUP_STROKE[cat.group]}
-                strokeWidth={2.2}
+                strokeWidth={2.5}
               />
               <title>{`${node.label} (${cat.type})`}</title>
             </g>
@@ -325,22 +325,22 @@ export function CasesPage(): React.ReactElement {
   );
 
   return (
-    <div className="mx-auto max-w-[1440px] space-y-6 p-6 font-sans text-[#1C1917]">
-      {/* Top 2-Column Interactive Workbench: Smart Case Advisor + Unit-Economics Simulator */}
-      <section className="grid gap-6 xl:grid-cols-12">
+    <div className="w-full space-y-6 font-sans text-[#0F172A]">
+      {/* Top Hero Bento: Smart Case Advisor (5 cols) + Unit-Economics Simulator (7 cols) */}
+      <section className="grid grid-cols-1 gap-6 xl:grid-cols-12">
         {/* Left: Smart Case Advisor Wizard (5 Questions) */}
-        <div className="flex flex-col rounded-[8px] border border-[#E7E5E4] bg-[#FFFBEB] p-5 shadow-[0_1px_3px_rgba(146,64,14,0.06)] xl:col-span-6">
-          <div className="flex flex-wrap items-center justify-between gap-3 border-b border-[#E7E5E4] pb-3.5">
-            <div className="flex items-center gap-2.5">
-              <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-[8px] border border-[#92400E]/20 bg-[#FEF3C7] text-[#92400E]">
-                <Compass className="h-4 w-4" />
+        <div className="glass-card flex flex-col p-6 xl:col-span-5">
+          <div className="flex flex-wrap items-center justify-between gap-3 border-b border-[#E2E8F0] pb-4">
+            <div className="flex items-center gap-3">
+              <div className="flex h-11 w-11 shrink-0 items-center justify-center rounded-[10px] border border-[#FED7AA] bg-[#FFF7ED] text-[#C2410C]">
+                <Compass className="h-5 w-5" />
               </div>
               <div>
-                <h2 className="font-display text-base font-normal text-[#1C1917]">
-                  Smart Case Advisor Wizard (5 tiêu chí trọng số)
+                <h2 className="font-display text-xl font-bold tracking-[-0.02em] text-[#0F172A] xl:text-[1.35rem]">
+                  Smart Case Advisor Wizard
                 </h2>
-                <p className="text-xs text-[#78716C]">
-                  Chọn đúng 1 trong 6 Pure Expert Case Workflows — không gộp siêu-flow cồng kềnh
+                <p className="text-[15px] leading-snug text-[#475569]">
+                  5 tiêu chí trọng số — chọn đúng 1 trong 6 Pure Expert Workflows
                 </p>
               </div>
             </div>
@@ -348,20 +348,20 @@ export function CasesPage(): React.ReactElement {
               type="button"
               onClick={() => void handleRunAdvisor()}
               disabled={recommending}
-              className="inline-flex shrink-0 items-center gap-1.5 whitespace-nowrap rounded-[8px] bg-[#92400E] px-3.5 py-2 text-xs font-semibold text-white shadow-[0_1px_3px_rgba(146,64,14,0.06)] transition-colors hover:bg-[#78350F] disabled:cursor-not-allowed disabled:opacity-50"
+              className="btn-primary min-h-[42px] shrink-0 whitespace-nowrap px-4 py-2.5 text-[15px]"
             >
-              <Sparkles className="h-3.5 w-3.5 shrink-0" />
+              <Sparkles className="h-4 w-4 shrink-0" />
               <span>{recommending ? 'Đang chấm điểm...' : 'Gợi ý Case tối ưu'}</span>
             </button>
           </div>
 
-          <div className="mt-4 space-y-4">
+          <div className="mt-5 space-y-5">
             {/* Q1: Goal */}
             <div>
-              <label className="mb-1.5 block text-xs font-semibold text-[#1C1917]">
+              <label className="mb-2 block text-[15px] font-semibold text-[#0F172A]">
                 1. Bài toán &amp; định dạng nội dung chính của kênh?
               </label>
-              <div className="grid gap-2 sm:grid-cols-2">
+              <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2">
                 {GOAL_OPTIONS.map((opt) => {
                   const selected = quiz.goal === opt.value;
                   return (
@@ -378,14 +378,16 @@ export function CasesPage(): React.ReactElement {
                             opt.value === 'ecommerce_ads' ? true : q.commercialProductFocus,
                         }))
                       }
-                      className={`rounded-[8px] border px-3 py-2.5 text-left transition-all ${
+                      className={`rounded-[10px] border px-3.5 py-3 text-left transition-all ${
                         selected
-                          ? 'border-[#92400E] bg-white text-[#1C1917] shadow-[0_2px_8px_rgba(146,64,14,0.08)] ring-1 ring-[#92400E]/20'
-                          : 'border-[#E7E5E4] bg-white/75 text-[#1C1917] hover:border-[#92400E]/60 hover:bg-white'
+                          ? 'border-[#FF5A1F] bg-[#FFF7ED] text-[#0F172A] shadow-sm ring-1 ring-[#FF5A1F]/25'
+                          : 'border-[#E2E8F0] bg-white/80 text-[#0F172A] hover:border-[#FDBA74] hover:bg-white'
                       }`}
                     >
-                      <div className="text-xs font-semibold text-[#1C1917]">{opt.label}</div>
-                      <div className="mt-0.5 text-[11px] text-[#78716C]">{opt.hint}</div>
+                      <div className="text-[15px] font-semibold leading-snug text-[#0F172A]">
+                        {opt.label}
+                      </div>
+                      <div className="mt-1 text-[13.5px] leading-snug text-[#475569]">{opt.hint}</div>
                     </button>
                   );
                 })}
@@ -393,27 +395,27 @@ export function CasesPage(): React.ReactElement {
             </div>
 
             {/* Q2 & Q3: Continuity + Budget */}
-            <div className="grid gap-3 sm:grid-cols-2">
+            <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
               <div>
-                <label className="mb-1.5 block text-xs font-semibold text-[#1C1917]">
-                  2. Mức độ cần khóa liên tục nhân vật / cốt truyện?
+                <label className="mb-2 block text-[15px] font-semibold text-[#0F172A]">
+                  2. Mức độ khóa liên tục nhân vật?
                 </label>
-                <div className="grid grid-cols-3 gap-1.5">
+                <div className="grid grid-cols-3 gap-2">
                   {(
                     [
                       { value: 'low', label: 'Thấp' },
                       { value: 'medium', label: 'Vừa' },
-                      { value: 'high', label: 'Chặt (Series)' },
+                      { value: 'high', label: 'Chặt' },
                     ] as const
                   ).map((item) => (
                     <button
                       key={item.value}
                       type="button"
                       onClick={() => setQuiz((q) => ({ ...q, continuityNeed: item.value }))}
-                      className={`rounded-[8px] border py-1.5 text-xs font-semibold transition-colors ${
+                      className={`min-h-[42px] rounded-[8px] border px-2.5 py-2 text-[14.5px] font-semibold transition-colors ${
                         quiz.continuityNeed === item.value
-                          ? 'border-[#92400E] bg-[#92400E] text-white shadow-[0_1px_3px_rgba(146,64,14,0.06)]'
-                          : 'border-[#E7E5E4] bg-white text-[#57534E] hover:border-[#92400E] hover:text-[#1C1917]'
+                          ? 'border-[#EA580C] bg-[#FF5A1F] text-white shadow-sm'
+                          : 'border-[#E2E8F0] bg-white/85 text-[#475569] hover:border-[#FDBA74] hover:bg-[#FFF7ED] hover:text-[#C2410C]'
                       }`}
                     >
                       {item.label}
@@ -423,25 +425,25 @@ export function CasesPage(): React.ReactElement {
               </div>
 
               <div>
-                <label className="mb-1.5 block text-xs font-semibold text-[#1C1917]">
-                  3. Phân khúc ngân sách sản xuất mỗi tập?
+                <label className="mb-2 block text-[15px] font-semibold text-[#0F172A]">
+                  3. Phân khúc ngân sách / tập?
                 </label>
-                <div className="grid grid-cols-3 gap-1.5">
+                <div className="grid grid-cols-3 gap-2">
                   {(
                     [
-                      { value: 'ultra_low', label: 'Siêu tiết kiệm' },
+                      { value: 'ultra_low', label: 'Tiết kiệm' },
                       { value: 'balanced', label: 'Cân bằng' },
-                      { value: 'premium', label: 'Flagship 4K' },
+                      { value: 'premium', label: 'Flagship' },
                     ] as const
                   ).map((item) => (
                     <button
                       key={item.value}
                       type="button"
                       onClick={() => setQuiz((q) => ({ ...q, budgetTier: item.value }))}
-                      className={`rounded-[8px] border py-1.5 text-xs font-semibold transition-colors ${
+                      className={`min-h-[42px] rounded-[8px] border px-2.5 py-2 text-[14.5px] font-semibold transition-colors ${
                         quiz.budgetTier === item.value
-                          ? 'border-[#92400E] bg-[#92400E] text-white shadow-[0_1px_3px_rgba(146,64,14,0.06)]'
-                          : 'border-[#E7E5E4] bg-white text-[#57534E] hover:border-[#92400E] hover:text-[#1C1917]'
+                          ? 'border-[#EA580C] bg-[#FF5A1F] text-white shadow-sm'
+                          : 'border-[#E2E8F0] bg-white/85 text-[#475569] hover:border-[#FDBA74] hover:bg-[#FFF7ED] hover:text-[#C2410C]'
                       }`}
                     >
                       {item.label}
@@ -452,97 +454,99 @@ export function CasesPage(): React.ReactElement {
             </div>
 
             {/* Q4 & Q5: Boolean toggles */}
-            <div className="grid gap-2.5 sm:grid-cols-3">
-              <label className="flex cursor-pointer items-center gap-2 rounded-[8px] border border-[#E7E5E4] bg-white px-3 py-2 text-xs font-medium text-[#1C1917] transition-colors hover:border-[#92400E]/60">
+            <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-3">
+              <label className="flex min-h-[44px] cursor-pointer items-center gap-2.5 rounded-[10px] border border-[#E2E8F0] bg-white/85 px-3.5 py-2.5 text-[14px] font-medium text-[#0F172A] transition-colors hover:border-[#FDBA74]">
                 <input
                   type="checkbox"
                   checked={quiz.hasExistingMasterVideo}
                   onChange={(e) => setQuiz((q) => ({ ...q, hasExistingMasterVideo: e.target.checked }))}
-                  className="h-4 w-4 rounded-[4px] accent-[#92400E]"
+                  className="h-[18px] w-[18px] shrink-0 rounded-[4px] accent-[#FF5A1F]"
                 />
-                <span>4a. Đã có Master video</span>
+                <span>4a. Có sẵn Master</span>
               </label>
-              <label className="flex cursor-pointer items-center gap-2 rounded-[8px] border border-[#E7E5E4] bg-white px-3 py-2 text-xs font-medium text-[#1C1917] transition-colors hover:border-[#92400E]/60">
+              <label className="flex min-h-[44px] cursor-pointer items-center gap-2.5 rounded-[10px] border border-[#E2E8F0] bg-white/85 px-3.5 py-2.5 text-[14px] font-medium text-[#0F172A] transition-colors hover:border-[#FDBA74]">
                 <input
                   type="checkbox"
                   checked={quiz.commercialProductFocus}
                   onChange={(e) => setQuiz((q) => ({ ...q, commercialProductFocus: e.target.checked }))}
-                  className="h-4 w-4 rounded-[4px] accent-[#92400E]"
+                  className="h-[18px] w-[18px] shrink-0 rounded-[4px] accent-[#FF5A1F]"
                 />
-                <span>4b. Bán hàng / Quảng cáo</span>
+                <span>4b. Bán hàng / Ads</span>
               </label>
-              <label className="flex cursor-pointer items-center gap-2 rounded-[8px] border border-[#D97706]/35 bg-[#D97706]/10 px-3 py-2 text-xs font-semibold text-[#92400E] transition-colors hover:border-[#D97706]/60">
+              <label className="flex min-h-[44px] cursor-pointer items-center gap-2.5 rounded-[10px] border border-[#FED7AA] bg-[#FFF7ED]/95 px-3.5 py-2.5 text-[14px] font-semibold text-[#C2410C] transition-colors hover:border-[#FDBA74]">
                 <input
                   type="checkbox"
                   checked={quiz.targetMarketVietnam}
                   onChange={(e) => setQuiz((q) => ({ ...q, targetMarketVietnam: e.target.checked }))}
-                  className="h-4 w-4 rounded-[4px] accent-[#92400E]"
+                  className="h-[18px] w-[18px] shrink-0 rounded-[4px] accent-[#FF5A1F]"
                 />
-                <span>5. Thị trường Việt Nam</span>
+                <span>5. Thị trường VN</span>
               </label>
             </div>
           </div>
 
-          {/* Recommendation Results (#1 Primary + #2 Runner-Up) */}
-          <div className="mt-4 grid gap-3 border-t border-[#E7E5E4] pt-4 sm:grid-cols-2">
+          {/* Recommendation Results (#1 Primary with Border Beam + #2 Runner-Up) */}
+          <div className="mt-5 grid grid-cols-1 gap-4 border-t border-[#E2E8F0] pt-5 sm:grid-cols-2">
             {/* #1 Top Pick */}
-            <div className="flex flex-col rounded-[8px] border border-[#16A34A]/35 bg-white p-3.5 shadow-[0_4px_16px_rgba(146,64,14,0.10)]">
-              <div className="flex items-center justify-between gap-2">
-                <span className="rounded-[4px] border border-[#84CC16]/35 bg-[#84CC16]/18 px-2 py-0.5 font-mono text-[10px] font-semibold text-[#3F6212]">
-                  #1 KHUYẾN NGHỊ CHÍNH · {recommendation.topPick.caseId}
-                </span>
-                <span className="font-mono text-sm font-bold text-[#15803D] tabular-nums">
-                  {recommendation.topPick.fitPercent}/100
-                </span>
-              </div>
-              <div className="mt-1.5 font-display text-sm text-[#1C1917]">
-                {recommendation.topPick.vietnameseTitle}
-              </div>
-              <ul className="mt-2 space-y-1 text-[11px] text-[#57534E]">
-                {recommendation.topPick.reasons.slice(0, 3).map((r, i) => (
-                  <li key={i} className="flex items-start gap-1.5">
-                    <CheckCircle2 className="mt-0.5 h-3.5 w-3.5 shrink-0 text-[#16A34A]" />
-                    <span>{r}</span>
-                  </li>
-                ))}
-              </ul>
-              <div className="mt-auto flex flex-wrap items-center justify-between gap-2 pt-3">
-                <span className="font-mono text-[11px] font-medium text-[#15803D] tabular-nums">
-                  {recommendation.topPick.nodeCount} node · {recommendation.topPick.costRangeUsdLabel}
-                </span>
-                <button
-                  type="button"
-                  onClick={() => {
-                    const bp = blueprints.find((b) => b.id === recommendation.topPick.caseId);
-                    if (bp) void handleInstantiate(bp, recommendation.suggestAttachUpstreamModule14);
-                  }}
-                  className="inline-flex shrink-0 items-center gap-1 whitespace-nowrap rounded-[8px] bg-[#92400E] px-3 py-1.5 text-[11px] font-semibold text-white shadow-[0_1px_3px_rgba(146,64,14,0.06)] transition-colors hover:bg-[#78350F]"
-                >
-                  <span>Khởi tạo {recommendation.topPick.caseId}</span>
-                  <ArrowRight className="h-3 w-3 shrink-0" />
-                </button>
+            <div className="border-beam flex flex-col p-4">
+              <div className="relative z-[2] flex h-full flex-col">
+                <div className="flex items-center justify-between gap-2">
+                  <span className="rounded-[6px] border border-[#FED7AA] bg-[#FFF7ED] px-2.5 py-1 font-mono text-[13px] font-bold text-[#C2410C]">
+                    #1 KHUYẾN NGHỊ · {recommendation.topPick.caseId}
+                  </span>
+                  <span className="font-mono text-base font-bold text-[#047857] tabular-nums">
+                    {recommendation.topPick.fitPercent}/100
+                  </span>
+                </div>
+                <h3 className="mt-2.5 font-display text-[1.125rem] font-bold leading-snug text-[#0F172A]">
+                  {recommendation.topPick.vietnameseTitle}
+                </h3>
+                <ul className="mt-2.5 space-y-1.5 text-[14px] leading-relaxed text-[#475569]">
+                  {recommendation.topPick.reasons.slice(0, 3).map((r, i) => (
+                    <li key={i} className="flex items-start gap-2">
+                      <CheckCircle2 className="mt-0.5 h-4 w-4 shrink-0 text-[#10B981]" />
+                      <span>{r}</span>
+                    </li>
+                  ))}
+                </ul>
+                <div className="mt-auto flex flex-wrap items-center justify-between gap-2 pt-4">
+                  <span className="font-mono text-[13.5px] font-semibold text-[#047857] tabular-nums">
+                    {recommendation.topPick.nodeCount} node · {recommendation.topPick.costRangeUsdLabel}
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      const bp = blueprints.find((b) => b.id === recommendation.topPick.caseId);
+                      if (bp) void handleInstantiate(bp, recommendation.suggestAttachUpstreamModule14);
+                    }}
+                    className="btn-primary min-h-[42px] shrink-0 whitespace-nowrap px-4 py-2 text-[14.5px]"
+                  >
+                    <span>Khởi tạo {recommendation.topPick.caseId}</span>
+                    <ArrowRight className="h-4 w-4 shrink-0" />
+                  </button>
+                </div>
               </div>
             </div>
 
             {/* #2 Runner-Up */}
-            <div className="flex flex-col rounded-[8px] border border-[#E7E5E4] bg-white p-3.5 shadow-[0_1px_3px_rgba(146,64,14,0.06)]">
+            <div className="flex flex-col rounded-[12px] border border-[#E2E8F0] bg-white/80 p-4">
               <div className="flex items-center justify-between gap-2">
-                <span className="rounded-[4px] border border-[#E7E5E4] bg-[#F5F5F4] px-2 py-0.5 font-mono text-[10px] font-semibold text-[#57534E]">
+                <span className="rounded-[6px] border border-[#E2E8F0] bg-[#F8FAFC] px-2.5 py-1 font-mono text-[13px] font-bold text-[#475569]">
                   #2 PHƯƠNG ÁN PHỤ · {recommendation.runnerUp.caseId}
                 </span>
-                <span className="font-mono text-sm font-bold text-[#92400E] tabular-nums">
+                <span className="font-mono text-base font-bold text-[#C2410C] tabular-nums">
                   {recommendation.runnerUp.fitPercent}/100
                 </span>
               </div>
-              <div className="mt-1.5 font-display text-sm text-[#1C1917]">
+              <h3 className="mt-2.5 font-display text-[1.125rem] font-bold leading-snug text-[#0F172A]">
                 {recommendation.runnerUp.vietnameseTitle}
-              </div>
-              <p className="mt-1.5 text-[11px] leading-relaxed text-[#78716C]">
+              </h3>
+              <p className="mt-2 text-[14.5px] leading-relaxed text-[#475569]">
                 {recommendation.runnerUp.reasons[0]}
               </p>
-              <div className="mt-auto pt-2.5">
-                <div className="rounded-[8px] border border-[#E7E5E4] bg-[#FEF3C7]/45 p-2.5 text-[11px] text-[#57534E]">
-                  <strong className="text-[#92400E]">Module #14:</strong> {recommendation.upstreamReason}
+              <div className="mt-auto pt-3">
+                <div className="rounded-[10px] border border-[#FED7AA] bg-[#FFF7ED]/90 p-3 text-[14px] leading-relaxed text-[#475569]">
+                  <strong className="text-[#C2410C]">Module #14:</strong> {recommendation.upstreamReason}
                 </div>
               </div>
             </div>
@@ -550,31 +554,31 @@ export function CasesPage(): React.ReactElement {
         </div>
 
         {/* Right: Unit-Economics Live Simulator */}
-        <div className="flex flex-col rounded-[8px] border border-[#E7E5E4] bg-[#FFFBEB] p-5 shadow-[0_1px_3px_rgba(146,64,14,0.06)] xl:col-span-6">
-          <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[#E7E5E4] pb-3.5">
-            <div className="flex items-center gap-2.5">
-              <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-[8px] border border-[#16A34A]/25 bg-[#16A34A]/12 text-[#15803D]">
-                <Calculator className="h-4 w-4" />
+        <div className="glass-card flex flex-col p-6 xl:col-span-7">
+          <div className="flex flex-wrap items-center justify-between gap-3 border-b border-[#E2E8F0] pb-4">
+            <div className="flex items-center gap-3">
+              <div className="flex h-11 w-11 shrink-0 items-center justify-center rounded-[10px] border border-[#A7F3D0] bg-[#ECFDF5] text-[#047857]">
+                <Calculator className="h-5 w-5" />
               </div>
               <div>
-                <h2 className="font-display text-base font-normal text-[#1C1917]">
+                <h2 className="font-display text-xl font-bold tracking-[-0.02em] text-[#0F172A] xl:text-[1.35rem]">
                   Mô Phỏng Chi Phí Thực Tế (Bảng giá T12/2026)
                 </h2>
-                <p className="text-xs text-[#78716C]">
+                <p className="text-[15px] leading-snug text-[#475569]">
                   So sánh Google Flow Credits vs Omni Flash vs Vertex Veo 3.1 + 2 đường Pass-2 của C4
                 </p>
               </div>
             </div>
-            <div className="flex items-center gap-1 rounded-[8px] border border-[#E7E5E4] bg-[#FEF3C7]/60 p-1">
+            <div className="flex items-center gap-1 rounded-[10px] border border-[#E2E8F0] bg-[#F1F5F9]/85 p-1">
               {(['C1', 'C2', 'C3', 'C4', 'C5', 'C6'] as CaseId[]).map((cid) => (
                 <button
                   key={cid}
                   type="button"
                   onClick={() => setEconReq((r) => ({ ...r, caseId: cid }))}
-                  className={`rounded-[4px] px-2.5 py-1 font-mono text-[11px] font-semibold transition-colors ${
+                  className={`min-h-[38px] rounded-[8px] px-3 py-1.5 font-mono text-sm font-bold transition-colors ${
                     econReq.caseId === cid
-                      ? 'bg-[#92400E] text-white shadow-[0_1px_3px_rgba(146,64,14,0.06)]'
-                      : 'text-[#57534E] hover:bg-white hover:text-[#1C1917]'
+                      ? 'bg-[#FF5A1F] text-white shadow-sm'
+                      : 'text-[#475569] hover:bg-white hover:text-[#0F172A]'
                   }`}
                 >
                   {cid}
@@ -584,11 +588,11 @@ export function CasesPage(): React.ReactElement {
           </div>
 
           {/* Sliders & Controls */}
-          <div className="mt-4 grid gap-3 sm:grid-cols-3">
-            <div className="rounded-[8px] border border-[#E7E5E4] bg-white p-3">
-              <div className="flex items-center justify-between text-[11px]">
-                <span className="font-medium text-[#78716C]">Hệ số Re-roll</span>
-                <span className="font-mono font-bold text-[#92400E] tabular-nums">
+          <div className="mt-5 grid grid-cols-1 gap-4 sm:grid-cols-3">
+            <div className="rounded-[10px] border border-[#E2E8F0] bg-white/75 p-4">
+              <div className="flex items-center justify-between text-[14.5px]">
+                <span className="font-semibold text-[#475569]">Hệ số Re-roll</span>
+                <span className="font-mono text-base font-bold text-[#C2410C] tabular-nums">
                   {econReq.rerollFactor.toFixed(1)}x
                 </span>
               </div>
@@ -599,21 +603,21 @@ export function CasesPage(): React.ReactElement {
                 step={0.1}
                 value={econReq.rerollFactor}
                 onChange={(e) => setEconReq((r) => ({ ...r, rerollFactor: Number(e.target.value) }))}
-                className="mt-2 w-full accent-[#92400E]"
+                className="range-orange mt-3 w-full"
               />
-              <div className="mt-0.5 flex justify-between font-mono text-[10px] text-[#78716C] tabular-nums">
+              <div className="mt-1.5 flex justify-between font-mono text-[13px] font-medium text-[#475569] tabular-nums">
                 <span>1.5x</span>
                 <span>2.5x</span>
                 <span>3.5x</span>
               </div>
             </div>
 
-            <div className="rounded-[8px] border border-[#E7E5E4] bg-white p-3">
-              <label className="block text-[11px] font-medium text-[#78716C]">Thời lượng mỗi tập</label>
+            <div className="rounded-[10px] border border-[#E2E8F0] bg-white/75 p-4">
+              <label className="block text-[14.5px] font-semibold text-[#475569]">Thời lượng mỗi tập</label>
               <select
                 value={econReq.durationSec}
                 onChange={(e) => setEconReq((r) => ({ ...r, durationSec: Number(e.target.value) }))}
-                className="mt-1.5 w-full rounded-[8px] border border-[#E7E5E4] bg-white px-2.5 py-1.5 font-mono text-xs text-[#1C1917] tabular-nums transition-colors hover:border-[#92400E] focus:border-[#92400E] focus:ring-2 focus:ring-[#92400E]/20 focus:outline-none"
+                className="input-control mt-2 min-h-[42px] w-full px-3.5 py-2 font-mono text-[14.5px] font-medium text-[#0F172A] tabular-nums"
               >
                 <option value={20}>20 giây (UGC Ad)</option>
                 <option value={45}>45 giây (Trailer)</option>
@@ -623,10 +627,10 @@ export function CasesPage(): React.ReactElement {
               </select>
             </div>
 
-            <div className="rounded-[8px] border border-[#E7E5E4] bg-white p-3">
-              <div className="flex items-center justify-between text-[11px]">
-                <span className="font-medium text-[#78716C]">Số tập / đợt</span>
-                <span className="font-mono font-bold text-[#1C1917] tabular-nums">
+            <div className="rounded-[10px] border border-[#E2E8F0] bg-white/75 p-4">
+              <div className="flex items-center justify-between text-[14.5px]">
+                <span className="font-semibold text-[#475569]">Số tập / đợt</span>
+                <span className="font-mono text-base font-bold text-[#0F172A] tabular-nums">
                   {econReq.episodeCount} tập
                 </span>
               </div>
@@ -637,11 +641,11 @@ export function CasesPage(): React.ReactElement {
                 step={1}
                 value={econReq.episodeCount}
                 onChange={(e) => setEconReq((r) => ({ ...r, episodeCount: Number(e.target.value) }))}
-                className="mt-2 w-full accent-[#92400E]"
+                className="range-orange mt-3 w-full"
               />
-              <div className="mt-0.5 flex items-center justify-between text-[10px] text-[#78716C]">
+              <div className="mt-1.5 flex items-center justify-between text-[13px] font-medium text-[#475569]">
                 <span>Baseline Veo 4K:</span>
-                <span className="font-mono font-semibold text-[#DC2626] tabular-nums">
+                <span className="font-mono font-bold text-[#B91C1C] tabular-nums">
                   ${econResult.naiveVeoStd4kPerEpisodeUsd.toFixed(2)}/tập
                 </span>
               </div>
@@ -650,8 +654,8 @@ export function CasesPage(): React.ReactElement {
 
           {/* C4 Two-Path Pass-2 Explicit Comparison */}
           {econResult.c4Pass2Comparison && (
-            <div className="mt-3 rounded-[8px] border border-[#0284C7]/25 bg-[#0284C7]/[0.06] p-3.5">
-              <div className="flex flex-wrap items-center justify-between gap-2 text-xs font-semibold text-[#0369A1]">
+            <div className="mt-4 rounded-[12px] border border-[#BAE6FD] bg-[#F0F9FF]/85 p-4">
+              <div className="flex flex-wrap items-center justify-between gap-2 text-[15px] font-bold text-[#0369A1]">
                 <span>
                   C4 Minh Bạch 2 Đường Pass-2 (Sau Pass 1 Proxy 360p:{' '}
                   <span className="font-mono tabular-nums">
@@ -659,47 +663,47 @@ export function CasesPage(): React.ReactElement {
                   </span>
                   )
                 </span>
-                <span className="rounded-[4px] border border-[#16A34A]/25 bg-[#16A34A]/12 px-2 py-0.5 font-mono text-[11px] font-bold text-[#15803D] tabular-nums">
+                <span className="rounded-[6px] border border-[#A7F3D0] bg-[#ECFDF5] px-3 py-1 font-mono text-[13.5px] font-bold text-[#047857] tabular-nums">
                   Chênh lệch 1080p: +${econResult.c4Pass2Comparison.costDelta1080pUsd.toFixed(2)}
                 </span>
               </div>
-              <div className="mt-2.5 grid gap-2.5 sm:grid-cols-2">
-                <div className="rounded-[8px] border border-[#16A34A]/30 bg-white p-3 text-xs shadow-[0_1px_3px_rgba(146,64,14,0.06)]">
+              <div className="mt-3 grid grid-cols-1 gap-4 sm:grid-cols-2">
+                <div className="rounded-[10px] border border-[#A7F3D0] bg-white/90 p-4">
                   <div className="flex items-center justify-between gap-2">
-                    <span className="font-semibold text-[#15803D]">Path 2A · Omni Upscale</span>
-                    <span className="rounded-[4px] border border-[#16A34A]/25 bg-[#16A34A]/12 px-1.5 py-0.5 font-mono text-[10px] font-semibold text-[#15803D] tabular-nums">
+                    <span className="text-[15px] font-bold text-[#047857]">Path 2A · Omni Upscale</span>
+                    <span className="rounded-[6px] border border-[#A7F3D0] bg-[#ECFDF5] px-2.5 py-0.5 font-mono text-[13px] font-bold text-[#047857] tabular-nums">
                       ~{econResult.c4Pass2Comparison.pathAOmniStandaloneUpscale.pass2RerollMultiplier.toFixed(1)}x
                     </span>
                   </div>
-                  <div className="mt-1.5 flex items-baseline gap-3 font-mono tabular-nums">
-                    <span className="text-base font-bold text-[#1C1917]">
+                  <div className="mt-2 flex items-baseline gap-3 font-mono tabular-nums">
+                    <span className="text-xl font-bold text-[#0F172A]">
                       ${econResult.c4Pass2Comparison.pathAOmniStandaloneUpscale.totalPerEpisode1080pUsd.toFixed(2)}
                     </span>
-                    <span className="text-[11px] text-[#78716C]">
+                    <span className="text-sm text-[#475569]">
                       1080p · 4K: ${econResult.c4Pass2Comparison.pathAOmniStandaloneUpscale.totalPerEpisode4kUsd.toFixed(2)}
                     </span>
                   </div>
-                  <p className="mt-1 text-[11px] text-[#57534E]">
+                  <p className="mt-1.5 text-[14px] leading-relaxed text-[#475569]">
                     Giữ nguyên chuyển động gốc từ bản nháp 360p — không mất thêm re-roll.
                   </p>
                 </div>
 
-                <div className="rounded-[8px] border border-[#D97706]/35 bg-white p-3 text-xs shadow-[0_1px_3px_rgba(146,64,14,0.06)]">
+                <div className="rounded-[10px] border border-[#FED7AA] bg-white/90 p-4">
                   <div className="flex items-center justify-between gap-2">
-                    <span className="font-semibold text-[#B45309]">Path 2B · Cross-Model Veo</span>
-                    <span className="rounded-[4px] border border-[#D97706]/25 bg-[#D97706]/12 px-1.5 py-0.5 font-mono text-[10px] font-semibold text-[#B45309] tabular-nums">
+                    <span className="text-[15px] font-bold text-[#C2410C]">Path 2B · Cross-Model Veo</span>
+                    <span className="rounded-[6px] border border-[#FED7AA] bg-[#FFF7ED] px-2.5 py-0.5 font-mono text-[13px] font-bold text-[#C2410C] tabular-nums">
                       {econResult.c4Pass2Comparison.pathBVertexVeoKeyframeRerender.pass2RerollMultiplier.toFixed(1)}x re-roll
                     </span>
                   </div>
-                  <div className="mt-1.5 flex items-baseline gap-3 font-mono tabular-nums">
-                    <span className="text-base font-bold text-[#1C1917]">
+                  <div className="mt-2 flex items-baseline gap-3 font-mono tabular-nums">
+                    <span className="text-xl font-bold text-[#0F172A]">
                       ${econResult.c4Pass2Comparison.pathBVertexVeoKeyframeRerender.totalPerEpisode1080pUsd.toFixed(2)}
                     </span>
-                    <span className="text-[11px] text-[#78716C]">
+                    <span className="text-sm text-[#475569]">
                       1080p · 4K: ${econResult.c4Pass2Comparison.pathBVertexVeoKeyframeRerender.totalPerEpisode4kUsd.toFixed(2)}
                     </span>
                   </div>
-                  <p className="mt-1 text-[11px] text-[#57534E]">
+                  <p className="mt-1.5 text-[14px] leading-relaxed text-[#475569]">
                     Nhảy chéo sang Veo Std phải khóa Keyframe &amp; tính rõ hệ số 1.5x re-roll Pha 2.
                   </p>
                 </div>
@@ -709,31 +713,31 @@ export function CasesPage(): React.ReactElement {
 
           {/* C3 Matrix Summary */}
           {econResult.c3MatrixSummary && (
-            <div className="mt-3 flex flex-wrap items-center justify-between gap-2 rounded-[8px] border border-[#16A34A]/25 bg-[#16A34A]/10 px-3.5 py-2.5 text-xs">
-              <span className="text-[#1C1917]">
+            <div className="mt-4 flex flex-wrap items-center justify-between gap-3 rounded-[10px] border border-[#A7F3D0] bg-[#ECFDF5]/90 px-4 py-3 text-[15px]">
+              <span className="text-[#0F172A]">
                 Ma trận Cartesian <strong className="font-mono tabular-nums">{econResult.c3MatrixSummary.totalVariants} biến thể ad</strong> chỉ render{' '}
-                <strong className="font-mono text-[#15803D] tabular-nums">{econResult.c3MatrixSummary.renderedSecondsMatrix}s</strong> thay vì{' '}
+                <strong className="font-mono text-[#047857] tabular-nums">{econResult.c3MatrixSummary.renderedSecondsMatrix}s</strong> thay vì{' '}
                 <strong className="font-mono tabular-nums">{econResult.c3MatrixSummary.renderedSecondsNaive}s</strong>
               </span>
-              <span className="rounded-[4px] border border-[#84CC16]/35 bg-[#84CC16]/20 px-2 py-0.5 font-mono text-xs font-bold text-[#3F6212] tabular-nums">
+              <span className="rounded-[6px] border border-[#A7F3D0] bg-white px-3 py-1 font-mono text-sm font-bold text-[#047857] tabular-nums">
                 Tiết kiệm {econResult.c3MatrixSummary.matrixSavingsPct}%
               </span>
             </div>
           )}
 
-          {/* Path Comparison Table */}
-          <div className="mt-3 overflow-x-auto rounded-[8px] border border-[#E7E5E4] bg-white">
-            <table className="w-full text-left text-xs">
-              <thead className="border-b border-[#E7E5E4] bg-[#FEF3C7]/45 text-[11px] text-[#57534E]">
+          {/* Path Comparison Table (Large 14px JetBrains Mono numerics) */}
+          <div className="mt-4 overflow-x-auto rounded-[10px] border border-[#E2E8F0] bg-white/90">
+            <table className="w-full text-left text-sm">
+              <thead className="border-b border-[#E2E8F0] bg-[#F8FAFC] text-sm text-[#475569]">
                 <tr>
-                  <th className="px-3 py-2.5 font-semibold">Đường sinh video ({selectedEconCase?.id})</th>
-                  <th className="px-3 py-2.5 text-right font-semibold">USD / tập</th>
-                  <th className="px-3 py-2.5 text-right font-semibold">{econReq.episodeCount} tập</th>
-                  <th className="px-3 py-2.5 text-right font-semibold">So với Veo 4K</th>
-                  <th className="px-3 py-2.5 text-right font-semibold">Watermark VN</th>
+                  <th className="px-4 py-3 font-semibold">Đường sinh video ({selectedEconCase?.id})</th>
+                  <th className="px-4 py-3 text-right font-semibold">USD / tập</th>
+                  <th className="px-4 py-3 text-right font-semibold">{econReq.episodeCount} tập</th>
+                  <th className="px-4 py-3 text-right font-semibold">So với Veo 4K</th>
+                  <th className="px-4 py-3 text-right font-semibold">Watermark VN</th>
                 </tr>
               </thead>
-              <tbody className="divide-y divide-[#F5F5F4]">
+              <tbody className="divide-y divide-[#E2E8F0]">
                 {econResult.paths.map((p) => {
                   const isBest = p.id === econResult.recommendedPathId;
                   return (
@@ -741,43 +745,43 @@ export function CasesPage(): React.ReactElement {
                       key={p.id}
                       className={
                         isBest
-                          ? 'bg-[#92400E]/[0.05] transition-colors hover:bg-[#FEF3C7]/40'
-                          : 'bg-white transition-colors hover:bg-[#FEF3C7]/30'
+                          ? 'bg-[#FFF7ED]/75 transition-colors hover:bg-[#FFF7ED]'
+                          : 'bg-white/80 transition-colors hover:bg-[#F8FAFC]'
                       }
                     >
-                      <td className="px-3 py-2.5">
-                        <div className="flex items-center gap-1.5 font-semibold text-[#1C1917]">
+                      <td className="px-4 py-3">
+                        <div className="flex flex-wrap items-center gap-2 text-[15px] font-semibold text-[#0F172A]">
                           {isBest && (
-                            <span className="rounded-[4px] border border-[#84CC16]/35 bg-[#84CC16]/18 px-1.5 py-0.5 font-mono text-[9px] font-bold text-[#3F6212]">
+                            <span className="rounded-[6px] border border-[#FED7AA] bg-[#FFF7ED] px-2 py-0.5 font-mono text-[13px] font-bold text-[#C2410C]">
                               TỐI ƯU
                             </span>
                           )}
                           <span>{p.label}</span>
                         </div>
-                        <div className="mt-0.5 text-[11px] text-[#78716C]">{p.notes}</div>
+                        <div className="mt-0.5 text-[13.5px] leading-snug text-[#475569]">{p.notes}</div>
                       </td>
-                      <td className="px-3 py-2.5 text-right font-mono font-bold text-[#1C1917] tabular-nums">
+                      <td className="px-4 py-3 text-right font-mono text-sm font-bold text-[#0F172A] tabular-nums">
                         ${p.perEpisodeUsd.toFixed(2)}
                         {p.flowCreditsPerEpisode > 0 && (
-                          <div className="text-[10px] font-medium text-[#B45309]">
+                          <div className="text-[13px] font-semibold text-[#C2410C]">
                             ~{p.flowCreditsPerEpisode} cr
                           </div>
                         )}
                       </td>
-                      <td className="px-3 py-2.5 text-right font-mono text-[#57534E] tabular-nums">
+                      <td className="px-4 py-3 text-right font-mono text-sm font-medium text-[#475569] tabular-nums">
                         ${p.seriesTotalUsd.toFixed(2)}
                       </td>
-                      <td className="px-3 py-2.5 text-right font-mono font-bold text-[#15803D] tabular-nums">
+                      <td className="px-4 py-3 text-right font-mono text-sm font-bold text-[#047857] tabular-nums">
                         -{p.savingsVsNaiveVeo4kPct.toFixed(0)}%
                       </td>
-                      <td className="px-3 py-2.5 text-right">
+                      <td className="px-4 py-3 text-right">
                         {p.vnCommercialClean ? (
-                          <span className="inline-flex items-center gap-1 rounded-[4px] border border-[#16A34A]/25 bg-[#16A34A]/12 px-2 py-0.5 text-[10px] font-semibold text-[#15803D]">
-                            <ShieldCheck className="h-3 w-3" /> Sạch
+                          <span className="inline-flex items-center gap-1.5 rounded-[6px] border border-[#A7F3D0] bg-[#ECFDF5] px-2.5 py-1 text-[13px] font-semibold text-[#047857]">
+                            <ShieldCheck className="h-4 w-4 shrink-0" /> Sạch
                           </span>
                         ) : (
-                          <span className="inline-flex items-center gap-1 rounded-[4px] border border-[#D97706]/25 bg-[#D97706]/12 px-2 py-0.5 text-[10px] font-semibold text-[#B45309]">
-                            <AlertTriangle className="h-3 w-3" /> Khóa VN
+                          <span className="inline-flex items-center gap-1.5 rounded-[6px] border border-[#FED7AA] bg-[#FFF7ED] px-2.5 py-1 text-[13px] font-semibold text-[#C2410C]">
+                            <AlertTriangle className="h-4 w-4 shrink-0" /> Khóa VN
                           </span>
                         )}
                       </td>
@@ -790,36 +794,36 @@ export function CasesPage(): React.ReactElement {
 
           {/* VN Visible Watermark Lock Advisory */}
           {econResult.vnWatermarkNotice && (
-            <div className="mt-3 flex items-start gap-2 rounded-[8px] border border-[#D97706]/30 bg-[#D97706]/10 px-3.5 py-2.5 text-[11px] text-[#92400E]">
-              <AlertTriangle className="mt-0.5 h-3.5 w-3.5 shrink-0 text-[#D97706]" />
+            <div className="mt-4 flex items-start gap-3 rounded-[10px] border border-[#FED7AA] bg-[#FFF7ED]/95 px-4 py-3 text-[14.5px] leading-relaxed text-[#C2410C]">
+              <AlertTriangle className="mt-0.5 h-5 w-5 shrink-0 text-[#EA580C]" />
               <span>{PRICING_2026.vnVisibleWatermarkWarning}</span>
             </div>
           )}
         </div>
       </section>
 
-      {/* 6 Pure Expert Case Blueprint Cards */}
-      <section className="space-y-4">
-        <div className="flex flex-wrap items-center justify-between gap-3">
+      {/* 6 Pure Expert Case Blueprint Cards (100% full-width 3-col balanced rows) */}
+      <section className="space-y-5">
+        <div className="flex flex-wrap items-center justify-between gap-4">
           <div>
-            <h2 className="font-display text-lg font-normal text-[#1C1917]">
+            <h2 className="font-display text-xl font-bold tracking-[-0.02em] text-[#0F172A] xl:text-[1.4rem]">
               6 Pure Expert Case Workflows Độc Lập (C1–C6)
             </h2>
-            <p className="text-xs text-[#78716C]">
+            <p className="mt-1 text-[15px] leading-relaxed text-[#475569]">
               Mỗi Case có topology DAG riêng (6–11 node), preset Audio/Compliance riêng và xuất file{' '}
-              <code className="rounded-[4px] border border-[#E7E5E4] bg-[#FFFBEB] px-1.5 py-0.5 font-mono text-[11px] text-[#92400E]">
+              <code className="rounded-[6px] border border-[#FED7AA] bg-[#FFF7ED] px-2 py-0.5 font-mono text-[13.5px] font-semibold text-[#C2410C]">
                 n8n-workflow.json
               </code>{' '}
               riêng.
             </p>
           </div>
           {channels.length > 0 && (
-            <div className="flex items-center gap-2 text-xs">
-              <span className="font-medium text-[#57534E]">Gắn kênh mặc định khi khởi tạo:</span>
+            <div className="flex flex-wrap items-center gap-3 text-[15px]">
+              <span className="font-semibold text-[#0F172A]">Gắn kênh mặc định khi khởi tạo:</span>
               <select
                 value={targetChannelId}
                 onChange={(e) => setTargetChannelId(e.target.value)}
-                className="rounded-[8px] border border-[#E7E5E4] bg-white px-3 py-1.5 text-xs font-medium text-[#1C1917] shadow-[0_1px_3px_rgba(146,64,14,0.06)] transition-colors hover:border-[#92400E] focus:border-[#92400E] focus:ring-2 focus:ring-[#92400E]/20 focus:outline-none"
+                className="input-control min-h-[42px] px-3.5 py-2 text-[14.5px] font-medium text-[#0F172A]"
               >
                 {channels.map((ch) => (
                   <option key={ch.id} value={ch.id}>
@@ -831,7 +835,7 @@ export function CasesPage(): React.ReactElement {
           )}
         </div>
 
-        <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-3">
+        <div className="grid grid-cols-1 gap-6 md:grid-cols-2 xl:grid-cols-3">
           {blueprints.map((bp) => {
             const isRecommended = recommendation.topPick.caseId === bp.id;
             const isRunnerUp = recommendation.runnerUp.caseId === bp.id;
@@ -841,138 +845,140 @@ export function CasesPage(): React.ReactElement {
             return (
               <article
                 key={bp.id}
-                className={`flex flex-col rounded-[8px] border p-5 transition-all ${
+                className={
                   isRecommended
-                    ? 'border-[#16A34A]/50 bg-white shadow-[0_4px_16px_rgba(146,64,14,0.10)] ring-1 ring-[#16A34A]/15'
-                    : isRunnerUp
-                      ? 'border-[#92400E]/35 bg-white shadow-[0_2px_8px_rgba(146,64,14,0.08)]'
-                      : 'border-[#E7E5E4] bg-[#FFFBEB] shadow-[0_1px_3px_rgba(146,64,14,0.06)] hover:border-[#92400E]/40 hover:bg-white hover:shadow-[0_4px_16px_rgba(146,64,14,0.10)]'
-                }`}
+                    ? 'border-beam flex flex-col p-6'
+                    : `glass-card glass-card-interactive flex flex-col p-6 ${
+                        isRunnerUp ? 'ring-1 ring-[#FDBA74]' : ''
+                      }`
+                }
               >
-                {/* Header */}
-                <div className="flex items-start justify-between gap-2">
-                  <div className="flex items-center gap-2.5">
-                    <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-[8px] border border-[#92400E]/25 bg-[#FEF3C7] font-mono text-xs font-bold text-[#92400E]">
-                      {bp.id}
-                    </span>
-                    <div>
-                      <h3 className="font-display text-[15px] font-normal leading-snug text-[#1C1917]">
-                        {bp.vietnameseTitle.replace(/^C\d:\s*/, '')}
-                      </h3>
-                      <div className="font-mono text-[10px] text-[#78716C]">{bp.slug}</div>
+                <div className="relative z-[2] flex h-full flex-col">
+                  {/* Header */}
+                  <div className="flex items-start justify-between gap-3">
+                    <div className="flex items-center gap-3">
+                      <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-[10px] border border-[#FED7AA] bg-[#FFF7ED] font-mono text-[15px] font-bold text-[#C2410C]">
+                        {bp.id}
+                      </span>
+                      <div>
+                        <h3 className="font-display text-[1.125rem] font-bold leading-snug text-[#0F172A]">
+                          {bp.vietnameseTitle.replace(/^C\d:\s*/, '')}
+                        </h3>
+                        <div className="font-mono text-[13px] text-[#475569]">{bp.slug}</div>
+                      </div>
+                    </div>
+                    <div className="flex shrink-0 flex-col items-end gap-1.5">
+                      {isRecommended && (
+                        <span className="rounded-[6px] border border-[#FED7AA] bg-[#FFF7ED] px-2.5 py-0.5 font-mono text-[13px] font-bold text-[#C2410C]">
+                          Advisor #1
+                        </span>
+                      )}
+                      {!bp.usesVideoGeneration && (
+                        <span className="rounded-[6px] border border-[#BAE6FD] bg-[#F0F9FF] px-2.5 py-0.5 font-mono text-[13px] font-semibold text-[#0369A1]">
+                          Zero-Video-Gen
+                        </span>
+                      )}
+                      {bp.isParallel && (
+                        <span className="rounded-[6px] border border-[#FED7AA] bg-[#FFF7ED] px-2.5 py-0.5 font-mono text-[13px] font-semibold text-[#C2410C]">
+                          Parallel Fan-Out
+                        </span>
+                      )}
                     </div>
                   </div>
-                  <div className="flex shrink-0 flex-col items-end gap-1">
-                    {isRecommended && (
-                      <span className="rounded-[4px] border border-[#84CC16]/35 bg-[#84CC16]/18 px-2 py-0.5 font-mono text-[10px] font-semibold text-[#3F6212]">
-                        Advisor #1
+
+                  <p className="mt-3 text-[15px] leading-relaxed text-[#475569]">{bp.tagline}</p>
+
+                  {/* Mini DAG Preview */}
+                  <div className="mt-4">
+                    <div className="mb-2 flex items-center justify-between text-[13.5px] text-[#475569]">
+                      <span className="flex items-center gap-1.5 font-semibold">
+                        <GitBranch className="h-4 w-4 text-[#EA580C]" />
+                        Mini DAG Topology
                       </span>
-                    )}
-                    {!bp.usesVideoGeneration && (
-                      <span className="rounded-[4px] border border-[#0284C7]/25 bg-[#0284C7]/10 px-2 py-0.5 font-mono text-[10px] font-semibold text-[#0369A1]">
-                        Zero-Video-Gen
+                      <span className="font-mono text-sm font-bold text-[#0F172A] tabular-nums">
+                        {effectiveNodes} node
                       </span>
-                    )}
-                    {bp.isParallel && (
-                      <span className="rounded-[4px] border border-[#92400E]/25 bg-[#92400E]/10 px-2 py-0.5 font-mono text-[10px] font-semibold text-[#92400E]">
-                        Parallel Fan-Out
-                      </span>
-                    )}
-                  </div>
-                </div>
-
-                <p className="mt-2.5 text-xs leading-relaxed text-[#57534E]">{bp.tagline}</p>
-
-                {/* Mini DAG Preview */}
-                <div className="mt-3">
-                  <div className="mb-1.5 flex items-center justify-between text-[11px] text-[#78716C]">
-                    <span className="flex items-center gap-1 font-medium">
-                      <GitBranch className="h-3.5 w-3.5 text-[#92400E]" />
-                      Mini DAG Topology
-                    </span>
-                    <span className="font-mono text-[11px] font-bold text-[#1C1917] tabular-nums">
-                      {effectiveNodes} node
-                    </span>
-                  </div>
-                  <MiniDagPreview blueprint={bp} />
-                  <p className="mt-1.5 text-[11px] leading-relaxed text-[#78716C]">
-                    {bp.topologySummary}
-                  </p>
-                </div>
-
-                {/* Preset Badges */}
-                <div className="mt-3 flex flex-wrap gap-1.5 text-[10px]">
-                  <span className="inline-flex items-center gap-1 rounded-[4px] border border-[#E7E5E4] bg-white px-2 py-0.5 font-mono font-medium text-[#1C1917]">
-                    <Volume2 className="h-3 w-3 text-[#0284C7]" />
-                    {AUDIO_LABELS[bp.defaultAudioMode] ?? bp.defaultAudioMode}
-                  </span>
-                  <span className="inline-flex items-center gap-1 rounded-[4px] border border-[#E7E5E4] bg-white px-2 py-0.5 font-mono font-medium text-[#1C1917]">
-                    <Layers className="h-3 w-3 text-[#92400E]" />
-                    {bp.defaultAspectRatio}
-                  </span>
-                  <span className="inline-flex items-center gap-1 rounded-[4px] border border-[#16A34A]/25 bg-[#16A34A]/12 px-2 py-0.5 font-mono font-semibold text-[#15803D] tabular-nums">
-                    <Zap className="h-3 w-3" />
-                    {bp.costRangeUsdLabel}
-                  </span>
-                </div>
-
-                {/* Guardrails */}
-                <div className="mt-3 space-y-1.5 border-t border-[#F5F5F4] pt-2.5 text-[11px] text-[#57534E]">
-                  {bp.complianceGuardrails.slice(0, 2).map((rule, idx) => (
-                    <div key={idx} className="flex items-start gap-1.5">
-                      <ShieldCheck className="mt-0.5 h-3.5 w-3.5 shrink-0 text-[#16A34A]" />
-                      <span>{rule}</span>
                     </div>
-                  ))}
-                </div>
+                    <MiniDagPreview blueprint={bp} />
+                    <p className="mt-2 text-[14px] leading-relaxed text-[#475569]">
+                      {bp.topologySummary}
+                    </p>
+                  </div>
 
-                {/* Upstream Module #14 Toggle (for C1/C2/C3/C6) */}
-                <div className="mt-auto pt-3.5">
-                  {bp.supportsUpstreamRefModule ? (
-                    <label className="mb-2.5 flex cursor-pointer items-center justify-between gap-2 rounded-[8px] border border-[#92400E]/25 bg-[#FEF3C7]/55 px-3 py-2 text-[11px] transition-colors hover:border-[#92400E]/50">
-                      <span className="flex items-center gap-2 font-medium text-[#1C1917]">
-                        <input
-                          type="checkbox"
-                          checked={upstreamOn}
-                          onChange={(e) =>
-                            setAttachUpstreamMap((m) => ({ ...m, [bp.id]: e.target.checked }))
-                          }
-                          className="h-4 w-4 rounded-[4px] accent-[#92400E]"
-                        />
-                        <span>Gắn Upstream Module #14 (+Gate 1 Fact-Check)</span>
-                      </span>
-                      <span className="shrink-0 font-mono text-[10px] font-bold text-[#92400E] tabular-nums">
-                        +2 node
-                      </span>
-                    </label>
-                  ) : (
-                    <div className="mb-2.5 rounded-[8px] border border-[#E7E5E4] bg-[#F5F5F4]/80 px-3 py-2 text-[11px] text-[#57534E]">
-                      Case {bp.id} chạy trực tiếp không gắn Upstream Module #14
+                  {/* Preset Badges */}
+                  <div className="mt-4 flex flex-wrap gap-2 text-[13px]">
+                    <span className="inline-flex items-center gap-1.5 rounded-[6px] border border-[#E2E8F0] bg-white/85 px-2.5 py-1 font-mono font-semibold text-[#0F172A]">
+                      <Volume2 className="h-3.5 w-3.5 text-[#0EA5E9]" />
+                      {AUDIO_LABELS[bp.defaultAudioMode] ?? bp.defaultAudioMode}
+                    </span>
+                    <span className="inline-flex items-center gap-1.5 rounded-[6px] border border-[#E2E8F0] bg-white/85 px-2.5 py-1 font-mono font-semibold text-[#0F172A]">
+                      <Layers className="h-3.5 w-3.5 text-[#EA580C]" />
+                      {bp.defaultAspectRatio}
+                    </span>
+                    <span className="inline-flex items-center gap-1.5 rounded-[6px] border border-[#A7F3D0] bg-[#ECFDF5] px-2.5 py-1 font-mono font-bold text-[#047857] tabular-nums">
+                      <Zap className="h-3.5 w-3.5" />
+                      {bp.costRangeUsdLabel}
+                    </span>
+                  </div>
+
+                  {/* Guardrails */}
+                  <div className="mt-4 space-y-2 border-t border-[#E2E8F0] pt-3.5 text-[14px] leading-relaxed text-[#475569]">
+                    {bp.complianceGuardrails.slice(0, 2).map((rule, idx) => (
+                      <div key={idx} className="flex items-start gap-2">
+                        <ShieldCheck className="mt-0.5 h-4 w-4 shrink-0 text-[#10B981]" />
+                        <span>{rule}</span>
+                      </div>
+                    ))}
+                  </div>
+
+                  {/* Upstream Module #14 Toggle (for C1/C2/C3/C6) */}
+                  <div className="mt-auto pt-4">
+                    {bp.supportsUpstreamRefModule ? (
+                      <label className="mb-3 flex min-h-[44px] cursor-pointer items-center justify-between gap-2 rounded-[10px] border border-[#FED7AA] bg-[#FFF7ED]/85 px-3.5 py-2.5 text-[14px] transition-colors hover:border-[#FDBA74]">
+                        <span className="flex items-center gap-2.5 font-medium text-[#0F172A]">
+                          <input
+                            type="checkbox"
+                            checked={upstreamOn}
+                            onChange={(e) =>
+                              setAttachUpstreamMap((m) => ({ ...m, [bp.id]: e.target.checked }))
+                            }
+                            className="h-[18px] w-[18px] shrink-0 rounded-[4px] accent-[#FF5A1F]"
+                          />
+                          <span>Gắn Upstream Module #14 (+Gate 1 Fact-Check)</span>
+                        </span>
+                        <span className="shrink-0 font-mono text-[13px] font-bold text-[#C2410C] tabular-nums">
+                          +2 node
+                        </span>
+                      </label>
+                    ) : (
+                      <div className="mb-3 rounded-[10px] border border-[#E2E8F0] bg-[#F8FAFC]/90 px-3.5 py-2.5 text-[14px] text-[#475569]">
+                        Case {bp.id} chạy trực tiếp không gắn Upstream Module #14
+                      </div>
+                    )}
+
+                    <div className="flex items-center gap-2.5">
+                      <button
+                        type="button"
+                        disabled={instantiatingId === bp.id}
+                        onClick={() => void handleInstantiate(bp)}
+                        className="btn-primary min-h-[44px] flex-1 shrink-0 whitespace-nowrap px-4 py-2.5 text-[15px]"
+                      >
+                        <Play className="h-4 w-4 shrink-0 fill-current" />
+                        <span>
+                          {instantiatingId === bp.id
+                            ? 'Đang khởi tạo...'
+                            : 'Khởi tạo Flow theo Case này'}
+                        </span>
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setEconReq((r) => ({ ...r, caseId: bp.id }))}
+                        title="Nạp Case này vào bảng tính kinh tế"
+                        className="btn-secondary min-h-[44px] shrink-0 px-3.5 py-2.5"
+                      >
+                        <Calculator className="h-4 w-4" />
+                      </button>
                     </div>
-                  )}
-
-                  <div className="flex items-center gap-2">
-                    <button
-                      type="button"
-                      disabled={instantiatingId === bp.id}
-                      onClick={() => void handleInstantiate(bp)}
-                      className="flex flex-1 shrink-0 items-center justify-center gap-1.5 whitespace-nowrap rounded-[8px] bg-[#92400E] px-3.5 py-2 text-xs font-semibold text-white shadow-[0_1px_3px_rgba(146,64,14,0.06)] transition-colors hover:bg-[#78350F] disabled:cursor-not-allowed disabled:opacity-50"
-                    >
-                      <Play className="h-3.5 w-3.5 shrink-0 fill-current" />
-                      <span>
-                        {instantiatingId === bp.id
-                          ? 'Đang khởi tạo...'
-                          : 'Khởi tạo Flow theo Case này'}
-                      </span>
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => setEconReq((r) => ({ ...r, caseId: bp.id }))}
-                      title="Nạp Case này vào bảng tính kinh tế"
-                      className="shrink-0 rounded-[8px] border border-[#92400E] bg-transparent px-2.5 py-2 text-xs text-[#92400E] transition-colors hover:bg-[#92400E]/[0.06]"
-                    >
-                      <Calculator className="h-3.5 w-3.5" />
-                    </button>
                   </div>
                 </div>
               </article>
@@ -981,53 +987,55 @@ export function CasesPage(): React.ReactElement {
         </div>
       </section>
 
-      {/* Explicit 3 NO-GO Clickbait Traps Warning Card */}
-      <section className="rounded-[8px] border border-[#DC2626]/30 bg-[#FFFBEB] p-5 shadow-[0_1px_3px_rgba(146,64,14,0.06)]">
-        <div className="flex items-center gap-2.5 border-b border-[#DC2626]/20 pb-3.5">
-          <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-[8px] border border-[#DC2626]/25 bg-[#DC2626]/10 text-[#DC2626]">
-            <AlertOctagon className="h-5 w-5" />
+      {/* Explicit 3 NO-GO Clickbait Traps Warning Card (100% full-width 3-col grid) */}
+      <section className="glass-card border-[#FECACA] p-6">
+        <div className="flex items-center gap-3 border-b border-[#FECACA] pb-4">
+          <div className="flex h-11 w-11 shrink-0 items-center justify-center rounded-[10px] border border-[#FECACA] bg-[#FEF2F2] text-[#DC2626]">
+            <AlertOctagon className="h-6 w-6" />
           </div>
           <div>
-            <h2 className="font-display text-base font-normal text-[#1C1917]">
+            <h2 className="font-display text-xl font-bold tracking-[-0.02em] text-[#0F172A] xl:text-[1.35rem]">
               3 &ldquo;Bẫy Workflow Clickbait&rdquo; Bị Cấm Tuyệt Đối (NO-GO Policy Guard)
             </h2>
-            <p className="text-xs text-[#78716C]">
+            <p className="mt-0.5 text-[15px] text-[#475569]">
               Các mô hình trên mạng xã hội có nguy cơ khóa kênh, tắt kiếm tiền YPP hoặc phạt FTC &gt;$50,000 — đã bị loại khỏi thư viện sản xuất.
             </p>
           </div>
         </div>
 
-        <div className="mt-4 grid gap-4 lg:grid-cols-3">
+        <div className="mt-5 grid grid-cols-1 gap-5 lg:grid-cols-3">
           {traps.map((trap) => (
             <div
               key={trap.id}
-              className="flex flex-col rounded-[8px] border border-[#DC2626]/25 bg-white p-4 shadow-[0_1px_3px_rgba(146,64,14,0.06)]"
+              className="flex flex-col rounded-[12px] border border-[#FECACA] bg-white/85 p-5 shadow-sm"
             >
               <div className="flex items-center gap-2">
-                <span className="rounded-[4px] border border-[#DC2626]/25 bg-[#DC2626]/10 px-2 py-0.5 font-mono text-[10px] font-bold text-[#DC2626]">
+                <span className="rounded-[6px] border border-[#FECACA] bg-[#FEF2F2] px-2.5 py-0.5 font-mono text-[13px] font-bold text-[#B91C1C]">
                   NO-GO
                 </span>
-                <ShieldAlert className="h-4 w-4 text-[#DC2626]" />
+                <ShieldAlert className="h-5 w-5 text-[#DC2626]" />
               </div>
-              <h3 className="mt-2 font-display text-sm font-normal text-[#1C1917]">{trap.title}</h3>
-              <p className="mt-1.5 text-xs leading-relaxed text-[#57534E]">
+              <h3 className="mt-3 font-display text-[1.125rem] font-bold leading-snug text-[#0F172A]">
+                {trap.title}
+              </h3>
+              <p className="mt-2 text-[15px] leading-relaxed text-[#475569]">
                 {trap.whyDangerous}
               </p>
-              <div className="mt-2.5 rounded-[8px] border border-[#DC2626]/20 bg-[#DC2626]/[0.07] px-3 py-2 text-[11px] font-semibold text-[#B91C1C]">
+              <div className="mt-3 rounded-[10px] border border-[#FECACA] bg-[#FEF2F2] px-3.5 py-2.5 text-[14px] font-semibold text-[#B91C1C]">
                 Hậu quả: {trap.legalOrCostImpact}
               </div>
-              <div className="mt-auto pt-3">
-                <div className="text-[11px] font-medium text-[#15803D]">{trap.safeAlternativeNote}</div>
+              <div className="mt-auto pt-4">
+                <div className="text-[14px] font-semibold text-[#047857]">{trap.safeAlternativeNote}</div>
                 <button
                   type="button"
                   onClick={() => {
                     const bp = blueprints.find((b) => b.id === trap.safeAlternativeCaseId);
                     if (bp) void handleInstantiate(bp);
                   }}
-                  className="mt-2 inline-flex shrink-0 items-center gap-1 whitespace-nowrap text-xs font-semibold text-[#92400E] transition-colors hover:text-[#78350F]"
+                  className="mt-2.5 inline-flex shrink-0 items-center gap-1.5 whitespace-nowrap text-[14.5px] font-bold text-[#C2410C] transition-colors hover:text-[#EA580C]"
                 >
                   <span>Chuyển sang phương án an toàn {trap.safeAlternativeCaseId}</span>
-                  <ArrowRight className="h-3.5 w-3.5 shrink-0" />
+                  <ArrowRight className="h-4 w-4 shrink-0" />
                 </button>
               </div>
             </div>

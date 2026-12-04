@@ -333,632 +333,678 @@ export function DistributionPage(): React.ReactElement {
   };
 
   return (
-    <div className="mx-auto max-w-[1440px] space-y-6 p-6 font-sans text-[#1C1917]">
-      {/* Main Top Split: Left Queue | Right Master Player, Compliance & Post-Mortem */}
-      <div className="grid gap-6 xl:grid-cols-12">
-        {/* Left: Multi-Platform Distribution Queue */}
-        <section className="flex flex-col space-y-4 rounded-[8px] border border-[#E7E5E4] bg-[#FFFBEB] p-5 shadow-[0_1px_3px_rgba(146,64,14,0.06)] xl:col-span-4">
-          <div className="flex items-center justify-between gap-2 border-b border-[#E7E5E4] pb-3.5">
-            <div>
-              <h2 className="flex items-center gap-2 font-display text-base font-normal text-[#1C1917]">
-                <Send className="h-4 w-4 text-[#92400E]" />
-                <span>
-                  Hàng Đợi Phân Phối (
-                  <span className="font-mono tabular-nums">{overview.jobs.length}</span>)
-                </span>
-              </h2>
-              <p className="mt-0.5 text-[11px] text-[#78716C]">
-                3 tầng: API Direct · Postiz/n8n Webhook · PublishKit.zip
-              </p>
-            </div>
-            <button
-              type="button"
-              onClick={() => setShowCreateJob((v) => !v)}
-              className="inline-flex shrink-0 items-center gap-1 whitespace-nowrap rounded-[8px] bg-[#92400E] px-3 py-1.5 text-xs font-semibold text-white shadow-[0_1px_3px_rgba(146,64,14,0.06)] transition-colors hover:bg-[#78350F]"
-            >
-              <Plus className="h-3.5 w-3.5" />
-              <span>Thêm lịch</span>
-            </button>
-          </div>
-
-          {showCreateJob && (
-            <form
-              onSubmit={handleCreateJob}
-              className="space-y-2.5 rounded-[8px] border border-[#92400E]/30 bg-white p-4 text-xs shadow-[0_4px_16px_rgba(146,64,14,0.10)]"
-            >
-              <div className="font-display text-sm font-normal text-[#1C1917]">
-                Tạo lệnh phân phối đa nền tảng
-              </div>
-              <select
-                value={newEpisodeId}
-                onChange={(e) => {
-                  setNewEpisodeId(e.target.value);
-                  const ep = allEpisodes.find((x) => x.id === e.target.value);
-                  if (ep) setNewTitle(ep.title);
-                }}
-                className="w-full rounded-[8px] border border-[#E7E5E4] bg-white px-3 py-2 text-xs text-[#1C1917] hover:border-[#92400E] focus:border-[#92400E] focus:ring-2 focus:ring-[#92400E]/20 focus:outline-none"
-              >
-                {allEpisodes.map((ep) => (
-                  <option key={ep.id} value={ep.id}>
-                    [{ep.channelName}] E{ep.episodeNumber}: {ep.title}
-                  </option>
-                ))}
-              </select>
-              <div className="grid grid-cols-2 gap-2">
-                <select
-                  value={newPlatform}
-                  onChange={(e) => setNewPlatform(e.target.value as PlatformType)}
-                  className="rounded-[8px] border border-[#E7E5E4] bg-white px-2.5 py-2 text-xs text-[#1C1917] hover:border-[#92400E] focus:border-[#92400E] focus:ring-2 focus:ring-[#92400E]/20 focus:outline-none"
-                >
-                  <option value="youtube_long">YouTube Long</option>
-                  <option value="youtube_shorts">YouTube Shorts</option>
-                  <option value="tiktok">TikTok (Inbox Draft)</option>
-                  <option value="instagram_reels">Instagram Reels</option>
-                  <option value="facebook_reels">Facebook Reels</option>
-                </select>
-                <select
-                  value={newLanguage}
-                  onChange={(e) => setNewLanguage(e.target.value)}
-                  className="rounded-[8px] border border-[#E7E5E4] bg-white px-2.5 py-2 font-mono text-xs text-[#1C1917] hover:border-[#92400E] focus:border-[#92400E] focus:ring-2 focus:ring-[#92400E]/20 focus:outline-none"
-                >
-                  <option value="vi-VN">vi-VN (VN)</option>
-                  <option value="en-US">en-US (Global)</option>
-                  <option value="ja-JP">ja-JP (Japan)</option>
-                </select>
-              </div>
-              <input
-                type="text"
-                required
-                value={newTitle}
-                onChange={(e) => setNewTitle(e.target.value)}
-                placeholder="Tiêu đề đăng tải..."
-                className="w-full rounded-[8px] border border-[#E7E5E4] bg-white px-3 py-2 text-xs text-[#1C1917] placeholder:text-[#78716C] hover:border-[#92400E] focus:border-[#92400E] focus:ring-2 focus:ring-[#92400E]/20 focus:outline-none"
-              />
-              <div className="grid grid-cols-2 gap-2">
-                <input
-                  type="text"
-                  value={newThumbText}
-                  onChange={(e) => setNewThumbText(e.target.value)}
-                  placeholder="Chữ Thumbnail (≤4 từ)"
-                  className="rounded-[8px] border border-[#E7E5E4] bg-white px-3 py-2 text-xs text-[#1C1917] placeholder:text-[#78716C] hover:border-[#92400E] focus:border-[#92400E] focus:ring-2 focus:ring-[#92400E]/20 focus:outline-none"
-                />
-                <select
-                  value={newDeliveryTier}
-                  onChange={(e) =>
-                    setNewDeliveryTier(
-                      e.target.value as 'tier1_api_direct' | 'tier2_webhook' | 'tier3_publish_kit_zip',
-                    )
-                  }
-                  className="rounded-[8px] border border-[#E7E5E4] bg-white px-2.5 py-2 text-[11px] text-[#1C1917] hover:border-[#92400E] focus:border-[#92400E] focus:ring-2 focus:ring-[#92400E]/20 focus:outline-none"
-                >
-                  <option value="tier3_publish_kit_zip">Tier 3: PublishKit ZIP</option>
-                  <option value="tier2_webhook">Tier 2: Postiz/n8n Webhook</option>
-                  <option value="tier1_api_direct">Tier 1: Official API Direct</option>
-                </select>
-              </div>
-              <div className="flex flex-wrap gap-3 text-xs text-[#1C1917]">
-                <label className="flex cursor-pointer items-center gap-1.5 font-medium">
-                  <input
-                    type="checkbox"
-                    checked={newIsAd}
-                    onChange={(e) => setNewIsAd(e.target.checked)}
-                    className="h-4 w-4 rounded-[4px] accent-[#92400E]"
-                  />
-                  <span>Quảng cáo C3 (#Ad)</span>
-                </label>
-                <label className="flex cursor-pointer items-center gap-1.5 font-medium">
-                  <input
-                    type="checkbox"
-                    checked={newBrandToggle}
-                    onChange={(e) => setNewBrandToggle(e.target.checked)}
-                    className="h-4 w-4 rounded-[4px] accent-[#92400E]"
-                  />
-                  <span>brand_content_toggle</span>
-                </label>
-              </div>
-              <div className="flex justify-end gap-2 pt-1">
-                <button
-                  type="button"
-                  onClick={() => setShowCreateJob(false)}
-                  className="rounded-[8px] px-3 py-1.5 text-xs font-medium text-[#78716C] hover:bg-[#F5F5F4] hover:text-[#1C1917]"
-                >
-                  Hủy
-                </button>
-                <button
-                  type="submit"
-                  className="rounded-[8px] bg-[#92400E] px-3.5 py-1.5 text-xs font-semibold text-white hover:bg-[#78350F]"
-                >
-                  Tạo lệnh
-                </button>
-              </div>
-            </form>
-          )}
-
-          {loading && overview.jobs.length === 0 ? (
-            <div className="p-6 text-center text-xs text-[#78716C]">Đang tải danh sách phân phối...</div>
-          ) : (
-            <div className="space-y-2.5">
-              {overview.jobs.map((job) => {
-                const active = job.id === activeJob?.id;
-                const isYt = job.platform === 'youtube_long' || job.platform === 'youtube_shorts';
-                return (
-                  <button
-                    key={job.id}
-                    type="button"
-                    onClick={() => setSelectedJobId(job.id)}
-                    className={`w-full rounded-[8px] border p-3.5 text-left transition-all ${
-                      active
-                        ? 'border-[#92400E] bg-white shadow-[0_4px_16px_rgba(146,64,14,0.10)] ring-1 ring-[#92400E]/15'
-                        : 'border-[#E7E5E4] bg-white/80 hover:border-[#92400E]/45 hover:bg-white'
-                    }`}
-                  >
-                    <div className="flex items-center justify-between gap-2">
-                      <span className="font-mono text-[11px] font-bold text-[#92400E]">
-                        {PLATFORM_LABELS[job.platform]}
-                      </span>
-                      <span
-                        className={`rounded-[4px] border px-2 py-0.5 font-mono text-[10px] font-semibold ${
-                          job.status === 'published'
-                            ? 'border-[#16A34A]/25 bg-[#16A34A]/12 text-[#15803D]'
-                            : job.status === 'blocked_compliance'
-                              ? 'border-[#DC2626]/25 bg-[#DC2626]/10 text-[#DC2626]'
-                              : 'border-[#D97706]/25 bg-[#D97706]/12 text-[#B45309]'
-                        }`}
-                      >
-                        {job.status}
-                      </span>
-                    </div>
-                    <div className="mt-1.5 line-clamp-2 font-display text-sm font-normal text-[#1C1917]">
-                      {job.title}
-                    </div>
-                    <div className="mt-2 flex flex-wrap gap-1.5 font-mono text-[10px]">
-                      {isYt && (
-                        <span className="rounded-[4px] border border-[#16A34A]/25 bg-[#16A34A]/12 px-1.5 py-0.5 font-semibold text-[#15803D]">
-                          privacy: {job.privacyStatus}
-                        </span>
-                      )}
-                      {job.commercialDisclosure.containsSyntheticMedia && (
-                        <span className="rounded-[4px] border border-[#0284C7]/25 bg-[#0284C7]/10 px-1.5 py-0.5 font-semibold text-[#0369A1]">
-                          synthetic_media
-                        </span>
-                      )}
-                      {job.commercialDisclosure.isAigc && (
-                        <span className="rounded-[4px] border border-[#92400E]/20 bg-[#FEF3C7] px-1.5 py-0.5 font-semibold text-[#92400E]">
-                          is_aigc
-                        </span>
-                      )}
-                      <span className="rounded-[4px] border border-[#E7E5E4] bg-[#F5F5F4] px-1.5 py-0.5 text-[#57534E]">
-                        {job.languageCode}
-                      </span>
-                    </div>
-                  </button>
-                );
-              })}
-            </div>
-          )}
-        </section>
-
-        {/* Right: Master Video Player + Platform Compliance Guard + Post-Mortem Loop */}
-        <div className="space-y-5 xl:col-span-8">
+    <div className="w-full space-y-6 font-sans text-[#0F172A]">
+      {/* Main Full-Width 7/5 Split: Left (Player + .srt + Queue) | Right (Cost/VN Ledger + Post-Mortem Loop) */}
+      <div className="grid grid-cols-1 gap-6 xl:grid-cols-12">
+        {/* Left Column (7 cols): Video Player + .srt + Multi-Platform Distribution Queue */}
+        <div className="space-y-6 xl:col-span-7">
           {activeJob && (
-            <>
-              {/* MasterVideo.mp4 Native HTML5 Player + Vietnamese SRT + PublishKit.zip */}
-              <section className="space-y-4 rounded-[8px] border border-[#E7E5E4] bg-[#FFFBEB] p-5 shadow-[0_1px_3px_rgba(146,64,14,0.06)]">
-                <div className="flex flex-wrap items-start justify-between gap-3 border-b border-[#E7E5E4] pb-3.5">
-                  <div>
-                    <div className="flex flex-wrap items-center gap-2">
-                      <span className="rounded-[4px] border border-[#16A34A]/25 bg-[#16A34A]/12 px-2 py-0.5 font-mono text-[11px] font-bold text-[#15803D]">
-                        {PLATFORM_LABELS[activeJob.platform]}
-                      </span>
-                      <span className="rounded-[4px] border border-[#E7E5E4] bg-white px-2 py-0.5 font-mono text-[10px] font-medium text-[#57534E]">
-                        {activeJob.deliveryTier}
-                      </span>
-                      {(activeJob.platform === 'youtube_long' ||
-                        activeJob.platform === 'youtube_shorts') && (
-                        <span className="inline-flex items-center gap-1 rounded-[4px] border border-[#16A34A]/30 bg-[#16A34A]/12 px-2 py-0.5 font-mono text-[10px] font-semibold text-[#15803D]">
-                          <Lock className="h-3 w-3" />
-                          privacyStatus: &quot;{activeJob.privacyStatus}&quot;
-                        </span>
-                      )}
-                    </div>
-                    <h2 className="mt-2 font-display text-base font-normal text-[#1C1917]">
-                      {activeJob.title}
-                    </h2>
-                  </div>
-
+            <section className="glass-card space-y-5 p-6">
+              <div className="flex flex-wrap items-start justify-between gap-4 border-b border-[#E2E8F0] pb-4">
+                <div>
                   <div className="flex flex-wrap items-center gap-2">
-                    <button
-                      type="button"
-                      disabled={auditing}
-                      onClick={() => void handleRunComplianceAudit()}
-                      className="inline-flex shrink-0 items-center gap-1.5 whitespace-nowrap rounded-[8px] border border-[#92400E] bg-transparent px-3 py-1.5 text-xs font-semibold text-[#92400E] transition-colors hover:bg-[#92400E]/[0.06] disabled:cursor-not-allowed disabled:opacity-50"
-                    >
-                      <ShieldCheck className="h-3.5 w-3.5" />
-                      <span>{auditing ? 'Đang kiểm...' : 'Kiểm Compliance 2026'}</span>
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => void handleDownloadKit(activeJob.id)}
-                      className="inline-flex shrink-0 items-center gap-1.5 whitespace-nowrap rounded-[8px] border border-[#92400E] bg-transparent px-3 py-1.5 text-xs font-semibold text-[#92400E] transition-colors hover:bg-[#92400E]/[0.06]"
-                    >
-                      <Download className="h-3.5 w-3.5" />
-                      <span>Tải PublishKit.zip</span>
-                    </button>
-                    <button
-                      type="button"
-                      disabled={publishingId === activeJob.id}
-                      onClick={() => void handlePublish(activeJob.id)}
-                      className="inline-flex shrink-0 items-center gap-1.5 whitespace-nowrap rounded-[8px] bg-[#92400E] px-3.5 py-1.5 text-xs font-semibold text-white shadow-[0_1px_3px_rgba(146,64,14,0.06)] transition-colors hover:bg-[#78350F] disabled:cursor-not-allowed disabled:opacity-50"
-                    >
-                      <Send className="h-3.5 w-3.5" />
-                      <span>
-                        {publishingId === activeJob.id ? 'Đang gửi...' : 'Phát hành / Đẩy Draft'}
+                    <span className="rounded-[6px] border border-[#A7F3D0] bg-[#ECFDF5] px-2.5 py-1 font-mono text-[13px] font-bold text-[#047857]">
+                      {PLATFORM_LABELS[activeJob.platform]}
+                    </span>
+                    <span className="rounded-[6px] border border-[#E2E8F0] bg-[#F8FAFC] px-2.5 py-1 font-mono text-[13px] font-semibold text-[#475569]">
+                      {activeJob.deliveryTier}
+                    </span>
+                    {(activeJob.platform === 'youtube_long' ||
+                      activeJob.platform === 'youtube_shorts') && (
+                      <span className="inline-flex items-center gap-1.5 rounded-[6px] border border-[#A7F3D0] bg-[#ECFDF5] px-2.5 py-1 font-mono text-[13px] font-bold text-[#047857]">
+                        <Lock className="h-3.5 w-3.5" />
+                        privacyStatus: &quot;{activeJob.privacyStatus}&quot;
                       </span>
-                    </button>
-                  </div>
-                </div>
-
-                {/* Video Player + SRT Preview Grid */}
-                <div className="grid gap-4 lg:grid-cols-12">
-                  <div className="space-y-2 lg:col-span-7">
-                    <div className="flex items-center justify-between text-xs text-[#78716C]">
-                      <span className="flex items-center gap-1.5 font-semibold text-[#1C1917]">
-                        <Film className="h-3.5 w-3.5 text-[#92400E]" />
-                        Trình phát MasterVideo.mp4 (FFmpeg local ghép thật)
-                      </span>
-                      {activeVideoUrl && (
-                        <a
-                          href={activeVideoUrl}
-                          download
-                          className="font-mono text-[11px] font-semibold text-[#92400E] hover:underline"
-                        >
-                          Tải MP4 trực tiếp
-                        </a>
-                      )}
-                    </div>
-                    {activeVideoUrl ? (
-                      <video
-                        key={activeVideoUrl}
-                        src={activeVideoUrl}
-                        controls
-                        className="h-60 w-full rounded-[16px] border border-[#E7E5E4] bg-[#1C1917] object-contain shadow-[0_2px_8px_rgba(146,64,14,0.08)]"
-                      />
-                    ) : (
-                      <div className="flex h-60 flex-col items-center justify-center rounded-[16px] border border-dashed border-[#D6D3D1] bg-[#FEF3C7]/35 p-5 text-center text-xs text-[#78716C]">
-                        <Film className="h-8 w-8 text-[#92400E]/50" />
-                        <div className="mt-2 font-display text-sm font-normal text-[#1C1917]">
-                          Chưa có file MasterVideo.mp4 cho lệnh phân phối này
-                        </div>
-                        <p className="mt-1 max-w-sm text-[11px] text-[#78716C]">
-                          Chạy hoàn tất 1 Workflow tại /studio (hoặc duyệt qua /bridge) để FFmpeg local ghép xuất MasterVideo.mp4 + phụ đề .srt tiếng Việt.
-                        </p>
-                      </div>
                     )}
                   </div>
-
-                  {/* Vietnamese SRT & Platform Guardrails */}
-                  <div className="flex flex-col space-y-2.5 lg:col-span-5">
-                    <div className="flex items-center justify-between text-xs">
-                      <span className="flex items-center gap-1.5 font-semibold text-[#1C1917]">
-                        <FileText className="h-3.5 w-3.5 text-[#92400E]" />
-                        Phụ đề Tiếng Việt (.srt)
-                      </span>
-                      {activeSrtUrl && (
-                        <a
-                          href={activeSrtUrl}
-                          download
-                          className="font-mono text-[11px] font-semibold text-[#92400E] hover:underline"
-                        >
-                          Tải .srt
-                        </a>
-                      )}
-                    </div>
-                    <pre className="h-36 overflow-auto rounded-[8px] border border-[#E7E5E4] bg-white p-3 font-mono text-[11px] leading-relaxed text-[#1C1917] tabular-nums">
-                      {srtPreview ||
-                        '1\n00:00:00,000 --> 00:00:03,000\n(Chạy Post-Prod FFmpeg Assembler để xuất phụ đề .srt đồng bộ theo shot)'}
-                    </pre>
-
-                    {/* Platform-Specific 2026 Compliance Advisories */}
-                    <div className="space-y-1.5 rounded-[8px] border border-[#E7E5E4] bg-white p-3.5 text-[11px]">
-                      <div className="font-semibold text-[#1C1917]">
-                        Rào chắn nền tảng ({PLATFORM_LABELS[activeJob.platform]})
-                      </div>
-                      {(activeJob.platform === 'youtube_long' ||
-                        activeJob.platform === 'youtube_shorts') && (
-                        <div className="text-[#15803D]">
-                          ✓ Luật YouTube (02/11/2026): Bắt buộc khóa{' '}
-                          <code className="rounded-[4px] border border-[#16A34A]/25 bg-[#16A34A]/10 px-1 py-0.5 font-mono text-[10px]">
-                            privacyStatus: &quot;private&quot;
-                          </code>{' '}
-                          +{' '}
-                          <code className="rounded-[4px] border border-[#16A34A]/25 bg-[#16A34A]/10 px-1 py-0.5 font-mono text-[10px]">
-                            containsSyntheticMedia: true
-                          </code>
-                          .
-                        </div>
-                      )}
-                      {activeJob.platform === 'tiktok' && (
-                        <div className="text-[#0369A1]">
-                          ✓ TikTok Day-1 Inbox Draft +{' '}
-                          <code className="rounded-[4px] border border-[#0284C7]/25 bg-[#0284C7]/10 px-1 py-0.5 font-mono text-[10px]">
-                            is_aigc: true
-                          </code>
-                          {activeJob.commercialDisclosure.isCommercialAd
-                            ? ' + brand_content_toggle (#Ad)'
-                            : ''}
-                          .
-                        </div>
-                      )}
-                      {(activeJob.platform === 'instagram_reels' ||
-                        activeJob.platform === 'facebook_reels') && (
-                        <div className="flex items-start gap-1.5 text-[#B45309]">
-                          <Globe className="mt-0.5 h-3.5 w-3.5 shrink-0 text-[#D97706]" />
-                          <span>
-                            IG/FB Reels Graph API yêu cầu{' '}
-                            <code className="rounded-[4px] border border-[#D97706]/25 bg-[#D97706]/10 px-1 py-0.5 font-mono text-[10px]">
-                              is_ai_generated: true
-                            </code>{' '}
-                            và link video HTTPS công khai (không nhận localhost; hãy dùng PublishKit.zip hoặc Postiz Webhook).
-                          </span>
-                        </div>
-                      )}
-                    </div>
-                  </div>
+                  <h2 className="mt-2.5 font-display text-xl font-bold tracking-[-0.02em] text-[#0F172A] xl:text-[1.35rem]">
+                    {activeJob.title}
+                  </h2>
                 </div>
 
-                {/* Live Compliance Audit Results */}
-                {auditResult && (
-                  <div
-                    className={`rounded-[8px] border p-4 text-xs ${
-                      auditResult.passed
-                        ? 'border-[#16A34A]/30 bg-[#16A34A]/10'
-                        : 'border-[#DC2626]/30 bg-[#DC2626]/10'
-                    }`}
+                <div className="flex flex-wrap items-center gap-2.5">
+                  <button
+                    type="button"
+                    disabled={auditing}
+                    onClick={() => void handleRunComplianceAudit()}
+                    className="btn-secondary min-h-[42px] shrink-0 whitespace-nowrap px-3.5 py-2 text-[14.5px]"
                   >
-                    <div className="flex flex-wrap items-center justify-between gap-2 font-semibold">
-                      <span className="flex items-center gap-1.5 text-[#1C1917]">
-                        {auditResult.passed ? (
-                          <CheckCircle2 className="h-4 w-4 text-[#15803D]" />
-                        ) : (
-                          <ShieldAlert className="h-4 w-4 text-[#DC2626]" />
-                        )}
-                        {auditResult.passed
-                          ? 'Đạt toàn bộ tiêu chuẩn Compliance & Anti-Slop 2026'
-                          : 'BỊ CHẶN — Cần khắc phục lỗi trước khi phát hành'}
-                      </span>
-                      <span className="rounded-[4px] border border-[#E7E5E4] bg-white px-2 py-0.5 font-mono text-[11px] font-semibold text-[#0369A1] tabular-nums">
-                        Originality: {auditResult.antiSlop.originalityScore.toFixed(1)}% · Same-Platform Dup:{' '}
-                        {auditResult.flags.samePlatformDuplicateSafe ? 'OK' : 'BLOCKED'}
-                      </span>
-                    </div>
-                    {auditResult.issues.length > 0 && (
-                      <div className="mt-2.5 space-y-1.5">
-                        {auditResult.issues.map((iss, idx) => (
-                          <div
-                            key={idx}
-                            className="rounded-[8px] border border-[#E7E5E4] bg-white px-3 py-2 text-[11px]"
-                          >
-                            <span className="font-mono font-bold text-[#B45309]">[{iss.code}]</span>{' '}
-                            <span className="text-[#1C1917]">{iss.message}</span>
-                          </div>
-                        ))}
-                      </div>
+                    <ShieldCheck className="h-4 w-4" />
+                    <span>{auditing ? 'Đang kiểm...' : 'Kiểm Compliance 2026'}</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => void handleDownloadKit(activeJob.id)}
+                    className="btn-secondary min-h-[42px] shrink-0 whitespace-nowrap px-3.5 py-2 text-[14.5px]"
+                  >
+                    <Download className="h-4 w-4" />
+                    <span>Tải PublishKit.zip</span>
+                  </button>
+                  <button
+                    type="button"
+                    disabled={publishingId === activeJob.id}
+                    onClick={() => void handlePublish(activeJob.id)}
+                    className="btn-primary min-h-[42px] shrink-0 whitespace-nowrap px-4 py-2 text-[14.5px]"
+                  >
+                    <Send className="h-4 w-4" />
+                    <span>
+                      {publishingId === activeJob.id ? 'Đang gửi...' : 'Phát hành / Đẩy Draft'}
+                    </span>
+                  </button>
+                </div>
+              </div>
+
+              {/* Video Player + SRT Preview Grid */}
+              <div className="grid grid-cols-1 gap-5 lg:grid-cols-12">
+                <div className="space-y-2.5 lg:col-span-7">
+                  <div className="flex items-center justify-between text-[14.5px]">
+                    <span className="flex items-center gap-2 font-bold text-[#0F172A]">
+                      <Film className="h-4 w-4 text-[#EA580C]" />
+                      Trình phát MasterVideo.mp4 (FFmpeg local ghép thật)
+                    </span>
+                    {activeVideoUrl && (
+                      <a
+                        href={activeVideoUrl}
+                        download
+                        className="font-mono text-sm font-bold text-[#C2410C] hover:underline"
+                      >
+                        Tải MP4 trực tiếp
+                      </a>
                     )}
                   </div>
-                )}
-              </section>
-
-              {/* AI Post-Mortem Analytics Loop -> updates series.next_episode_tuning_json */}
-              <section className="space-y-4 rounded-[8px] border border-[#E7E5E4] bg-[#FFFBEB] p-5 shadow-[0_1px_3px_rgba(146,64,14,0.06)]">
-                <div className="flex items-center justify-between border-b border-[#E7E5E4] pb-3.5">
-                  <div className="flex items-center gap-2.5">
-                    <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-[8px] border border-[#92400E]/20 bg-[#FEF3C7] text-[#92400E]">
-                      <TrendingUp className="h-4 w-4" />
-                    </div>
-                    <div>
-                      <h3 className="font-display text-base font-normal text-[#1C1917]">
-                        AI Post-Mortem Analytics Loop (Phản hồi trực tiếp sang Tập N+1)
-                      </h3>
-                      <p className="text-xs text-[#78716C]">
-                        Nhập chỉ số CTR / 3s Hook Rate / AVD drop-off → hệ thống cập nhật{' '}
-                        <code className="rounded-[4px] border border-[#E7E5E4] bg-white px-1 py-0.5 font-mono text-[11px] text-[#92400E]">
-                          series.next_episode_tuning_json
-                        </code>{' '}
-                        tự động điều chỉnh kịch bản tập tiếp theo.
+                  {activeVideoUrl ? (
+                    <video
+                      key={activeVideoUrl}
+                      src={activeVideoUrl}
+                      controls
+                      className="h-64 w-full rounded-[12px] border border-[#E2E8F0] bg-[#0F172A] object-contain shadow-sm"
+                    />
+                  ) : (
+                    <div className="flex h-64 flex-col items-center justify-center rounded-[12px] border border-dashed border-[#CBD5E1] bg-white/75 p-6 text-center">
+                      <Film className="h-9 w-9 text-[#EA580C]" />
+                      <div className="mt-2.5 font-display text-[1.125rem] font-bold text-[#0F172A]">
+                        Chưa có file MasterVideo.mp4 cho lệnh phân phối này
+                      </div>
+                      <p className="mt-1.5 text-[14.5px] leading-relaxed text-[#475569]">
+                        Chạy hoàn tất 1 Workflow tại /studio (hoặc duyệt qua /bridge) để FFmpeg local ghép xuất MasterVideo.mp4 + phụ đề .srt tiếng Việt.
                       </p>
                     </div>
+                  )}
+                </div>
+
+                {/* Vietnamese SRT & Platform Guardrails */}
+                <div className="flex flex-col space-y-3 lg:col-span-5">
+                  <div className="flex items-center justify-between text-[14.5px]">
+                    <span className="flex items-center gap-2 font-bold text-[#0F172A]">
+                      <FileText className="h-4 w-4 text-[#EA580C]" />
+                      Phụ đề Tiếng Việt (.srt)
+                    </span>
+                    {activeSrtUrl && (
+                      <a
+                        href={activeSrtUrl}
+                        download
+                        className="font-mono text-sm font-bold text-[#C2410C] hover:underline"
+                      >
+                        Tải .srt
+                      </a>
+                    )}
+                  </div>
+                  <pre className="h-40 overflow-auto rounded-[10px] border border-[#E2E8F0] bg-white/95 p-3.5 font-mono text-[13.5px] leading-relaxed text-[#0F172A] tabular-nums">
+                    {srtPreview ||
+                      '1\n00:00:00,000 --> 00:00:03,000\n(Chạy Post-Prod FFmpeg Assembler để xuất phụ đề .srt đồng bộ theo shot)'}
+                  </pre>
+
+                  {/* Platform-Specific 2026 Compliance Advisories */}
+                  <div className="space-y-2 rounded-[10px] border border-[#E2E8F0] bg-white/90 p-4 text-[14px] leading-relaxed">
+                    <div className="font-bold text-[#0F172A]">
+                      Rào chắn nền tảng ({PLATFORM_LABELS[activeJob.platform]})
+                    </div>
+                    {(activeJob.platform === 'youtube_long' ||
+                      activeJob.platform === 'youtube_shorts') && (
+                      <div className="text-[#047857]">
+                        ✓ Luật YouTube (02/11/2026): Bắt buộc khóa{' '}
+                        <code className="rounded-[6px] border border-[#A7F3D0] bg-[#ECFDF5] px-1.5 py-0.5 font-mono text-[13px] font-semibold">
+                          privacyStatus: &quot;private&quot;
+                        </code>{' '}
+                        +{' '}
+                        <code className="rounded-[6px] border border-[#A7F3D0] bg-[#ECFDF5] px-1.5 py-0.5 font-mono text-[13px] font-semibold">
+                          containsSyntheticMedia: true
+                        </code>
+                        .
+                      </div>
+                    )}
+                    {activeJob.platform === 'tiktok' && (
+                      <div className="text-[#0369A1]">
+                        ✓ TikTok Day-1 Inbox Draft +{' '}
+                        <code className="rounded-[6px] border border-[#BAE6FD] bg-[#F0F9FF] px-1.5 py-0.5 font-mono text-[13px] font-semibold">
+                          is_aigc: true
+                        </code>
+                        {activeJob.commercialDisclosure.isCommercialAd
+                          ? ' + brand_content_toggle (#Ad)'
+                          : ''}
+                        .
+                      </div>
+                    )}
+                    {(activeJob.platform === 'instagram_reels' ||
+                      activeJob.platform === 'facebook_reels') && (
+                      <div className="flex items-start gap-2 text-[#C2410C]">
+                        <Globe className="mt-0.5 h-4 w-4 shrink-0 text-[#EA580C]" />
+                        <span>
+                          IG/FB Reels Graph API yêu cầu{' '}
+                          <code className="rounded-[6px] border border-[#FED7AA] bg-[#FFF7ED] px-1.5 py-0.5 font-mono text-[13px] font-semibold">
+                            is_ai_generated: true
+                          </code>{' '}
+                          và link video HTTPS công khai (không nhận localhost; hãy dùng PublishKit.zip hoặc Postiz Webhook).
+                        </span>
+                      </div>
+                    )}
+                  </div>
+                </div>
+              </div>
+
+              {/* Live Compliance Audit Results */}
+              {auditResult && (
+                <div
+                  className={`rounded-[12px] border p-4 text-[15px] ${
+                    auditResult.passed
+                      ? 'border-[#A7F3D0] bg-[#ECFDF5]/90'
+                      : 'border-[#FECACA] bg-[#FEF2F2]/90'
+                  }`}
+                >
+                  <div className="flex flex-wrap items-center justify-between gap-2 font-bold">
+                    <span className="flex items-center gap-2 text-[#0F172A]">
+                      {auditResult.passed ? (
+                        <CheckCircle2 className="h-5 w-5 text-[#047857]" />
+                      ) : (
+                        <ShieldAlert className="h-5 w-5 text-[#DC2626]" />
+                      )}
+                      {auditResult.passed
+                        ? 'Đạt toàn bộ tiêu chuẩn Compliance & Anti-Slop 2026'
+                        : 'BỊ CHẶN — Cần khắc phục lỗi trước khi phát hành'}
+                    </span>
+                    <span className="rounded-[6px] border border-[#E2E8F0] bg-white px-3 py-1 font-mono text-[13.5px] font-bold text-[#0369A1] tabular-nums">
+                      Originality: {auditResult.antiSlop.originalityScore.toFixed(1)}% · Same-Platform Dup:{' '}
+                      {auditResult.flags.samePlatformDuplicateSafe ? 'OK' : 'BLOCKED'}
+                    </span>
+                  </div>
+                  {auditResult.issues.length > 0 && (
+                    <div className="mt-3 space-y-2">
+                      {auditResult.issues.map((iss, idx) => (
+                        <div
+                          key={idx}
+                          className="rounded-[10px] border border-[#E2E8F0] bg-white px-3.5 py-2.5 text-[14px]"
+                        >
+                          <span className="font-mono font-bold text-[#C2410C]">[{iss.code}]</span>{' '}
+                          <span className="text-[#0F172A]">{iss.message}</span>
+                        </div>
+                      ))}
+                    </div>
+                  )}
+                </div>
+              )}
+            </section>
+          )}
+
+          {/* Multi-Platform Distribution Queue */}
+          <section className="glass-card space-y-5 p-6">
+            <div className="flex flex-wrap items-center justify-between gap-3 border-b border-[#E2E8F0] pb-4">
+              <div className="flex items-center gap-3">
+                <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-[10px] border border-[#FED7AA] bg-[#FFF7ED] text-[#C2410C]">
+                  <Send className="h-5 w-5" />
+                </div>
+                <div>
+                  <h2 className="font-display text-xl font-bold tracking-[-0.02em] text-[#0F172A] xl:text-[1.35rem]">
+                    Hàng Đợi Phân Phối Đa Nền Tảng (
+                    <span className="font-mono text-[#C2410C] tabular-nums">{overview.jobs.length}</span>)
+                  </h2>
+                  <p className="mt-0.5 text-[14.5px] text-[#475569]">
+                    3 tầng: API Direct · Postiz/n8n Webhook · PublishKit.zip
+                  </p>
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={() => setShowCreateJob((v) => !v)}
+                className="btn-primary min-h-[42px] shrink-0 whitespace-nowrap px-4 py-2 text-[14.5px]"
+              >
+                <Plus className="h-4 w-4" />
+                <span>Thêm lịch</span>
+              </button>
+            </div>
+
+            {showCreateJob && (
+              <form
+                onSubmit={handleCreateJob}
+                className="space-y-3.5 rounded-[12px] border border-[#FED7AA] bg-white/95 p-5 shadow-sm"
+              >
+                <div className="font-display text-[1.125rem] font-bold text-[#0F172A]">
+                  Tạo lệnh phân phối đa nền tảng
+                </div>
+                <select
+                  value={newEpisodeId}
+                  onChange={(e) => {
+                    setNewEpisodeId(e.target.value);
+                    const ep = allEpisodes.find((x) => x.id === e.target.value);
+                    if (ep) setNewTitle(ep.title);
+                  }}
+                  className="input-control min-h-[42px] w-full px-3.5 py-2 text-[15px]"
+                >
+                  {allEpisodes.map((ep) => (
+                    <option key={ep.id} value={ep.id}>
+                      [{ep.channelName}] E{ep.episodeNumber}: {ep.title}
+                    </option>
+                  ))}
+                </select>
+                <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                  <select
+                    value={newPlatform}
+                    onChange={(e) => setNewPlatform(e.target.value as PlatformType)}
+                    className="input-control min-h-[42px] px-3.5 py-2 text-[15px]"
+                  >
+                    <option value="youtube_long">YouTube Long</option>
+                    <option value="youtube_shorts">YouTube Shorts</option>
+                    <option value="tiktok">TikTok (Inbox Draft)</option>
+                    <option value="instagram_reels">Instagram Reels</option>
+                    <option value="facebook_reels">Facebook Reels</option>
+                  </select>
+                  <select
+                    value={newLanguage}
+                    onChange={(e) => setNewLanguage(e.target.value)}
+                    className="input-control min-h-[42px] px-3.5 py-2 font-mono text-[14.5px]"
+                  >
+                    <option value="vi-VN">vi-VN (VN)</option>
+                    <option value="en-US">en-US (Global)</option>
+                    <option value="ja-JP">ja-JP (Japan)</option>
+                  </select>
+                </div>
+                <input
+                  type="text"
+                  required
+                  value={newTitle}
+                  onChange={(e) => setNewTitle(e.target.value)}
+                  placeholder="Tiêu đề đăng tải..."
+                  className="input-control min-h-[42px] w-full px-3.5 py-2 text-[15px]"
+                />
+                <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                  <input
+                    type="text"
+                    value={newThumbText}
+                    onChange={(e) => setNewThumbText(e.target.value)}
+                    placeholder="Chữ Thumbnail (≤4 từ)"
+                    className="input-control min-h-[42px] px-3.5 py-2 text-[15px]"
+                  />
+                  <select
+                    value={newDeliveryTier}
+                    onChange={(e) =>
+                      setNewDeliveryTier(
+                        e.target.value as 'tier1_api_direct' | 'tier2_webhook' | 'tier3_publish_kit_zip',
+                      )
+                    }
+                    className="input-control min-h-[42px] px-3.5 py-2 text-[14.5px]"
+                  >
+                    <option value="tier3_publish_kit_zip">Tier 3: PublishKit ZIP</option>
+                    <option value="tier2_webhook">Tier 2: Postiz/n8n Webhook</option>
+                    <option value="tier1_api_direct">Tier 1: Official API Direct</option>
+                  </select>
+                </div>
+                <div className="flex flex-wrap gap-4 text-[15px] text-[#0F172A]">
+                  <label className="flex cursor-pointer items-center gap-2 font-semibold">
+                    <input
+                      type="checkbox"
+                      checked={newIsAd}
+                      onChange={(e) => setNewIsAd(e.target.checked)}
+                      className="h-[18px] w-[18px] rounded-[4px] accent-[#FF5A1F]"
+                    />
+                    <span>Quảng cáo C3 (#Ad)</span>
+                  </label>
+                  <label className="flex cursor-pointer items-center gap-2 font-semibold">
+                    <input
+                      type="checkbox"
+                      checked={newBrandToggle}
+                      onChange={(e) => setNewBrandToggle(e.target.checked)}
+                      className="h-[18px] w-[18px] rounded-[4px] accent-[#FF5A1F]"
+                    />
+                    <span>brand_content_toggle</span>
+                  </label>
+                </div>
+                <div className="flex justify-end gap-2.5 pt-1">
+                  <button
+                    type="button"
+                    onClick={() => setShowCreateJob(false)}
+                    className="btn-secondary min-h-[40px] px-4 py-2 text-[14.5px]"
+                  >
+                    Hủy
+                  </button>
+                  <button type="submit" className="btn-primary min-h-[40px] px-4 py-2 text-[14.5px]">
+                    Tạo lệnh
+                  </button>
+                </div>
+              </form>
+            )}
+
+            {loading && overview.jobs.length === 0 ? (
+              <div className="p-6 text-center text-[15px] text-[#475569]">Đang tải danh sách phân phối...</div>
+            ) : (
+              <div className="grid grid-cols-1 gap-3.5 md:grid-cols-2">
+                {overview.jobs.map((job) => {
+                  const active = job.id === activeJob?.id;
+                  const isYt = job.platform === 'youtube_long' || job.platform === 'youtube_shorts';
+                  return (
+                    <button
+                      key={job.id}
+                      type="button"
+                      onClick={() => setSelectedJobId(job.id)}
+                      className={`w-full rounded-[12px] border p-4 text-left transition-all ${
+                        active
+                          ? 'border-[#FF5A1F] bg-[#FFF7ED]/95 shadow-[inset_3px_0_0_#FF5A1F] ring-1 ring-[#FF5A1F]/20'
+                          : 'border-[#E2E8F0] bg-white/80 hover:border-[#FDBA74] hover:bg-white'
+                      }`}
+                    >
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="font-mono text-sm font-bold text-[#C2410C]">
+                          {PLATFORM_LABELS[job.platform]}
+                        </span>
+                        <span
+                          className={`rounded-[6px] border px-2.5 py-0.5 font-mono text-[13px] font-bold ${
+                            job.status === 'published'
+                              ? 'border-[#A7F3D0] bg-[#ECFDF5] text-[#047857]'
+                              : job.status === 'blocked_compliance'
+                                ? 'border-[#FECACA] bg-[#FEF2F2] text-[#B91C1C]'
+                                : 'border-[#FED7AA] bg-[#FFF7ED] text-[#C2410C]'
+                          }`}
+                        >
+                          {job.status}
+                        </span>
+                      </div>
+                      <div className="mt-2 line-clamp-2 font-display text-[1.0625rem] font-bold text-[#0F172A]">
+                        {job.title}
+                      </div>
+                      <div className="mt-2.5 flex flex-wrap gap-1.5 font-mono text-[13px]">
+                        {isYt && (
+                          <span className="rounded-[6px] border border-[#A7F3D0] bg-[#ECFDF5] px-2 py-0.5 font-semibold text-[#047857]">
+                            privacy: {job.privacyStatus}
+                          </span>
+                        )}
+                        {job.commercialDisclosure.containsSyntheticMedia && (
+                          <span className="rounded-[6px] border border-[#BAE6FD] bg-[#F0F9FF] px-2 py-0.5 font-semibold text-[#0369A1]">
+                            synthetic_media
+                          </span>
+                        )}
+                        {job.commercialDisclosure.isAigc && (
+                          <span className="rounded-[6px] border border-[#FED7AA] bg-[#FFF7ED] px-2 py-0.5 font-semibold text-[#C2410C]">
+                            is_aigc
+                          </span>
+                        )}
+                        <span className="rounded-[6px] border border-[#E2E8F0] bg-[#F8FAFC] px-2 py-0.5 font-medium text-[#475569]">
+                          {job.languageCode}
+                        </span>
+                      </div>
+                    </button>
+                  );
+                })}
+              </div>
+            )}
+          </section>
+        </div>
+
+        {/* Right Column (5 cols): Cost & VN Watermark Ledger + AI Post-Mortem Analytics Loop */}
+        <div className="space-y-6 xl:col-span-5">
+          {/* Cost & VN Watermark Ledger */}
+          <section className="glass-card space-y-5 p-6">
+            <div className="flex items-center gap-3 border-b border-[#E2E8F0] pb-4">
+              <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-[10px] border border-[#A7F3D0] bg-[#ECFDF5] text-[#047857]">
+                <BarChart3 className="h-5 w-5" />
+              </div>
+              <div>
+                <h2 className="font-display text-xl font-bold tracking-[-0.02em] text-[#0F172A] xl:text-[1.35rem]">
+                  Sổ Cái Chi Phí &amp; Watermark VN
+                </h2>
+                <p className="mt-0.5 text-[14.5px] text-[#475569]">
+                  Tổng hợp chi phí USD / Flow Credits &amp; trạng thái Visible Watermark
+                </p>
+              </div>
+            </div>
+
+            {overview.ledger && (
+              <div className="grid grid-cols-2 gap-3 font-mono tabular-nums">
+                <div className="rounded-[10px] border border-[#A7F3D0] bg-[#ECFDF5]/85 p-3.5">
+                  <div className="text-[13px] font-semibold text-[#047857]">Tổng API USD</div>
+                  <div className="mt-1 text-xl font-bold text-[#0F172A]">
+                    ${overview.ledger.totalEstimatedUsd.toFixed(2)}
+                  </div>
+                </div>
+                <div className="rounded-[10px] border border-[#FED7AA] bg-[#FFF7ED]/90 p-3.5">
+                  <div className="text-[13px] font-semibold text-[#C2410C]">Flow Credits</div>
+                  <div className="mt-1 text-xl font-bold text-[#0F172A]">
+                    {overview.ledger.totalFlowCredits} cr
+                  </div>
+                </div>
+                <div className="rounded-[10px] border border-[#BAE6FD] bg-[#F0F9FF]/85 p-3.5">
+                  <div className="text-[13px] font-semibold text-[#0369A1]">Sạch Watermark VN</div>
+                  <div className="mt-1 text-xl font-bold text-[#0F172A]">
+                    {overview.ledger.cleanApiVideoCount}
+                  </div>
+                </div>
+                <div
+                  className={`rounded-[10px] border p-3.5 ${
+                    overview.ledger.flowWatermarkRiskCount > 0
+                      ? 'border-[#FECACA] bg-[#FEF2F2]'
+                      : 'border-[#E2E8F0] bg-white/80'
+                  }`}
+                >
+                  <div
+                    className={`text-[13px] font-semibold ${
+                      overview.ledger.flowWatermarkRiskCount > 0 ? 'text-[#B91C1C]' : 'text-[#475569]'
+                    }`}
+                  >
+                    Cảnh báo Flow UI VN
+                  </div>
+                  <div className="mt-1 text-xl font-bold text-[#0F172A]">
+                    {overview.ledger.flowWatermarkRiskCount}
+                  </div>
+                </div>
+              </div>
+            )}
+
+            {overview.ledger && overview.ledger.entries.length > 0 ? (
+              <div className="overflow-x-auto rounded-[10px] border border-[#E2E8F0] bg-white/90">
+                <table className="w-full text-left text-sm">
+                  <thead className="border-b border-[#E2E8F0] bg-[#F8FAFC] text-sm text-[#475569]">
+                    <tr>
+                      <th className="px-3.5 py-2.5 font-semibold">Run / Case</th>
+                      <th className="px-3.5 py-2.5 text-right font-semibold">Chi phí</th>
+                      <th className="px-3.5 py-2.5 text-right font-semibold">Watermark VN</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-[#E2E8F0]">
+                    {overview.ledger.entries.map((entry) => (
+                      <tr key={entry.runId} className="bg-white/80 transition-colors hover:bg-[#FFF7ED]/60">
+                        <td className="px-3.5 py-3">
+                          <div className="flex items-center gap-2 font-mono">
+                            <span className="font-bold text-[#C2410C]">{entry.caseId}</span>
+                            <span className="text-[13.5px] text-[#475569] tabular-nums">
+                              {entry.runId.slice(0, 8)}
+                            </span>
+                          </div>
+                          <div className="mt-0.5 font-mono text-[13px] text-[#475569]">
+                            {entry.executionMode}
+                          </div>
+                        </td>
+                        <td className="px-3.5 py-3 text-right font-mono tabular-nums">
+                          <div className="font-bold text-[#047857]">${entry.costUsd.toFixed(2)}</div>
+                          <div className="text-[13px] font-semibold text-[#C2410C]">
+                            {entry.flowCredits} cr
+                          </div>
+                        </td>
+                        <td className="px-3.5 py-3 text-right">
+                          {entry.vnWatermarkSafe ? (
+                            <span className="inline-flex items-center gap-1 rounded-[6px] border border-[#A7F3D0] bg-[#ECFDF5] px-2.5 py-1 text-[13px] font-semibold text-[#047857]">
+                              <ShieldCheck className="h-3.5 w-3.5" /> Sạch
+                            </span>
+                          ) : (
+                            <span className="inline-flex items-center gap-1 rounded-[6px] border border-[#FED7AA] bg-[#FFF7ED] px-2.5 py-1 text-[13px] font-semibold text-[#C2410C]">
+                              <AlertTriangle className="h-3.5 w-3.5" /> Rủi ro WM
+                            </span>
+                          )}
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            ) : (
+              <div className="rounded-[10px] border border-dashed border-[#CBD5E1] bg-white/75 p-6 text-center text-[15px] text-[#475569]">
+                Chi phí từng phiên chạy Workflow sẽ tự động tổng hợp tại đây kèm cảnh báo Visible Watermark thị trường Việt Nam.
+              </div>
+            )}
+          </section>
+
+          {/* AI Post-Mortem Analytics Loop -> updates series.next_episode_tuning_json */}
+          {activeJob && (
+            <section className="glass-card space-y-5 p-6">
+              <div className="flex items-start gap-3 border-b border-[#E2E8F0] pb-4">
+                <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-[10px] border border-[#FED7AA] bg-[#FFF7ED] text-[#C2410C]">
+                  <TrendingUp className="h-5 w-5" />
+                </div>
+                <div>
+                  <h2 className="font-display text-xl font-bold tracking-[-0.02em] text-[#0F172A]">
+                    AI Post-Mortem Analytics Loop
+                  </h2>
+                  <p className="mt-1 text-[14.5px] leading-relaxed text-[#475569]">
+                    Nhập CTR / 3s Hook Rate / AVD → cập nhật thẳng{' '}
+                    <code className="rounded-[6px] border border-[#FED7AA] bg-[#FFF7ED] px-1.5 py-0.5 font-mono text-[13px] font-semibold text-[#C2410C]">
+                      series.next_episode_tuning_json
+                    </code>{' '}
+                    cho Tập N+1.
+                  </p>
+                </div>
+              </div>
+
+              <form onSubmit={handleSubmitPostMortem} className="space-y-4">
+                <div className="grid grid-cols-2 gap-3.5 sm:grid-cols-3">
+                  <div>
+                    <label className="mb-1.5 block text-[14px] font-semibold text-[#475569]">
+                      Lượt xem (Views)
+                    </label>
+                    <input
+                      type="number"
+                      min={0}
+                      value={pmViews}
+                      onChange={(e) => setPmViews(Number(e.target.value))}
+                      className="input-control min-h-[42px] w-full px-3 py-2 font-mono text-[15px] tabular-nums"
+                    />
+                  </div>
+                  <div>
+                    <label className="mb-1.5 block text-[14px] font-semibold text-[#475569]">CTR (%)</label>
+                    <input
+                      type="number"
+                      step="0.1"
+                      min={0}
+                      max={100}
+                      value={pmCtr}
+                      onChange={(e) => setPmCtr(Number(e.target.value))}
+                      className="input-control min-h-[42px] w-full px-3 py-2 font-mono text-[15px] tabular-nums"
+                    />
+                  </div>
+                  <div>
+                    <label className="mb-1.5 block text-[14px] font-semibold text-[#475569]">
+                      3s Hook Rate (%)
+                    </label>
+                    <input
+                      type="number"
+                      step="0.1"
+                      min={0}
+                      max={100}
+                      value={pmHookRate}
+                      onChange={(e) => setPmHookRate(Number(e.target.value))}
+                      className="input-control min-h-[42px] w-full px-3 py-2 font-mono text-[15px] tabular-nums"
+                    />
+                  </div>
+                  <div>
+                    <label className="mb-1.5 block text-[14px] font-semibold text-[#475569]">AVD (%)</label>
+                    <input
+                      type="number"
+                      step="0.1"
+                      min={0}
+                      max={100}
+                      value={pmAvd}
+                      onChange={(e) => setPmAvd(Number(e.target.value))}
+                      className="input-control min-h-[42px] w-full px-3 py-2 font-mono text-[15px] tabular-nums"
+                    />
+                  </div>
+                  <div>
+                    <label className="mb-1.5 block text-[14px] font-semibold text-[#475569]">
+                      Giây tụt view
+                    </label>
+                    <input
+                      type="number"
+                      step="0.1"
+                      min={0}
+                      value={pmDropSec}
+                      onChange={(e) => setPmDropSec(Number(e.target.value))}
+                      className="input-control min-h-[42px] w-full px-3 py-2 font-mono text-[15px] tabular-nums"
+                    />
+                  </div>
+                  <div>
+                    <label className="mb-1.5 block text-[14px] font-semibold text-[#475569]">
+                      Chuyển đổi
+                    </label>
+                    <input
+                      type="number"
+                      min={0}
+                      value={pmConversions}
+                      onChange={(e) => setPmConversions(Number(e.target.value))}
+                      className="input-control min-h-[42px] w-full px-3 py-2 font-mono text-[15px] tabular-nums"
+                    />
                   </div>
                 </div>
 
-                <form onSubmit={handleSubmitPostMortem} className="space-y-3 text-xs">
-                  <div className="grid gap-2.5 sm:grid-cols-3 lg:grid-cols-6">
-                    <div>
-                      <label className="mb-1 block text-[11px] font-semibold text-[#57534E]">Lượt xem (Views)</label>
-                      <input
-                        type="number"
-                        min={0}
-                        value={pmViews}
-                        onChange={(e) => setPmViews(Number(e.target.value))}
-                        className="w-full rounded-[8px] border border-[#E7E5E4] bg-white px-2.5 py-2 font-mono text-xs text-[#1C1917] tabular-nums hover:border-[#92400E] focus:border-[#92400E] focus:ring-2 focus:ring-[#92400E]/20 focus:outline-none"
-                      />
-                    </div>
-                    <div>
-                      <label className="mb-1 block text-[11px] font-semibold text-[#57534E]">CTR (%)</label>
-                      <input
-                        type="number"
-                        step="0.1"
-                        min={0}
-                        max={100}
-                        value={pmCtr}
-                        onChange={(e) => setPmCtr(Number(e.target.value))}
-                        className="w-full rounded-[8px] border border-[#E7E5E4] bg-white px-2.5 py-2 font-mono text-xs text-[#1C1917] tabular-nums hover:border-[#92400E] focus:border-[#92400E] focus:ring-2 focus:ring-[#92400E]/20 focus:outline-none"
-                      />
-                    </div>
-                    <div>
-                      <label className="mb-1 block text-[11px] font-semibold text-[#57534E]">3s Hook Rate (%)</label>
-                      <input
-                        type="number"
-                        step="0.1"
-                        min={0}
-                        max={100}
-                        value={pmHookRate}
-                        onChange={(e) => setPmHookRate(Number(e.target.value))}
-                        className="w-full rounded-[8px] border border-[#E7E5E4] bg-white px-2.5 py-2 font-mono text-xs text-[#1C1917] tabular-nums hover:border-[#92400E] focus:border-[#92400E] focus:ring-2 focus:ring-[#92400E]/20 focus:outline-none"
-                      />
-                    </div>
-                    <div>
-                      <label className="mb-1 block text-[11px] font-semibold text-[#57534E]">AVD (%)</label>
-                      <input
-                        type="number"
-                        step="0.1"
-                        min={0}
-                        max={100}
-                        value={pmAvd}
-                        onChange={(e) => setPmAvd(Number(e.target.value))}
-                        className="w-full rounded-[8px] border border-[#E7E5E4] bg-white px-2.5 py-2 font-mono text-xs text-[#1C1917] tabular-nums hover:border-[#92400E] focus:border-[#92400E] focus:ring-2 focus:ring-[#92400E]/20 focus:outline-none"
-                      />
-                    </div>
-                    <div>
-                      <label className="mb-1 block text-[11px] font-semibold text-[#57534E]">Giây tụt view</label>
-                      <input
-                        type="number"
-                        step="0.1"
-                        min={0}
-                        value={pmDropSec}
-                        onChange={(e) => setPmDropSec(Number(e.target.value))}
-                        className="w-full rounded-[8px] border border-[#E7E5E4] bg-white px-2.5 py-2 font-mono text-xs text-[#1C1917] tabular-nums hover:border-[#92400E] focus:border-[#92400E] focus:ring-2 focus:ring-[#92400E]/20 focus:outline-none"
-                      />
-                    </div>
-                    <div>
-                      <label className="mb-1 block text-[11px] font-semibold text-[#57534E]">Chuyển đổi</label>
-                      <input
-                        type="number"
-                        min={0}
-                        value={pmConversions}
-                        onChange={(e) => setPmConversions(Number(e.target.value))}
-                        className="w-full rounded-[8px] border border-[#E7E5E4] bg-white px-2.5 py-2 font-mono text-xs text-[#1C1917] tabular-nums hover:border-[#92400E] focus:border-[#92400E] focus:ring-2 focus:ring-[#92400E]/20 focus:outline-none"
-                      />
-                    </div>
-                  </div>
+                <div className="space-y-3">
+                  <textarea
+                    rows={2}
+                    value={pmNotes}
+                    onChange={(e) => setPmNotes(e.target.value)}
+                    placeholder="Ghi chú quan sát của Đạo diễn về biểu đồ giữ chân khán giả..."
+                    className="input-control w-full px-3.5 py-2.5 text-[15px] leading-relaxed"
+                  />
+                  <button
+                    type="submit"
+                    disabled={submittingPm}
+                    className="btn-primary min-h-[44px] w-full whitespace-nowrap px-4 py-2.5 text-[15px]"
+                  >
+                    <Sparkles className="h-4 w-4" />
+                    <span>{submittingPm ? 'Đang phân tích...' : 'Chạy Post-Mortem → Tập N+1'}</span>
+                  </button>
+                </div>
+              </form>
 
-                  <div className="flex flex-col gap-2 sm:flex-row">
-                    <input
-                      type="text"
-                      value={pmNotes}
-                      onChange={(e) => setPmNotes(e.target.value)}
-                      placeholder="Ghi chú quan sát của Đạo diễn về biểu đồ giữ chân khán giả..."
-                      className="flex-1 rounded-[8px] border border-[#E7E5E4] bg-white px-3 py-2 text-xs text-[#1C1917] placeholder:text-[#78716C] hover:border-[#92400E] focus:border-[#92400E] focus:ring-2 focus:ring-[#92400E]/20 focus:outline-none"
-                    />
-                    <button
-                      type="submit"
-                      disabled={submittingPm}
-                      className="inline-flex shrink-0 items-center justify-center gap-1.5 whitespace-nowrap rounded-[8px] bg-[#92400E] px-4 py-2 text-xs font-semibold text-white shadow-[0_1px_3px_rgba(146,64,14,0.06)] transition-colors hover:bg-[#78350F] disabled:cursor-not-allowed disabled:opacity-50"
-                    >
-                      <Sparkles className="h-3.5 w-3.5" />
-                      <span>{submittingPm ? 'Đang phân tích...' : 'Chạy Post-Mortem → Tập N+1'}</span>
-                    </button>
+              {pmResult && (
+                <div className="rounded-[12px] border border-[#A7F3D0] bg-[#ECFDF5]/90 p-4 text-[14.5px]">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <span className="font-bold text-[#047857]">
+                      Đã ghi Tuning mới cho Series ({pmResult.seriesId})
+                    </span>
+                    <span className="rounded-[6px] border border-[#A7F3D0] bg-white px-2.5 py-0.5 font-mono text-[13px] font-bold text-[#047857] tabular-nums">
+                      Hook max: {pmResult.nextEpisodeTuning.targetHookWordsMax} từ/3s
+                    </span>
                   </div>
-                </form>
-
-                {pmResult && (
-                  <div className="rounded-[8px] border border-[#16A34A]/30 bg-[#16A34A]/10 p-4 text-xs">
-                    <div className="flex flex-wrap items-center justify-between gap-2">
-                      <span className="font-semibold text-[#15803D]">
-                        Đã ghi Tuning mới cho Series ({pmResult.seriesId})
-                      </span>
-                      <span className="rounded-[4px] border border-[#84CC16]/35 bg-[#84CC16]/18 px-2 py-0.5 font-mono text-[11px] font-bold text-[#3F6212] tabular-nums">
-                        Hook max: {pmResult.nextEpisodeTuning.targetHookWordsMax} từ/3s
-                      </span>
+                  <div className="mt-2.5 space-y-1.5 leading-relaxed text-[#0F172A]">
+                    <div>
+                      • <strong>Hook:</strong> {pmResult.nextEpisodeTuning.hookPacingAdjustment}
                     </div>
-                    <div className="mt-2 space-y-1 text-[#1C1917]">
-                      <div>• <strong>Hook:</strong> {pmResult.nextEpisodeTuning.hookPacingAdjustment}</div>
-                      <div>• <strong>Tiêu đề:</strong> {pmResult.nextEpisodeTuning.titleDirective}</div>
-                      <div>• <strong>Thumbnail:</strong> {pmResult.nextEpisodeTuning.thumbnailDirective}</div>
+                    <div>
+                      • <strong>Tiêu đề:</strong> {pmResult.nextEpisodeTuning.titleDirective}
+                    </div>
+                    <div>
+                      • <strong>Thumbnail:</strong> {pmResult.nextEpisodeTuning.thumbnailDirective}
                     </div>
                   </div>
-                )}
-              </section>
-            </>
+                </div>
+              )}
+            </section>
           )}
         </div>
       </div>
-
-      {/* Bottom: Cost & VN Watermark Ledger */}
-      <section className="space-y-4 rounded-[8px] border border-[#E7E5E4] bg-[#FFFBEB] p-5 shadow-[0_1px_3px_rgba(146,64,14,0.06)]">
-        <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[#E7E5E4] pb-3.5">
-          <div className="flex items-center gap-2">
-            <BarChart3 className="h-4 w-4 text-[#15803D]" />
-            <h2 className="font-display text-base font-normal text-[#1C1917]">
-              Sổ Cái Chi Phí Sản Xuất &amp; Minh Bạch Watermark Việt Nam
-            </h2>
-          </div>
-          {overview.ledger && (
-            <div className="flex flex-wrap gap-2 font-mono text-xs font-semibold tabular-nums">
-              <span className="rounded-[4px] border border-[#16A34A]/25 bg-[#16A34A]/12 px-2.5 py-1 text-[#15803D]">
-                Tổng API: ${overview.ledger.totalEstimatedUsd.toFixed(2)}
-              </span>
-              <span className="rounded-[4px] border border-[#D97706]/25 bg-[#D97706]/12 px-2.5 py-1 text-[#B45309]">
-                Flow Credits: {overview.ledger.totalFlowCredits} cr
-              </span>
-              <span className="rounded-[4px] border border-[#0284C7]/25 bg-[#0284C7]/10 px-2.5 py-1 text-[#0369A1]">
-                Sạch Watermark VN: {overview.ledger.cleanApiVideoCount}
-              </span>
-              {overview.ledger.flowWatermarkRiskCount > 0 && (
-                <span className="rounded-[4px] border border-[#DC2626]/25 bg-[#DC2626]/10 px-2.5 py-1 text-[#DC2626]">
-                  Cảnh báo Flow UI VN: {overview.ledger.flowWatermarkRiskCount}
-                </span>
-              )}
-            </div>
-          )}
-        </div>
-
-        {overview.ledger && overview.ledger.entries.length > 0 ? (
-          <div className="overflow-x-auto rounded-[8px] border border-[#E7E5E4] bg-white">
-            <table className="w-full text-left text-xs">
-              <thead className="border-b border-[#E7E5E4] bg-[#FEF3C7]/45 text-[11px] text-[#57534E]">
-                <tr>
-                  <th className="px-3.5 py-2.5 font-semibold">Run ID</th>
-                  <th className="px-3.5 py-2.5 font-semibold">Case</th>
-                  <th className="px-3.5 py-2.5 font-semibold">Chế độ</th>
-                  <th className="px-3.5 py-2.5 text-right font-semibold">Ước tính USD</th>
-                  <th className="px-3.5 py-2.5 text-right font-semibold">Flow Credits</th>
-                  <th className="px-3.5 py-2.5 text-right font-semibold">Watermark VN</th>
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-[#F5F5F4]">
-                {overview.ledger.entries.map((entry) => (
-                  <tr key={entry.runId} className="bg-white transition-colors hover:bg-[#FEF3C7]/35">
-                    <td className="px-3.5 py-2.5 font-mono text-[#57534E] tabular-nums">{entry.runId.slice(0, 10)}</td>
-                    <td className="px-3.5 py-2.5 font-mono font-bold text-[#92400E]">{entry.caseId}</td>
-                    <td className="px-3.5 py-2.5 font-mono text-[#78716C]">{entry.executionMode}</td>
-                    <td className="px-3.5 py-2.5 text-right font-mono font-bold text-[#15803D] tabular-nums">
-                      ${entry.costUsd.toFixed(2)}
-                    </td>
-                    <td className="px-3.5 py-2.5 text-right font-mono font-semibold text-[#B45309] tabular-nums">
-                      {entry.flowCredits} cr
-                    </td>
-                    <td className="px-3.5 py-2.5 text-right">
-                      {entry.vnWatermarkSafe ? (
-                        <span className="inline-flex items-center gap-1 rounded-[4px] border border-[#16A34A]/25 bg-[#16A34A]/12 px-2 py-0.5 text-[10px] font-semibold text-[#15803D]">
-                          <ShieldCheck className="h-3 w-3" /> Sạch (SynthID ẩn)
-                        </span>
-                      ) : (
-                        <span className="inline-flex items-center gap-1 rounded-[4px] border border-[#D97706]/25 bg-[#D97706]/12 px-2 py-0.5 text-[10px] font-semibold text-[#B45309]">
-                          <AlertTriangle className="h-3 w-3" /> Rủi ro Visible WM
-                        </span>
-                      )}
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
-        ) : (
-          <div className="rounded-[8px] border border-dashed border-[#D6D3D1] bg-[#FEF3C7]/30 p-5 text-center text-xs text-[#78716C]">
-            Chi phí từng phiên chạy Workflow sẽ tự động tổng hợp tại đây kèm cảnh báo Visible Watermark thị trường Việt Nam.
-          </div>
-        )}
-      </section>
     </div>
   );
 }

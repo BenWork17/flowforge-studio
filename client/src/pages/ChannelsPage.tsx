@@ -55,7 +55,7 @@ export function ChannelsPage(): React.ReactElement {
   const [complianceResult, setComplianceResult] = useState<ComplianceAuditResult | null>(null);
   const [auditingCompliance, setAuditingCompliance] = useState(false);
 
-  // Inline creation modals/forms
+  // Inline creation forms
   const [createMode, setCreateMode] = useState<'none' | 'channel' | 'series' | 'episode'>('none');
   const [newChName, setNewChName] = useState('');
   const [newChNiche, setNewChNiche] = useState('');
@@ -329,30 +329,30 @@ export function ChannelsPage(): React.ReactElement {
   const tuning = activeSeries?.nextEpisodeTuning;
 
   return (
-    <div className="mx-auto max-w-[1440px] space-y-6 p-6 font-sans text-[#1C1917]">
+    <div className="w-full space-y-6 font-sans text-[#0F172A]">
       {/* Post-Mortem Tuning Banner (reads series.next_episode_tuning_json) */}
       {tuning && (
-        <div className="rounded-[8px] border border-[#0284C7]/30 bg-white p-4 shadow-[0_2px_8px_rgba(146,64,14,0.08)]">
-          <div className="flex flex-wrap items-start justify-between gap-3">
-            <div className="flex items-start gap-3">
-              <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-[8px] border border-[#0284C7]/25 bg-[#0284C7]/10 text-[#0369A1]">
-                <TrendingUp className="h-4 w-4" />
+        <div className="glass-card border-l-4 border-l-[#0EA5E9] p-5">
+          <div className="flex flex-wrap items-start justify-between gap-4">
+            <div className="flex items-start gap-3.5">
+              <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-[10px] border border-[#BAE6FD] bg-[#F0F9FF] text-[#0369A1]">
+                <TrendingUp className="h-5 w-5" />
               </div>
-              <div className="space-y-1 text-xs">
-                <div className="font-display text-sm font-normal text-[#1C1917]">
+              <div className="space-y-1.5">
+                <h3 className="font-display text-[1.125rem] font-bold text-[#0F172A]">
                   Vòng lặp Post-Mortem Tuning đang hoạt động cho Series &ldquo;{activeSeries?.title}&rdquo;
-                </div>
-                <div className="text-[#57534E]">
-                  <strong className="text-[#1C1917]">Điều chỉnh Hook:</strong> {tuning.hookPacingAdjustment} ·{' '}
-                  <strong className="text-[#1C1917]">Tiêu đề:</strong> {tuning.titleDirective} ·{' '}
-                  <strong className="text-[#1C1917]">Thumbnail:</strong> {tuning.thumbnailDirective}
-                </div>
+                </h3>
+                <p className="text-[15px] leading-relaxed text-[#475569]">
+                  <strong className="text-[#0F172A]">Điều chỉnh Hook:</strong> {tuning.hookPacingAdjustment} ·{' '}
+                  <strong className="text-[#0F172A]">Tiêu đề:</strong> {tuning.titleDirective} ·{' '}
+                  <strong className="text-[#0F172A]">Thumbnail:</strong> {tuning.thumbnailDirective}
+                </p>
                 {tuning.actionItems.length > 0 && (
-                  <div className="flex flex-wrap gap-1.5 pt-1">
+                  <div className="flex flex-wrap gap-2 pt-1">
                     {tuning.actionItems.map((item, i) => (
                       <span
                         key={i}
-                        className="rounded-[4px] border border-[#0284C7]/25 bg-[#0284C7]/10 px-2 py-0.5 text-[11px] font-medium text-[#0369A1]"
+                        className="rounded-[6px] border border-[#BAE6FD] bg-[#F0F9FF] px-3 py-1 text-[13.5px] font-semibold text-[#0369A1]"
                       >
                         {item}
                       </span>
@@ -361,27 +361,29 @@ export function ChannelsPage(): React.ReactElement {
                 )}
               </div>
             </div>
-            <span className="shrink-0 rounded-[4px] border border-[#0284C7]/25 bg-[#0284C7]/10 px-2.5 py-1 font-mono text-[11px] font-semibold text-[#0369A1] tabular-nums">
+            <span className="shrink-0 rounded-[8px] border border-[#BAE6FD] bg-[#F0F9FF] px-3.5 py-1.5 font-mono text-sm font-bold text-[#0369A1] tabular-nums">
               Hook ≤ {tuning.targetHookWordsMax} từ/3s
             </span>
           </div>
         </div>
       )}
 
-      {/* Main 3-Column Matrix: Left Hierarchy Tree | Right Episode Workbench */}
-      <div className="grid gap-6 xl:grid-cols-12">
+      {/* Main Full-Width Grid: Left 4-col Tree | Right 8-col Episode Workbench + Hook Doctor & State Diff */}
+      <div className="grid grid-cols-1 gap-6 xl:grid-cols-12">
         {/* Left: Channel -> Series -> Episodes Tree */}
-        <div className="space-y-4 rounded-[8px] border border-[#E7E5E4] bg-[#FFFBEB] p-5 shadow-[0_1px_3px_rgba(146,64,14,0.06)] xl:col-span-4">
-          <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[#E7E5E4] pb-3.5">
-            <h2 className="flex items-center gap-2 font-display text-base font-normal text-[#1C1917]">
-              <Tv className="h-4 w-4 text-[#92400E]" />
+        <aside className="glass-card flex flex-col space-y-5 p-6 xl:col-span-4">
+          <div className="flex flex-wrap items-center justify-between gap-3 border-b border-[#E2E8F0] pb-4">
+            <h2 className="flex items-center gap-2.5 font-display text-xl font-bold tracking-[-0.02em] text-[#0F172A] xl:text-[1.35rem]">
+              <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-[10px] border border-[#FED7AA] bg-[#FFF7ED] text-[#C2410C]">
+                <Tv className="h-5 w-5" />
+              </span>
               <span>Kênh → Series → Tập</span>
             </h2>
-            <div className="flex items-center gap-1.5">
+            <div className="flex flex-wrap items-center gap-2">
               <button
                 type="button"
                 onClick={() => setCreateMode(createMode === 'channel' ? 'none' : 'channel')}
-                className="rounded-[8px] border border-[#E7E5E4] bg-white px-2.5 py-1 text-[11px] font-semibold text-[#1C1917] transition-colors hover:border-[#92400E] hover:text-[#92400E]"
+                className="btn-secondary min-h-[38px] whitespace-nowrap px-3 py-1.5 text-[14px]"
               >
                 + Kênh
               </button>
@@ -389,7 +391,7 @@ export function ChannelsPage(): React.ReactElement {
                 type="button"
                 disabled={!activeChannel}
                 onClick={() => setCreateMode(createMode === 'series' ? 'none' : 'series')}
-                className="rounded-[8px] border border-[#E7E5E4] bg-white px-2.5 py-1 text-[11px] font-semibold text-[#1C1917] transition-colors hover:border-[#92400E] hover:text-[#92400E] disabled:cursor-not-allowed disabled:opacity-50"
+                className="btn-secondary min-h-[38px] whitespace-nowrap px-3 py-1.5 text-[14px]"
               >
                 + Series
               </button>
@@ -397,7 +399,7 @@ export function ChannelsPage(): React.ReactElement {
                 type="button"
                 disabled={!activeSeries}
                 onClick={() => setCreateMode(createMode === 'episode' ? 'none' : 'episode')}
-                className="rounded-[8px] bg-[#92400E] px-2.5 py-1 text-[11px] font-semibold text-white shadow-[0_1px_3px_rgba(146,64,14,0.06)] transition-colors hover:bg-[#78350F] disabled:cursor-not-allowed disabled:opacity-50"
+                className="btn-primary min-h-[38px] whitespace-nowrap px-3.5 py-1.5 text-[14px]"
               >
                 + Tập mới
               </button>
@@ -408,16 +410,18 @@ export function ChannelsPage(): React.ReactElement {
           {createMode === 'channel' && (
             <form
               onSubmit={handleCreateChannel}
-              className="space-y-2.5 rounded-[8px] border border-[#92400E]/30 bg-white p-3.5 text-xs shadow-[0_2px_8px_rgba(146,64,14,0.08)]"
+              className="space-y-3 rounded-[12px] border border-[#FED7AA] bg-white/95 p-4 shadow-sm"
             >
-              <div className="font-display text-sm font-normal text-[#1C1917]">Tạo kênh truyền thông mới</div>
+              <div className="font-display text-[1.125rem] font-bold text-[#0F172A]">
+                Tạo kênh truyền thông mới
+              </div>
               <input
                 type="text"
                 required
                 value={newChName}
                 onChange={(e) => setNewChName(e.target.value)}
                 placeholder="Tên kênh (VD: Khám Phá Vũ Trụ 360)"
-                className="w-full rounded-[8px] border border-[#E7E5E4] bg-white px-3 py-2 text-xs text-[#1C1917] placeholder:text-[#78716C] hover:border-[#92400E] focus:border-[#92400E] focus:ring-2 focus:ring-[#92400E]/20 focus:outline-none"
+                className="input-control min-h-[42px] w-full px-3.5 py-2 text-[15px]"
               />
               <input
                 type="text"
@@ -425,22 +429,24 @@ export function ChannelsPage(): React.ReactElement {
                 value={newChNiche}
                 onChange={(e) => setNewChNiche(e.target.value)}
                 placeholder="Ngách nội dung"
-                className="w-full rounded-[8px] border border-[#E7E5E4] bg-white px-3 py-2 text-xs text-[#1C1917] placeholder:text-[#78716C] hover:border-[#92400E] focus:border-[#92400E] focus:ring-2 focus:ring-[#92400E]/20 focus:outline-none"
+                className="input-control min-h-[42px] w-full px-3.5 py-2 text-[15px]"
               />
-              <div className="grid grid-cols-3 gap-1.5">
+              <div className="grid grid-cols-3 gap-2">
                 <select
                   value={newChCase}
                   onChange={(e) => setNewChCase(e.target.value as CaseId)}
-                  className="rounded-[8px] border border-[#E7E5E4] bg-white px-2 py-1.5 font-mono text-[11px] text-[#1C1917] hover:border-[#92400E] focus:border-[#92400E] focus:ring-2 focus:ring-[#92400E]/20 focus:outline-none"
+                  className="input-control min-h-[42px] px-2.5 py-2 font-mono text-[14px]"
                 >
                   {(['C1', 'C2', 'C3', 'C4', 'C5', 'C6'] as CaseId[]).map((c) => (
-                    <option key={c} value={c}>{c}</option>
+                    <option key={c} value={c}>
+                      {c}
+                    </option>
                   ))}
                 </select>
                 <select
                   value={newChAspect}
                   onChange={(e) => setNewChAspect(e.target.value as AspectRatio)}
-                  className="rounded-[8px] border border-[#E7E5E4] bg-white px-2 py-1.5 font-mono text-[11px] text-[#1C1917] hover:border-[#92400E] focus:border-[#92400E] focus:ring-2 focus:ring-[#92400E]/20 focus:outline-none"
+                  className="input-control min-h-[42px] px-2.5 py-2 font-mono text-[14px]"
                 >
                   <option value="9:16">9:16</option>
                   <option value="16:9">16:9</option>
@@ -448,7 +454,7 @@ export function ChannelsPage(): React.ReactElement {
                 <select
                   value={newChPlatform}
                   onChange={(e) => setNewChPlatform(e.target.value as PlatformType)}
-                  className="rounded-[8px] border border-[#E7E5E4] bg-white px-2 py-1.5 font-mono text-[11px] text-[#1C1917] hover:border-[#92400E] focus:border-[#92400E] focus:ring-2 focus:ring-[#92400E]/20 focus:outline-none"
+                  className="input-control min-h-[42px] px-2.5 py-2 font-mono text-[14px]"
                 >
                   <option value="youtube_shorts">YT Shorts</option>
                   <option value="youtube_long">YT Long</option>
@@ -459,14 +465,11 @@ export function ChannelsPage(): React.ReactElement {
                 <button
                   type="button"
                   onClick={() => setCreateMode('none')}
-                  className="rounded-[8px] px-2.5 py-1.5 text-xs font-medium text-[#78716C] hover:bg-[#F5F5F4] hover:text-[#1C1917]"
+                  className="btn-secondary min-h-[40px] px-3.5 py-2 text-[14.5px]"
                 >
                   Hủy
                 </button>
-                <button
-                  type="submit"
-                  className="rounded-[8px] bg-[#92400E] px-3 py-1.5 text-xs font-semibold text-white hover:bg-[#78350F]"
-                >
+                <button type="submit" className="btn-primary min-h-[40px] px-4 py-2 text-[14.5px]">
                   Tạo kênh
                 </button>
               </div>
@@ -476,9 +479,9 @@ export function ChannelsPage(): React.ReactElement {
           {createMode === 'series' && activeChannel && (
             <form
               onSubmit={handleCreateSeries}
-              className="space-y-2.5 rounded-[8px] border border-[#92400E]/30 bg-white p-3.5 text-xs shadow-[0_2px_8px_rgba(146,64,14,0.08)]"
+              className="space-y-3 rounded-[12px] border border-[#FED7AA] bg-white/95 p-4 shadow-sm"
             >
-              <div className="font-display text-sm font-normal text-[#1C1917]">
+              <div className="font-display text-[1.125rem] font-bold text-[#0F172A]">
                 Tạo Series mới trong {activeChannel.name}
               </div>
               <input
@@ -487,19 +490,19 @@ export function ChannelsPage(): React.ReactElement {
                 value={newSerTitle}
                 onChange={(e) => setNewSerTitle(e.target.value)}
                 placeholder="Tên Series / Mùa mới"
-                className="w-full rounded-[8px] border border-[#E7E5E4] bg-white px-3 py-2 text-xs text-[#1C1917] placeholder:text-[#78716C] hover:border-[#92400E] focus:border-[#92400E] focus:ring-2 focus:ring-[#92400E]/20 focus:outline-none"
+                className="input-control min-h-[42px] w-full px-3.5 py-2 text-[15px]"
               />
               <textarea
                 rows={2}
                 value={newSerPremise}
                 onChange={(e) => setNewSerPremise(e.target.value)}
                 placeholder="Tóm tắt tiền đề cốt truyện..."
-                className="w-full rounded-[8px] border border-[#E7E5E4] bg-white px-3 py-2 text-xs text-[#1C1917] placeholder:text-[#78716C] hover:border-[#92400E] focus:border-[#92400E] focus:ring-2 focus:ring-[#92400E]/20 focus:outline-none"
+                className="input-control w-full px-3.5 py-2.5 text-[15px]"
               />
               <select
                 value={newSerAudio}
                 onChange={(e) => setNewSerAudio(e.target.value as AudioMode)}
-                className="w-full rounded-[8px] border border-[#E7E5E4] bg-white px-2.5 py-2 font-mono text-[11px] text-[#1C1917] hover:border-[#92400E] focus:border-[#92400E] focus:ring-2 focus:ring-[#92400E]/20 focus:outline-none"
+                className="input-control min-h-[42px] w-full px-3.5 py-2 font-mono text-[14px]"
               >
                 <option value="voiceover_first">voiceover_first (TTS tiếng Việt)</option>
                 <option value="native_dialogue_hero">native_dialogue_hero (≤6s)</option>
@@ -509,14 +512,11 @@ export function ChannelsPage(): React.ReactElement {
                 <button
                   type="button"
                   onClick={() => setCreateMode('none')}
-                  className="rounded-[8px] px-2.5 py-1.5 text-xs font-medium text-[#78716C] hover:bg-[#F5F5F4] hover:text-[#1C1917]"
+                  className="btn-secondary min-h-[40px] px-3.5 py-2 text-[14.5px]"
                 >
                   Hủy
                 </button>
-                <button
-                  type="submit"
-                  className="rounded-[8px] bg-[#92400E] px-3 py-1.5 text-xs font-semibold text-white hover:bg-[#78350F]"
-                >
+                <button type="submit" className="btn-primary min-h-[40px] px-4 py-2 text-[14.5px]">
                   Tạo Series
                 </button>
               </div>
@@ -526,10 +526,10 @@ export function ChannelsPage(): React.ReactElement {
           {createMode === 'episode' && activeSeries && (
             <form
               onSubmit={handleCreateEpisode}
-              className="space-y-2.5 rounded-[8px] border border-[#16A34A]/35 bg-white p-3.5 text-xs shadow-[0_2px_8px_rgba(146,64,14,0.08)]"
+              className="space-y-3 rounded-[12px] border border-[#A7F3D0] bg-white/95 p-4 shadow-sm"
             >
-              <div className="font-display text-sm font-normal text-[#15803D]">
-                Tạo Tập mới (tự động kế thừa State[N-1] từ tập trước)
+              <div className="font-display text-[1.125rem] font-bold text-[#047857]">
+                Tạo Tập mới (tự động kế thừa State[N-1])
               </div>
               <input
                 type="text"
@@ -537,58 +537,55 @@ export function ChannelsPage(): React.ReactElement {
                 value={newEpTitle}
                 onChange={(e) => setNewEpTitle(e.target.value)}
                 placeholder="Tiêu đề Tập (VD: Tập 3: Hầm Ngầm Đáy Sông)"
-                className="w-full rounded-[8px] border border-[#E7E5E4] bg-white px-3 py-2 text-xs text-[#1C1917] placeholder:text-[#78716C] hover:border-[#92400E] focus:border-[#92400E] focus:ring-2 focus:ring-[#92400E]/20 focus:outline-none"
+                className="input-control min-h-[42px] w-full px-3.5 py-2 text-[15px]"
               />
               <input
                 type="text"
                 value={newEpHook}
                 onChange={(e) => setNewEpHook(e.target.value)}
                 placeholder="Hook 3 giây đầu (≤12 từ)..."
-                className="w-full rounded-[8px] border border-[#E7E5E4] bg-white px-3 py-2 text-xs text-[#1C1917] placeholder:text-[#78716C] hover:border-[#92400E] focus:border-[#92400E] focus:ring-2 focus:ring-[#92400E]/20 focus:outline-none"
+                className="input-control min-h-[42px] w-full px-3.5 py-2 text-[15px]"
               />
               <textarea
                 rows={2}
                 value={newEpScript}
                 onChange={(e) => setNewEpScript(e.target.value)}
                 placeholder="Kịch bản sơ bộ..."
-                className="w-full rounded-[8px] border border-[#E7E5E4] bg-white px-3 py-2 text-xs text-[#1C1917] placeholder:text-[#78716C] hover:border-[#92400E] focus:border-[#92400E] focus:ring-2 focus:ring-[#92400E]/20 focus:outline-none"
+                className="input-control w-full px-3.5 py-2.5 text-[15px]"
               />
               <input
                 type="text"
                 value={newEpThumb}
                 onChange={(e) => setNewEpThumb(e.target.value)}
                 placeholder="Chữ trên Thumbnail (≤4 từ)"
-                className="w-full rounded-[8px] border border-[#E7E5E4] bg-white px-3 py-2 text-xs text-[#1C1917] placeholder:text-[#78716C] hover:border-[#92400E] focus:border-[#92400E] focus:ring-2 focus:ring-[#92400E]/20 focus:outline-none"
+                className="input-control min-h-[42px] w-full px-3.5 py-2 text-[15px]"
               />
               <div className="flex justify-end gap-2 pt-1">
                 <button
                   type="button"
                   onClick={() => setCreateMode('none')}
-                  className="rounded-[8px] px-2.5 py-1.5 text-xs font-medium text-[#78716C] hover:bg-[#F5F5F4] hover:text-[#1C1917]"
+                  className="btn-secondary min-h-[40px] px-3.5 py-2 text-[14.5px]"
                 >
                   Hủy
                 </button>
-                <button
-                  type="submit"
-                  className="inline-flex items-center gap-1 rounded-[8px] bg-[#92400E] px-3 py-1.5 text-xs font-semibold text-white hover:bg-[#78350F]"
-                >
-                  <Plus className="h-3.5 w-3.5" /> Tạo &amp; Nối State
+                <button type="submit" className="btn-primary min-h-[40px] px-4 py-2 text-[14.5px]">
+                  <Plus className="h-4 w-4" /> Tạo &amp; Nối State
                 </button>
               </div>
             </form>
           )}
 
           {/* Channel / Series / Episode Matrix */}
-          <div className="space-y-3">
+          <div className="space-y-4">
             {channels.map((ch) => {
               const chActive = ch.id === activeChannel?.id;
               return (
                 <div
                   key={ch.id}
-                  className={`rounded-[8px] border p-3.5 transition-all ${
+                  className={`rounded-[12px] border p-4 transition-all ${
                     chActive
-                      ? 'border-[#92400E]/55 bg-white shadow-[0_4px_16px_rgba(146,64,14,0.10)]'
-                      : 'border-[#E7E5E4] bg-white/70 hover:border-[#92400E]/35 hover:bg-white'
+                      ? 'border-[#FF5A1F] bg-white/95 shadow-sm ring-1 ring-[#FF5A1F]/20'
+                      : 'border-[#E2E8F0] bg-white/70 hover:border-[#FDBA74] hover:bg-white/95'
                   }`}
                 >
                   <button
@@ -602,19 +599,19 @@ export function ChannelsPage(): React.ReactElement {
                         }
                       }
                     }}
-                    className="flex w-full items-start justify-between gap-2 text-left"
+                    className="flex w-full items-start justify-between gap-3 text-left"
                   >
                     <div>
-                      <div className="font-display text-sm font-normal text-[#1C1917]">{ch.name}</div>
-                      <div className="mt-0.5 text-[11px] text-[#78716C]">{ch.niche}</div>
+                      <div className="font-display text-[1.125rem] font-bold text-[#0F172A]">{ch.name}</div>
+                      <div className="mt-0.5 text-[14px] text-[#475569]">{ch.niche}</div>
                     </div>
-                    <span className="shrink-0 rounded-[4px] border border-[#92400E]/20 bg-[#FEF3C7] px-2 py-0.5 font-mono text-[10px] font-bold text-[#92400E]">
+                    <span className="shrink-0 rounded-[6px] border border-[#FED7AA] bg-[#FFF7ED] px-2.5 py-1 font-mono text-[13px] font-bold text-[#C2410C]">
                       {ch.defaultCaseId} · {ch.defaultAspectRatio}
                     </span>
                   </button>
 
                   {ch.series.map((ser) => (
-                    <div key={ser.id} className="mt-3 space-y-1.5 border-t border-[#F5F5F4] pt-2.5">
+                    <div key={ser.id} className="mt-3.5 space-y-2 border-t border-[#E2E8F0] pt-3">
                       <button
                         type="button"
                         onClick={() => {
@@ -622,18 +619,18 @@ export function ChannelsPage(): React.ReactElement {
                           setSelectedSeriesId(ser.id);
                           if (ser.episodes[0]) setSelectedEpisodeId(ser.episodes[0].id);
                         }}
-                        className="flex w-full items-center justify-between text-left text-xs font-semibold text-[#92400E] hover:text-[#78350F]"
+                        className="flex w-full items-center justify-between text-left text-[15px] font-bold text-[#C2410C] hover:text-[#EA580C]"
                       >
-                        <span className="flex items-center gap-1.5">
-                          <Layers className="h-3.5 w-3.5" />
-                          {ser.title}
+                        <span className="flex items-center gap-2">
+                          <Layers className="h-4 w-4 shrink-0" />
+                          <span>{ser.title}</span>
                         </span>
-                        <span className="font-mono text-[10px] font-medium text-[#78716C] tabular-nums">
+                        <span className="font-mono text-[13px] font-semibold text-[#475569] tabular-nums">
                           {ser.episodes.length} tập
                         </span>
                       </button>
 
-                      <div className="divide-y divide-[#F5F5F4] pl-1">
+                      <div className="space-y-1 pl-1">
                         {ser.episodes.map((ep) => {
                           const epActive = ep.id === activeEpisode?.id;
                           return (
@@ -645,23 +642,23 @@ export function ChannelsPage(): React.ReactElement {
                                 setSelectedSeriesId(ser.id);
                                 setSelectedEpisodeId(ep.id);
                               }}
-                              className={`flex w-full items-center justify-between gap-2 rounded-[8px] border px-2.5 py-2 text-left text-xs transition-colors ${
+                              className={`flex min-h-[44px] w-full items-center justify-between gap-2.5 rounded-[8px] border px-3 py-2 text-left text-[14.5px] transition-colors ${
                                 epActive
-                                  ? 'border-[#92400E]/45 bg-[#92400E]/[0.06] font-semibold text-[#1C1917]'
-                                  : 'border-transparent bg-transparent text-[#57534E] hover:bg-[#FEF3C7]/45 hover:text-[#1C1917]'
+                                  ? 'border-[#FED7AA] bg-[#FFF7ED] font-bold text-[#0F172A] shadow-[inset_3px_0_0_#FF5A1F]'
+                                  : 'border-transparent bg-transparent text-[#475569] hover:bg-[#FFF7ED]/70 hover:text-[#0F172A]'
                               }`}
                             >
                               <span className="truncate">
-                                <span className="mr-1.5 font-mono text-[10px] font-bold text-[#92400E] tabular-nums">
+                                <span className="mr-2 font-mono text-[13px] font-bold text-[#C2410C] tabular-nums">
                                   E{String(ep.episodeNumber).padStart(2, '0')}
                                 </span>
                                 {ep.title}
                               </span>
                               <span
-                                className={`shrink-0 rounded-[4px] border px-1.5 py-0.5 font-mono text-[10px] font-semibold ${
+                                className={`shrink-0 rounded-[6px] border px-2 py-0.5 font-mono text-[13px] font-semibold ${
                                   ep.stateOut
-                                    ? 'border-[#84CC16]/35 bg-[#84CC16]/18 text-[#3F6212]'
-                                    : 'border-[#E7E5E4] bg-[#F5F5F4] text-[#57534E]'
+                                    ? 'border-[#A7F3D0] bg-[#ECFDF5] text-[#047857]'
+                                    : 'border-[#E2E8F0] bg-[#F8FAFC] text-[#475569]'
                                 }`}
                               >
                                 {ep.stateOut ? 'State✓' : ep.status}
@@ -676,140 +673,144 @@ export function ChannelsPage(): React.ReactElement {
               );
             })}
           </div>
-        </div>
+        </aside>
 
-        {/* Right: Episode Editor, State Graph Diff, Hook Doctor & Anti-Slop */}
-        <div className="space-y-5 xl:col-span-8">
+        {/* Right: Episode Editor + Hook Doctor & State Graph Diff side-by-side */}
+        <div className="space-y-6 xl:col-span-8">
           {!activeEpisode ? (
-            <div className="rounded-[8px] border border-[#E7E5E4] bg-[#FFFBEB] p-8 text-center text-xs text-[#78716C] shadow-[0_1px_3px_rgba(146,64,14,0.06)]">
+            <div className="glass-card p-10 text-center text-[15px] text-[#475569]">
               Chọn 1 tập ở cột bên trái để xem Sổ cái State Graph và chạy 3-Second Hook Doctor.
             </div>
           ) : (
             <>
               {/* Episode Script & Hook Workbench */}
-              <section className="space-y-4 rounded-[8px] border border-[#E7E5E4] bg-[#FFFBEB] p-5 shadow-[0_1px_3px_rgba(146,64,14,0.06)]">
-                <div className="flex flex-wrap items-center justify-between gap-3 border-b border-[#E7E5E4] pb-3.5">
+              <section className="glass-card space-y-5 p-6">
+                <div className="flex flex-wrap items-center justify-between gap-4 border-b border-[#E2E8F0] pb-4">
                   <div>
-                    <div className="flex items-center gap-2">
-                      <span className="rounded-[4px] border border-[#92400E]/25 bg-[#FEF3C7] px-2 py-0.5 font-mono text-xs font-bold text-[#92400E] tabular-nums">
+                    <div className="flex flex-wrap items-center gap-2.5">
+                      <span className="rounded-[6px] border border-[#FED7AA] bg-[#FFF7ED] px-3 py-1 font-mono text-sm font-bold text-[#C2410C] tabular-nums">
                         Tập {activeEpisode.episodeNumber}
                       </span>
-                      <h2 className="font-display text-base font-normal text-[#1C1917]">{activeEpisode.title}</h2>
+                      <h2 className="font-display text-xl font-bold tracking-[-0.02em] text-[#0F172A] xl:text-[1.35rem]">
+                        {activeEpisode.title}
+                      </h2>
                     </div>
-                    <p className="mt-1 text-xs text-[#78716C]">
+                    <p className="mt-1.5 text-[15px] text-[#475569]">
                       {activeChannel?.name} · {activeSeries?.title} · Audio:{' '}
-                      <span className="font-mono text-[11px] text-[#57534E]">{activeSeries?.audioMode}</span>
+                      <span className="font-mono text-sm font-semibold text-[#0F172A]">
+                        {activeSeries?.audioMode}
+                      </span>
                     </p>
                   </div>
-                  <div className="flex flex-wrap items-center gap-2">
+                  <div className="flex flex-wrap items-center gap-2.5">
                     <button
                       type="button"
                       disabled={auditingCompliance}
                       onClick={() => void handleComplianceAudit()}
-                      className="inline-flex shrink-0 items-center gap-1.5 whitespace-nowrap rounded-[8px] border border-[#92400E] bg-transparent px-3 py-1.5 text-xs font-semibold text-[#92400E] transition-colors hover:bg-[#92400E]/[0.06] disabled:cursor-not-allowed disabled:opacity-50"
+                      className="btn-secondary min-h-[42px] shrink-0 whitespace-nowrap px-4 py-2 text-[14.5px]"
                     >
-                      <ShieldCheck className="h-3.5 w-3.5" />
+                      <ShieldCheck className="h-4 w-4" />
                       <span>{auditingCompliance ? 'Đang kiểm...' : 'Kiểm Anti-Slop & FTC'}</span>
                     </button>
                     <button
                       type="button"
                       disabled={savingEpisode}
                       onClick={() => void handleSaveEpisode()}
-                      className="inline-flex shrink-0 items-center gap-1.5 whitespace-nowrap rounded-[8px] bg-[#92400E] px-3.5 py-1.5 text-xs font-semibold text-white shadow-[0_1px_3px_rgba(146,64,14,0.06)] transition-colors hover:bg-[#78350F] disabled:cursor-not-allowed disabled:opacity-50"
+                      className="btn-primary min-h-[42px] shrink-0 whitespace-nowrap px-4 py-2 text-[14.5px]"
                     >
-                      <Save className="h-3.5 w-3.5" />
+                      <Save className="h-4 w-4" />
                       <span>{savingEpisode ? 'Đang lưu...' : 'Lưu tập'}</span>
                     </button>
                   </div>
                 </div>
 
-                <div className="grid gap-3 md:grid-cols-3">
+                <div className="grid grid-cols-1 gap-4 md:grid-cols-3">
                   <div className="md:col-span-2">
-                    <label className="mb-1.5 block text-xs font-semibold text-[#1C1917]">
+                    <label className="mb-2 block text-[15px] font-semibold text-[#0F172A]">
                       Hook 3 giây đầu (Mục tiêu ≤12 từ @140wpm, hành động 0.0s, open-loop)
                     </label>
-                    <div className="flex gap-2">
+                    <div className="flex flex-wrap gap-2.5 sm:flex-nowrap">
                       <input
                         type="text"
                         value={editHook}
                         onChange={(e) => setEditHook(e.target.value)}
-                        className="flex-1 rounded-[8px] border border-[#E7E5E4] bg-white px-3 py-2 text-xs text-[#1C1917] placeholder:text-[#78716C] transition-colors hover:border-[#92400E] focus:border-[#92400E] focus:ring-2 focus:ring-[#92400E]/20 focus:outline-none"
+                        className="input-control min-h-[44px] flex-1 px-4 py-2.5 text-[15px]"
                       />
                       <button
                         type="button"
                         disabled={diagnosingHook}
                         onClick={() => void handleDiagnoseHook()}
-                        className="inline-flex shrink-0 items-center gap-1.5 whitespace-nowrap rounded-[8px] bg-[#92400E] px-3.5 py-2 text-xs font-semibold text-white shadow-[0_1px_3px_rgba(146,64,14,0.06)] transition-colors hover:bg-[#78350F] disabled:cursor-not-allowed disabled:opacity-50"
+                        className="btn-primary min-h-[44px] shrink-0 whitespace-nowrap px-4 py-2.5 text-[15px]"
                       >
-                        <Sparkles className="h-3.5 w-3.5" />
+                        <Sparkles className="h-4 w-4" />
                         <span>{diagnosingHook ? 'Đang chấm...' : 'Hook Doctor'}</span>
                       </button>
                     </div>
                   </div>
                   <div>
-                    <label className="mb-1.5 block text-xs font-semibold text-[#1C1917]">
+                    <label className="mb-2 block text-[15px] font-semibold text-[#0F172A]">
                       Chữ Thumbnail Mobile (≤4 từ)
                     </label>
                     <input
                       type="text"
                       value={editThumb}
                       onChange={(e) => setEditThumb(e.target.value)}
-                      className="w-full rounded-[8px] border border-[#E7E5E4] bg-white px-3 py-2 font-mono text-xs font-semibold text-[#92400E] transition-colors hover:border-[#92400E] focus:border-[#92400E] focus:ring-2 focus:ring-[#92400E]/20 focus:outline-none"
+                      className="input-control min-h-[44px] w-full px-4 py-2.5 font-mono text-[15px] font-bold text-[#C2410C]"
                     />
                   </div>
                 </div>
 
                 <div>
-                  <label className="mb-1.5 block text-xs font-semibold text-[#1C1917]">
+                  <label className="mb-2 block text-[15px] font-semibold text-[#0F172A]">
                     Kịch bản / Lời bình Tập {activeEpisode.episodeNumber}
                   </label>
                   <textarea
-                    rows={4}
+                    rows={5}
                     value={editScript}
                     onChange={(e) => setEditScript(e.target.value)}
-                    className="w-full rounded-[8px] border border-[#E7E5E4] bg-white px-3.5 py-2.5 text-xs leading-relaxed text-[#1C1917] placeholder:text-[#78716C] transition-colors hover:border-[#92400E] focus:border-[#92400E] focus:ring-2 focus:ring-[#92400E]/20 focus:outline-none"
+                    className="input-control w-full px-4 py-3 text-[15px] leading-relaxed text-[#0F172A]"
                   />
                 </div>
 
                 {/* Anti-Slop N-gram & FTC/YMYL Audit Report */}
                 {complianceResult && (
                   <div
-                    className={`rounded-[8px] border p-4 text-xs ${
+                    className={`rounded-[12px] border p-4 text-[15px] ${
                       complianceResult.passed
-                        ? 'border-[#16A34A]/30 bg-[#16A34A]/10'
-                        : 'border-[#DC2626]/30 bg-[#DC2626]/10'
+                        ? 'border-[#A7F3D0] bg-[#ECFDF5]/90'
+                        : 'border-[#FECACA] bg-[#FEF2F2]/90'
                     }`}
                   >
-                    <div className="flex flex-wrap items-center justify-between gap-2">
-                      <span className="flex items-center gap-1.5 font-semibold text-[#1C1917]">
+                    <div className="flex flex-wrap items-center justify-between gap-3">
+                      <span className="flex items-center gap-2 font-bold text-[#0F172A]">
                         {complianceResult.passed ? (
-                          <ShieldCheck className="h-4 w-4 text-[#15803D]" />
+                          <ShieldCheck className="h-5 w-5 text-[#047857]" />
                         ) : (
-                          <ShieldAlert className="h-4 w-4 text-[#DC2626]" />
+                          <ShieldAlert className="h-5 w-5 text-[#DC2626]" />
                         )}
                         Kết quả Anti-Slop N-gram &amp; Compliance 2026
                       </span>
-                      <div className="flex flex-wrap items-center gap-2 font-mono text-[11px] font-semibold tabular-nums">
-                        <span className="rounded-[4px] border border-[#16A34A]/25 bg-white px-2 py-0.5 text-[#15803D]">
+                      <div className="flex flex-wrap items-center gap-2 font-mono text-[13.5px] font-bold tabular-nums">
+                        <span className="rounded-[6px] border border-[#A7F3D0] bg-white px-2.5 py-1 text-[#047857]">
                           Originality: {complianceResult.antiSlop.originalityScore.toFixed(1)}%
                         </span>
-                        <span className="rounded-[4px] border border-[#D97706]/25 bg-white px-2 py-0.5 text-[#B45309]">
+                        <span className="rounded-[6px] border border-[#FED7AA] bg-white px-2.5 py-1 text-[#C2410C]">
                           Jaccard 3-gram: {complianceResult.antiSlop.maxJaccardOverlapPct}%
                         </span>
-                        <span className="rounded-[4px] border border-[#0284C7]/25 bg-white px-2 py-0.5 text-[#0369A1]">
+                        <span className="rounded-[6px] border border-[#BAE6FD] bg-white px-2.5 py-1 text-[#0369A1]">
                           Thumb: {complianceResult.flags.thumbnailWordCount} từ
                         </span>
                       </div>
                     </div>
                     {complianceResult.issues.length > 0 && (
-                      <div className="mt-2.5 space-y-1.5">
+                      <div className="mt-3 space-y-2">
                         {complianceResult.issues.map((iss, idx) => (
                           <div
                             key={idx}
-                            className="rounded-[8px] border border-[#E7E5E4] bg-white px-3 py-2 text-[11px]"
+                            className="rounded-[10px] border border-[#E2E8F0] bg-white/95 px-3.5 py-2.5 text-[14px]"
                           >
-                            <span className="font-mono font-bold text-[#B45309]">[{iss.code}]</span>{' '}
-                            <span className="text-[#1C1917]">{iss.message}</span>
+                            <span className="font-mono font-bold text-[#C2410C]">[{iss.code}]</span>{' '}
+                            <span className="text-[#0F172A]">{iss.message}</span>
                           </div>
                         ))}
                       </div>
@@ -818,240 +819,251 @@ export function ChannelsPage(): React.ReactElement {
                 )}
               </section>
 
-              {/* 3-Second Hook & Retention Doctor Panel */}
-              {hookDiag && (
-                <section className="space-y-4 rounded-[8px] border border-[#E7E5E4] bg-[#FFFBEB] p-5 shadow-[0_1px_3px_rgba(146,64,14,0.06)]">
-                  <div className="flex flex-wrap items-center justify-between gap-3 border-b border-[#E7E5E4] pb-3.5">
-                    <div className="flex items-center gap-3">
-                      <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-[8px] border border-[#92400E]/25 bg-[#FEF3C7] font-mono text-sm font-bold text-[#92400E] tabular-nums">
-                        {hookDiag.score}
-                      </div>
-                      <div>
-                        <h3 className="font-display text-base font-normal text-[#1C1917]">
-                          3-Second Hook &amp; Retention Doctor
-                        </h3>
-                        <div className="mt-0.5 flex flex-wrap items-center gap-2 font-mono text-[11px] text-[#78716C] tabular-nums">
-                          <span>{hookDiag.wordCountFirst3s} từ / 3s</span>
-                          <span>· ~{hookDiag.estimatedSecondsAt140Wpm.toFixed(1)}s @140wpm</span>
-                          <span
-                            className={
-                              hookDiag.hasActionAtZeroSec
-                                ? 'font-semibold text-[#15803D]'
-                                : 'font-semibold text-[#B45309]'
-                            }
-                          >
-                            {hookDiag.hasActionAtZeroSec ? '✓ Hành động 0.0s' : '✗ Thiếu hành động 0.0s'}
-                          </span>
-                          <span
-                            className={
-                              hookDiag.hasOpenLoop
-                                ? 'font-semibold text-[#15803D]'
-                                : 'font-semibold text-[#B45309]'
-                            }
-                          >
-                            {hookDiag.hasOpenLoop ? '✓ Có Open-Loop' : '✗ Thiếu Open-Loop'}
-                          </span>
+              {/* Side-by-Side 2xl Stage: Hook Doctor & Episode State Graph Diff */}
+              <div className={`grid grid-cols-1 gap-6 ${hookDiag ? '2xl:grid-cols-2' : ''}`}>
+                {/* 3-Second Hook & Retention Doctor Panel */}
+                {hookDiag && (
+                  <section className="glass-card flex flex-col space-y-5 p-6">
+                    <div className="flex flex-wrap items-center justify-between gap-3 border-b border-[#E2E8F0] pb-4">
+                      <div className="flex items-center gap-3.5">
+                        <div className="flex h-12 w-12 shrink-0 items-center justify-center rounded-[10px] border border-[#FED7AA] bg-[#FFF7ED] font-mono text-lg font-bold text-[#C2410C] tabular-nums">
+                          {hookDiag.score}
+                        </div>
+                        <div>
+                          <h3 className="font-display text-[1.125rem] font-bold text-[#0F172A]">
+                            3-Second Hook &amp; Retention Doctor
+                          </h3>
+                          <div className="mt-1 flex flex-wrap items-center gap-2.5 font-mono text-[13.5px] text-[#475569] tabular-nums">
+                            <span>{hookDiag.wordCountFirst3s} từ / 3s</span>
+                            <span>· ~{hookDiag.estimatedSecondsAt140Wpm.toFixed(1)}s @140wpm</span>
+                            <span
+                              className={
+                                hookDiag.hasActionAtZeroSec
+                                  ? 'font-bold text-[#047857]'
+                                  : 'font-bold text-[#C2410C]'
+                              }
+                            >
+                              {hookDiag.hasActionAtZeroSec ? '✓ Hành động 0.0s' : '✗ Thiếu hành động 0.0s'}
+                            </span>
+                            <span
+                              className={
+                                hookDiag.hasOpenLoop
+                                  ? 'font-bold text-[#047857]'
+                                  : 'font-bold text-[#C2410C]'
+                              }
+                            >
+                              {hookDiag.hasOpenLoop ? '✓ Có Open-Loop' : '✗ Thiếu Open-Loop'}
+                            </span>
+                          </div>
                         </div>
                       </div>
                     </div>
+
+                    {hookDiag.issues.length > 0 && (
+                      <div className="flex flex-wrap gap-2">
+                        {hookDiag.issues.map((issue, i) => (
+                          <span
+                            key={i}
+                            className="inline-flex items-center gap-1.5 rounded-[6px] border border-[#FED7AA] bg-[#FFF7ED] px-3 py-1 text-[13.5px] font-semibold text-[#C2410C]"
+                          >
+                            <AlertTriangle className="h-4 w-4 shrink-0 text-[#EA580C]" />
+                            {issue}
+                          </span>
+                        ))}
+                      </div>
+                    )}
+
+                    {/* 4 A/B Hook Variants with 1-Click Apply */}
+                    <div className="grid grid-cols-1 gap-3.5 md:grid-cols-2 2xl:grid-cols-1">
+                      {hookDiag.variants.map((variant) => (
+                        <div
+                          key={variant.id}
+                          className="flex flex-col rounded-[12px] border border-[#E2E8F0] bg-white/85 p-4 transition-all hover:border-[#FDBA74] hover:bg-white"
+                        >
+                          <div className="flex items-center justify-between gap-2">
+                            <span className="rounded-[6px] border border-[#FED7AA] bg-[#FFF7ED] px-2.5 py-0.5 font-mono text-[13px] font-bold text-[#C2410C]">
+                              {variant.angle}
+                            </span>
+                            <span className="font-mono text-sm font-bold text-[#047857] tabular-nums">
+                              ~{variant.expectedScore}/100 · {variant.estimatedWords} từ
+                            </span>
+                          </div>
+                          <p className="mt-2.5 text-[15px] font-semibold leading-relaxed text-[#0F172A]">
+                            &ldquo;{variant.text}&rdquo;
+                          </p>
+                          <p className="mt-1.5 text-[14px] text-[#475569]">
+                            Hình 0.0s: {variant.visualCue}
+                          </p>
+                          <button
+                            type="button"
+                            disabled={applyingVariantId === variant.id}
+                            onClick={() => void handleApplyHookVariant(variant.id, variant.text)}
+                            className="btn-secondary mt-3 min-h-[40px] self-end px-3.5 py-1.5 text-[14px]"
+                          >
+                            <Zap className="h-4 w-4 text-[#EA580C]" />
+                            <span>
+                              {applyingVariantId === variant.id ? 'Đang áp dụng...' : 'Apply Hook này'}
+                            </span>
+                          </button>
+                        </div>
+                      ))}
+                    </div>
+                  </section>
+                )}
+
+                {/* Episode State Graph Diff (state_in vs state_out) + Hook & Cliffhanger Ledger */}
+                <section className="glass-card flex flex-col space-y-5 p-6">
+                  <div className="flex flex-wrap items-center justify-between gap-3 border-b border-[#E2E8F0] pb-4">
+                    <div className="flex items-center gap-2.5">
+                      <GitCompare className="h-5 w-5 text-[#EA580C]" />
+                      <h3 className="font-display text-[1.125rem] font-bold text-[#0F172A]">
+                        Episode State Graph Diff (State[N-1] → State[N])
+                      </h3>
+                    </div>
+                    <span
+                      className={`rounded-[6px] border px-3 py-1 font-mono text-[13px] font-bold ${
+                        activeEpisode.stateOut
+                          ? 'border-[#A7F3D0] bg-[#ECFDF5] text-[#047857]'
+                          : 'border-[#E2E8F0] bg-[#F8FAFC] text-[#475569]'
+                      }`}
+                    >
+                      {activeEpisode.stateOut ? 'Đã commit State[N]' : 'Chưa commit (chờ Gate 3)'}
+                    </span>
                   </div>
 
-                  {hookDiag.issues.length > 0 && (
-                    <div className="flex flex-wrap gap-1.5">
-                      {hookDiag.issues.map((issue, i) => (
-                        <span
-                          key={i}
-                          className="inline-flex items-center gap-1 rounded-[4px] border border-[#D97706]/25 bg-[#D97706]/12 px-2.5 py-1 text-[11px] font-semibold text-[#B45309]"
-                        >
-                          <AlertTriangle className="h-3 w-3 shrink-0" />
-                          {issue}
-                        </span>
-                      ))}
+                  {/* Side-by-side (or stacked in 2xl dual-panel) State In vs State Out */}
+                  <div className={`grid grid-cols-1 gap-4 ${hookDiag ? '' : 'md:grid-cols-2'}`}>
+                    <div className="rounded-[12px] border border-[#E2E8F0] bg-white/85 p-4">
+                      <div className="font-mono text-[13.5px] font-bold text-[#0369A1]">
+                        STATE_IN (Kế thừa từ Tập {activeEpisode.stateIn.episodeNumber})
+                      </div>
+                      <p className="mt-2 text-[15px] leading-relaxed text-[#475569]">
+                        {activeEpisode.stateIn.worldStateSummary}
+                      </p>
+                      {activeEpisode.stateIn.characters.length > 0 && (
+                        <div className="mt-3 space-y-2">
+                          {activeEpisode.stateIn.characters.map((ch, i) => (
+                            <div
+                              key={i}
+                              className="rounded-[10px] border border-[#E2E8F0] bg-[#F8FAFC] p-3 text-[14px]"
+                            >
+                              <div className="font-bold text-[#0F172A]">
+                                {ch.name} · {ch.location}
+                              </div>
+                              <div className="mt-0.5 text-[#475569]">Trang phục: {ch.wardrobe}</div>
+                              <div className="text-[#475569]">Tình trạng: {ch.physicalCondition}</div>
+                            </div>
+                          ))}
+                        </div>
+                      )}
+                      <div className="mt-3 rounded-[10px] border border-[#FED7AA] bg-[#FFF7ED] p-3 text-[14px] text-[#C2410C]">
+                        <strong>Cliffhanger đầu vào:</strong> {activeEpisode.stateIn.cliffhangerHook || '—'}
+                      </div>
+                    </div>
+
+                    <div className="rounded-[12px] border border-[#A7F3D0] bg-white/90 p-4">
+                      <div className="font-mono text-[13.5px] font-bold text-[#047857]">
+                        STATE_OUT (Đầu ra Tập {activeEpisode.episodeNumber})
+                      </div>
+                      {activeEpisode.stateOut ? (
+                        <>
+                          <p className="mt-2 text-[15px] leading-relaxed text-[#0F172A]">
+                            {activeEpisode.stateOut.worldStateSummary}
+                          </p>
+                          {activeEpisode.stateOut.characters.length > 0 && (
+                            <div className="mt-3 space-y-2">
+                              {activeEpisode.stateOut.characters.map((ch, i) => (
+                                <div
+                                  key={i}
+                                  className="rounded-[10px] border border-[#A7F3D0] bg-[#ECFDF5]/65 p-3 text-[14px]"
+                                >
+                                  <div className="font-bold text-[#0F172A]">
+                                    {ch.name} · {ch.location}
+                                  </div>
+                                  <div className="mt-0.5 text-[#475569]">Trang phục: {ch.wardrobe}</div>
+                                  <div className="text-[#475569]">Tình trạng: {ch.physicalCondition}</div>
+                                </div>
+                              ))}
+                            </div>
+                          )}
+                          <div className="mt-3 rounded-[10px] border border-[#A7F3D0] bg-[#ECFDF5] p-3 text-[14px] text-[#047857]">
+                            <strong>Cliffhanger mở Tập {activeEpisode.episodeNumber + 1}:</strong>{' '}
+                            {activeEpisode.stateOut.cliffhangerHook || '—'}
+                          </div>
+                        </>
+                      ) : (
+                        <div className="mt-4 rounded-[10px] border border-dashed border-[#CBD5E1] bg-[#F8FAFC] p-5 text-center text-[14.5px] leading-relaxed text-[#475569]">
+                          State[N] chỉ được commit vào Series sau khi hoàn tất chạy Workflow &amp; duyệt Gate 3 để không làm hỏng mạch truyện các tập sau.
+                        </div>
+                      )}
+                    </div>
+                  </div>
+
+                  {/* Structured Diff Rows */}
+                  {stateDiff && stateDiff.diffs.length > 0 && (
+                    <div className="space-y-2">
+                      <div className="text-[15px] font-bold text-[#0F172A]">
+                        Bảng biến thiên cốt truyện (
+                        <span className="font-mono tabular-nums">{stateDiff.diffs.length}</span> thay đổi)
+                      </div>
+                      <div className="divide-y divide-[#E2E8F0] overflow-hidden rounded-[10px] border border-[#E2E8F0] bg-white/90">
+                        {stateDiff.diffs.map((d, i) => (
+                          <div
+                            key={i}
+                            className="grid grid-cols-1 gap-2 px-4 py-3 text-[14px] transition-colors hover:bg-[#FFF7ED]/50 sm:grid-cols-12"
+                          >
+                            <span className="font-mono font-bold text-[#C2410C] sm:col-span-3">
+                              {d.field}
+                            </span>
+                            <span className="text-[#475569] sm:col-span-4">{d.before || '—'}</span>
+                            <span className="flex items-center gap-1.5 font-semibold text-[#047857] sm:col-span-5">
+                              <ArrowRight className="h-4 w-4 shrink-0 text-[#475569]" />
+                              <span>{d.after || '—'}</span>
+                            </span>
+                          </div>
+                        ))}
+                      </div>
                     </div>
                   )}
 
-                  {/* 4 A/B Hook Variants with 1-Click Apply */}
-                  <div className="grid gap-3 md:grid-cols-2">
-                    {hookDiag.variants.map((variant) => (
-                      <div
-                        key={variant.id}
-                        className="flex flex-col rounded-[8px] border border-[#E7E5E4] bg-white p-4 shadow-[0_1px_3px_rgba(146,64,14,0.06)] transition-shadow hover:shadow-[0_4px_16px_rgba(146,64,14,0.10)]"
-                      >
-                        <div className="flex items-center justify-between gap-2">
-                          <span className="rounded-[4px] border border-[#92400E]/20 bg-[#FEF3C7] px-2 py-0.5 font-mono text-[10px] font-semibold text-[#92400E]">
-                            {variant.angle}
-                          </span>
-                          <span className="font-mono text-[11px] font-bold text-[#15803D] tabular-nums">
-                            ~{variant.expectedScore}/100 · {variant.estimatedWords} từ
-                          </span>
-                        </div>
-                        <p className="mt-2 text-xs font-semibold leading-relaxed text-[#1C1917]">
-                          &ldquo;{variant.text}&rdquo;
-                        </p>
-                        <p className="mt-1 text-[11px] text-[#78716C]">
-                          Hình 0.0s: {variant.visualCue}
-                        </p>
-                        <button
-                          type="button"
-                          disabled={applyingVariantId === variant.id}
-                          onClick={() => void handleApplyHookVariant(variant.id, variant.text)}
-                          className="mt-auto inline-flex items-center justify-center gap-1.5 self-end rounded-[8px] border border-[#92400E] bg-transparent px-3 py-1.5 text-[11px] font-semibold text-[#92400E] transition-colors hover:bg-[#92400E]/[0.06] disabled:cursor-not-allowed disabled:opacity-50"
-                        >
-                          <Zap className="h-3 w-3" />
-                          <span>{applyingVariantId === variant.id ? 'Đang áp dụng...' : 'Apply Hook này'}</span>
-                        </button>
+                  {/* Series Hook & Cliffhanger Ledger across episodes */}
+                  {activeSeries && activeSeries.episodes.length > 0 && (
+                    <div className="border-t border-[#E2E8F0] pt-4">
+                      <div className="mb-2.5 flex items-center gap-2 text-[15px] font-bold text-[#0F172A]">
+                        <Activity className="h-4 w-4 text-[#EA580C]" />
+                        <span>Sổ cái Hook &amp; Cliffhanger xuyên suốt Series</span>
                       </div>
-                    ))}
-                  </div>
-                </section>
-              )}
-
-              {/* Episode State Graph Diff (state_in vs state_out) + Hook & Cliffhanger Ledger */}
-              <section className="space-y-4 rounded-[8px] border border-[#E7E5E4] bg-[#FFFBEB] p-5 shadow-[0_1px_3px_rgba(146,64,14,0.06)]">
-                <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[#E7E5E4] pb-3.5">
-                  <div className="flex items-center gap-2">
-                    <GitCompare className="h-4 w-4 text-[#92400E]" />
-                    <h3 className="font-display text-base font-normal text-[#1C1917]">
-                      Episode State Graph Diff (State[N-1] → State[N]) &amp; Cliffhanger Ledger
-                    </h3>
-                  </div>
-                  <span
-                    className={`rounded-[4px] border px-2 py-0.5 font-mono text-[11px] font-semibold ${
-                      activeEpisode.stateOut
-                        ? 'border-[#16A34A]/25 bg-[#16A34A]/12 text-[#15803D]'
-                        : 'border-[#E7E5E4] bg-[#F5F5F4] text-[#57534E]'
-                    }`}
-                  >
-                    {activeEpisode.stateOut ? 'Đã commit State[N]' : 'Chưa commit (chờ Gate 3)'}
-                  </span>
-                </div>
-
-                {/* Side-by-side State In vs State Out */}
-                <div className="grid gap-4 md:grid-cols-2">
-                  <div className="rounded-[8px] border border-[#E7E5E4] bg-white p-4 text-xs shadow-[0_1px_3px_rgba(146,64,14,0.06)]">
-                    <div className="font-mono text-[11px] font-bold text-[#0369A1]">
-                      STATE_IN (Kế thừa từ Tập {activeEpisode.stateIn.episodeNumber})
-                    </div>
-                    <p className="mt-1.5 leading-relaxed text-[#57534E]">
-                      {activeEpisode.stateIn.worldStateSummary}
-                    </p>
-                    {activeEpisode.stateIn.characters.length > 0 && (
-                      <div className="mt-2.5 space-y-2">
-                        {activeEpisode.stateIn.characters.map((ch, i) => (
+                      <div className="divide-y divide-[#E2E8F0] overflow-hidden rounded-[10px] border border-[#E2E8F0] bg-white/90">
+                        {activeSeries.episodes.map((ep) => (
                           <div
-                            key={i}
-                            className="rounded-[8px] border border-[#E7E5E4] bg-[#FEF3C7]/40 p-2.5 text-[11px]"
+                            key={ep.id}
+                            className="flex flex-wrap items-center justify-between gap-2.5 px-4 py-3 text-[14.5px] transition-colors hover:bg-[#FFF7ED]/50"
                           >
-                            <div className="font-semibold text-[#1C1917]">{ch.name} · {ch.location}</div>
-                            <div className="text-[#57534E]">Trang phục: {ch.wardrobe}</div>
-                            <div className="text-[#57534E]">Tình trạng: {ch.physicalCondition}</div>
+                            <div>
+                              <span className="mr-2 font-mono text-[13.5px] font-bold text-[#C2410C] tabular-nums">
+                                E{String(ep.episodeNumber).padStart(2, '0')}
+                              </span>
+                              <span className="font-semibold text-[#0F172A]">
+                                {ep.hookText || '(Chưa có Hook)'}
+                              </span>
+                            </div>
+                            <span className="flex items-center gap-1.5 text-[14px] font-semibold text-[#C2410C]">
+                              {ep.stateOut?.cliffhangerHook ? (
+                                <>
+                                  <CheckCircle2 className="h-4 w-4 shrink-0 text-[#10B981]" />
+                                  <span className="truncate">{ep.stateOut.cliffhangerHook}</span>
+                                </>
+                              ) : (
+                                <span className="font-normal text-[#475569]">Chờ chốt cliffhanger</span>
+                              )}
+                            </span>
                           </div>
                         ))}
                       </div>
-                    )}
-                    <div className="mt-3 rounded-[8px] border border-[#D97706]/25 bg-[#D97706]/10 p-2.5 text-[11px] text-[#92400E]">
-                      <strong>Cliffhanger đầu vào:</strong> {activeEpisode.stateIn.cliffhangerHook || '—'}
                     </div>
-                  </div>
-
-                  <div className="rounded-[8px] border border-[#16A34A]/30 bg-white p-4 text-xs shadow-[0_2px_8px_rgba(146,64,14,0.08)]">
-                    <div className="font-mono text-[11px] font-bold text-[#15803D]">
-                      STATE_OUT (Đầu ra Tập {activeEpisode.episodeNumber})
-                    </div>
-                    {activeEpisode.stateOut ? (
-                      <>
-                        <p className="mt-1.5 leading-relaxed text-[#1C1917]">
-                          {activeEpisode.stateOut.worldStateSummary}
-                        </p>
-                        {activeEpisode.stateOut.characters.length > 0 && (
-                          <div className="mt-2.5 space-y-2">
-                            {activeEpisode.stateOut.characters.map((ch, i) => (
-                              <div
-                                key={i}
-                                className="rounded-[8px] border border-[#16A34A]/20 bg-[#16A34A]/[0.05] p-2.5 text-[11px]"
-                              >
-                                <div className="font-semibold text-[#1C1917]">{ch.name} · {ch.location}</div>
-                                <div className="text-[#57534E]">Trang phục: {ch.wardrobe}</div>
-                                <div className="text-[#57534E]">Tình trạng: {ch.physicalCondition}</div>
-                              </div>
-                            ))}
-                          </div>
-                        )}
-                        <div className="mt-3 rounded-[8px] border border-[#16A34A]/25 bg-[#16A34A]/10 p-2.5 text-[11px] text-[#15803D]">
-                          <strong>Cliffhanger mở Tập {activeEpisode.episodeNumber + 1}:</strong>{' '}
-                          {activeEpisode.stateOut.cliffhangerHook || '—'}
-                        </div>
-                      </>
-                    ) : (
-                      <div className="mt-4 rounded-[8px] border border-dashed border-[#D6D3D1] bg-[#FEF3C7]/35 p-4 text-center text-[11px] text-[#78716C]">
-                        State[N] chỉ được commit vào Series sau khi hoàn tất chạy Workflow &amp; duyệt Gate 3 để không làm hỏng mạch truyện các tập sau.
-                      </div>
-                    )}
-                  </div>
-                </div>
-
-                {/* Structured Diff Rows */}
-                {stateDiff && stateDiff.diffs.length > 0 && (
-                  <div className="space-y-1.5">
-                    <div className="text-xs font-semibold text-[#1C1917]">
-                      Bảng biến thiên cốt truyện (
-                      <span className="font-mono tabular-nums">{stateDiff.diffs.length}</span> thay đổi)
-                    </div>
-                    <div className="divide-y divide-[#F5F5F4] overflow-hidden rounded-[8px] border border-[#E7E5E4] bg-white">
-                      {stateDiff.diffs.map((d, i) => (
-                        <div
-                          key={i}
-                          className="grid gap-2 px-3.5 py-2.5 text-[11px] transition-colors hover:bg-[#FEF3C7]/35 sm:grid-cols-12"
-                        >
-                          <span className="font-mono font-semibold text-[#92400E] sm:col-span-3">
-                            {d.field}
-                          </span>
-                          <span className="text-[#78716C] sm:col-span-4">{d.before || '—'}</span>
-                          <span className="flex items-center gap-1.5 font-medium text-[#15803D] sm:col-span-5">
-                            <ArrowRight className="h-3 w-3 shrink-0 text-[#78716C]" />
-                            <span>{d.after || '—'}</span>
-                          </span>
-                        </div>
-                      ))}
-                    </div>
-                  </div>
-                )}
-
-                {/* Series Hook & Cliffhanger Ledger across episodes */}
-                {activeSeries && activeSeries.episodes.length > 0 && (
-                  <div className="border-t border-[#E7E5E4] pt-3.5">
-                    <div className="mb-2 flex items-center gap-1.5 text-xs font-semibold text-[#1C1917]">
-                      <Activity className="h-3.5 w-3.5 text-[#D97706]" />
-                      <span>Sổ cái Hook &amp; Cliffhanger xuyên suốt Series</span>
-                    </div>
-                    <div className="divide-y divide-[#F5F5F4] overflow-hidden rounded-[8px] border border-[#E7E5E4] bg-white">
-                      {activeSeries.episodes.map((ep) => (
-                        <div
-                          key={ep.id}
-                          className="flex flex-wrap items-center justify-between gap-2 px-3.5 py-2.5 text-[11px] transition-colors hover:bg-[#FEF3C7]/35"
-                        >
-                          <div>
-                            <span className="mr-2 font-mono font-bold text-[#92400E] tabular-nums">
-                              E{String(ep.episodeNumber).padStart(2, '0')}
-                            </span>
-                            <span className="font-medium text-[#1C1917]">{ep.hookText || '(Chưa có Hook)'}</span>
-                          </div>
-                          <span className="flex items-center gap-1 text-[11px] font-medium text-[#B45309]">
-                            {ep.stateOut?.cliffhangerHook ? (
-                              <>
-                                <CheckCircle2 className="h-3.5 w-3.5 text-[#16A34A]" />
-                                <span className="max-w-xs truncate">{ep.stateOut.cliffhangerHook}</span>
-                              </>
-                            ) : (
-                              <span className="text-[#78716C]">Chờ chốt cliffhanger</span>
-                            )}
-                          </span>
-                        </div>
-                      ))}
-                    </div>
-                  </div>
-                )}
-              </section>
+                  )}
+                </section>
+              </div>
             </>
           )}
         </div>
