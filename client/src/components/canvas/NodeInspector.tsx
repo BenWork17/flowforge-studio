@@ -256,84 +256,89 @@ export function NodeInspector({
   };
 
   return (
-    <aside className="flex w-[396px] shrink-0 flex-col border-l border-[#E7E5E4] bg-[#FFFBEB] shadow-[-2px_0_12px_rgba(146,64,14,0.06)]">
+    <aside className="flex w-[460px] shrink-0 flex-col border-l border-[#E2E8F0] bg-white/85 shadow-[-6px_0_24px_rgba(15,23,42,0.06)] backdrop-blur-xl">
       {/* Drawer Header */}
-      <div className="flex items-start justify-between gap-2 border-b border-[#E7E5E4] bg-white px-3.5 py-3">
+      <div className="flex items-start justify-between gap-3 border-b border-[#E2E8F0] bg-white/90 px-5 py-4">
         <div className="min-w-0">
           <div className="flex items-center gap-2">
             <span
-              className="h-2.5 w-2.5 shrink-0 rounded-full"
+              className="h-3 w-3 shrink-0 rounded-full"
               style={{ backgroundColor: accent.stroke }}
             />
-            <span className="font-mono text-[11px] font-semibold text-[#78716C]">
+            <span className="font-mono text-[13px] font-semibold text-[#64748B]">
               #{catalog.number} · {catalog.type}
             </span>
           </div>
-          <h3 className="font-display mt-1 truncate text-sm text-[#1C1917]">{node.label}</h3>
+          <h3 className="font-display mt-1 truncate text-[1.0625rem] font-bold text-[#0F172A]">
+            {node.label}
+          </h3>
         </div>
         <button
           type="button"
           onClick={onClose}
-          className="rounded-[8px] p-1 text-[#78716C] transition-colors hover:bg-[#FEF3C7] hover:text-[#92400E]"
+          aria-label="Đóng thanh kiểm tra Node"
+          className="cursor-pointer rounded-[8px] border border-[#E2E8F0] bg-white p-1.5 text-[#475569] transition-colors hover:border-[#FDBA74] hover:bg-[#FFF7ED] hover:text-[#C2410C]"
         >
           <X className="h-4 w-4" />
         </button>
       </div>
 
-      {/* 3 Tabs */}
-      <div className="grid grid-cols-3 gap-1 border-b border-[#E7E5E4] bg-[#FEF3C7]/55 p-1.5 text-[11px] font-semibold">
-        {(
-          [
-            { id: 'config', label: 'Cấu hình' },
-            { id: 'validator', label: 'Prompt & Diff' },
-            { id: 'io', label: 'Live I/O & Log' },
-          ] as const
-        ).map((t) => (
-          <button
-            key={t.id}
-            type="button"
-            onClick={() => setTab(t.id)}
-            className={`rounded-[6px] py-1.5 transition-colors ${
-              tab === t.id
-                ? 'bg-white text-[#92400E] shadow-[0_1px_3px_rgba(146,64,14,0.10)]'
-                : 'text-[#78716C] hover:bg-white/60 hover:text-[#1C1917]'
-            }`}
-          >
-            {t.label}
-          </button>
-        ))}
+      {/* 3 Segmented Tabs (DSS style) */}
+      <div className="border-b border-[#E2E8F0] bg-[#F8FAFC]/85 p-2.5">
+        <div className="grid grid-cols-3 gap-1.5 rounded-[10px] bg-[#E2E8F0]/65 p-1 text-sm font-semibold">
+          {(
+            [
+              { id: 'config', label: 'Cấu hình' },
+              { id: 'validator', label: 'Prompt & Diff' },
+              { id: 'io', label: 'Live I/O & Log' },
+            ] as const
+          ).map((t) => (
+            <button
+              key={t.id}
+              type="button"
+              onClick={() => setTab(t.id)}
+              className={`cursor-pointer rounded-[8px] py-2 transition-all ${
+                tab === t.id
+                  ? 'bg-white font-bold text-[#C2410C] shadow-[0_1px_3px_rgba(15,23,42,0.1)] ring-1 ring-[#FED7AA]/70'
+                  : 'text-[#475569] hover:text-[#0F172A]'
+              }`}
+            >
+              {t.label}
+            </button>
+          ))}
+        </div>
       </div>
 
       {/* Tab Body */}
-      <div className="flex-1 space-y-4 overflow-y-auto p-3.5 text-xs">
+      <div className="flex-1 space-y-4 overflow-y-auto p-5 text-[14.5px]">
         {tab === 'config' && (
           <>
-            <p className="rounded-[8px] border border-[#E7E5E4] bg-white p-2.5 text-[11px] leading-relaxed text-[#1C1917] shadow-[0_1px_3px_rgba(146,64,14,0.05)]">
+            <p className="rounded-[10px] border border-[#E2E8F0] bg-white/95 p-3.5 text-[14.5px] leading-relaxed text-[#475569]">
               {catalog.description}
             </p>
 
             {/* Label & Mode */}
-            <div className="space-y-3">
+            <div className="space-y-4">
               <div>
-                <label className="mb-1 block text-[11px] font-semibold text-[#1C1917]">
+                <label className="mb-1.5 block text-sm font-semibold text-[#0F172A]">
                   Tên hiển thị Node
                 </label>
                 <input
                   type="text"
                   value={node.label}
                   onChange={(e) => onUpdateNode({ ...node, label: e.target.value })}
-                  className="input-warm w-full px-2.5 py-1.5 text-xs"
+                  className="input-control w-full"
                 />
               </div>
 
               <div>
-                <label className="mb-1 block text-[11px] font-semibold text-[#1C1917]">
+                <label className="mb-1.5 block text-sm font-semibold text-[#0F172A]">
                   Chế độ thực thi (Mode)
                 </label>
                 <select
                   value={String(node.config.mode ?? catalog.supportedModes[0] ?? '')}
                   onChange={(e) => patchConfig({ mode: e.target.value })}
-                  className="input-warm w-full px-2.5 py-1.5 font-mono text-xs text-[#92400E]"
+                  className="input-control w-full font-mono text-sm font-semibold text-[#C2410C]"
                 >
                   {catalog.supportedModes.map((m) => (
                     <option key={m} value={m}>
@@ -345,15 +350,15 @@ export function NodeInspector({
 
               {/* Video Generator specific typed fields */}
               {node.type === 'api_video_generator' && (
-                <div className="grid grid-cols-2 gap-2.5">
+                <div className="grid grid-cols-2 gap-3">
                   <div>
-                    <label className="mb-1 block text-[11px] font-semibold text-[#1C1917]">
+                    <label className="mb-1.5 block text-sm font-semibold text-[#0F172A]">
                       Model Video
                     </label>
                     <select
                       value={String(node.config.modelId ?? 'gemini-omni-1.2-flash')}
                       onChange={(e) => patchConfig({ modelId: e.target.value })}
-                      className="input-warm w-full px-2 py-1.5 font-mono text-[11px]"
+                      className="input-control w-full font-mono text-[13.5px]"
                     >
                       <option value="gemini-omni-1.2-flash">gemini-omni-1.2-flash</option>
                       <option value="veo-3.1-lite-generate-001">veo-3.1-lite-generate-001</option>
@@ -362,13 +367,13 @@ export function NodeInspector({
                     </select>
                   </div>
                   <div>
-                    <label className="mb-1 block text-[11px] font-semibold text-[#1C1917]">
+                    <label className="mb-1.5 block text-sm font-semibold text-[#0F172A]">
                       Độ phân giải
                     </label>
                     <select
                       value={String(node.config.resolution ?? '720p')}
                       onChange={(e) => patchConfig({ resolution: e.target.value })}
-                      className="input-warm w-full px-2 py-1.5 font-mono text-[11px]"
+                      className="input-control w-full font-mono text-[13.5px]"
                     >
                       <option value="360p">360p (Proxy $0.023/s)</option>
                       <option value="720p">720p</option>
@@ -381,9 +386,9 @@ export function NodeInspector({
 
               {/* Audio Engine BPM fields */}
               {node.type === 'audio_tts_bgm_engine' && (
-                <div className="grid grid-cols-2 gap-2.5">
+                <div className="grid grid-cols-2 gap-3">
                   <div>
-                    <label className="mb-1 block text-[11px] font-semibold text-[#1C1917]">
+                    <label className="mb-1.5 block text-sm font-semibold text-[#0F172A]">
                       BPM (Lyria 3.5)
                     </label>
                     <input
@@ -392,11 +397,11 @@ export function NodeInspector({
                       max={180}
                       value={Number(node.config.bpm ?? 120)}
                       onChange={(e) => patchConfig({ bpm: Number(e.target.value) })}
-                      className="input-warm w-full px-2.5 py-1.5 font-mono text-xs tabular-nums"
+                      className="input-control w-full font-mono text-sm tabular-nums"
                     />
                   </div>
                   <div>
-                    <label className="mb-1 block text-[11px] font-semibold text-[#1C1917]">
+                    <label className="mb-1.5 block text-sm font-semibold text-[#0F172A]">
                       Phách / Bar
                     </label>
                     <input
@@ -405,7 +410,7 @@ export function NodeInspector({
                       max={8}
                       value={Number(node.config.beatsPerBar ?? 4)}
                       onChange={(e) => patchConfig({ beatsPerBar: Number(e.target.value) })}
-                      className="input-warm w-full px-2.5 py-1.5 font-mono text-xs tabular-nums"
+                      className="input-control w-full font-mono text-sm tabular-nums"
                     />
                   </div>
                 </div>
@@ -413,25 +418,25 @@ export function NodeInspector({
 
               {/* Module #14 Honesty Panel */}
               {isRefNode && (
-                <div className="space-y-3 rounded-[8px] border border-[#0284C7]/30 bg-white p-3 shadow-[0_2px_8px_rgba(146,64,14,0.06)]">
+                <div className="space-y-3 rounded-[10px] border border-[#BAE6FD] bg-[#F0F9FF]/75 p-4">
                   <div className="flex items-center justify-between gap-2">
-                    <span className="flex items-center gap-1.5 font-bold text-[#0369A1]">
-                      <Radar className="h-4 w-4 text-[#0284C7]" />
+                    <span className="flex items-center gap-2 text-sm font-bold text-[#0369A1]">
+                      <Radar className="h-4 w-4 text-[#0EA5E9]" />
                       Module #14 · Trung thực Dry-Run vs Live
                     </span>
                   </div>
 
-                  <div className="grid grid-cols-2 gap-1.5">
+                  <div className="grid grid-cols-2 gap-2">
                     <button
                       type="button"
                       onClick={() => {
                         setRefSourceType('local_mp4');
                         patchConfig({ mode: 'local_mp4_ffmpeg' });
                       }}
-                      className={`rounded-[8px] border px-2 py-1.5 text-[11px] font-semibold transition-colors ${
+                      className={`cursor-pointer rounded-[8px] border px-3 py-2 text-[13.5px] font-semibold transition-colors ${
                         refSourceType === 'local_mp4'
-                          ? 'border-[#16A34A]/45 bg-[#16A34A]/12 text-[#15803D]'
-                          : 'border-[#E7E5E4] bg-[#FFFBEB] text-[#78716C] hover:text-[#1C1917]'
+                          ? 'border-[#A7F3D0] bg-[#ECFDF5] text-[#047857]'
+                          : 'border-[#E2E8F0] bg-white text-[#475569] hover:text-[#0F172A]'
                       }`}
                     >
                       MP4 Local (FFmpeg thật)
@@ -442,10 +447,10 @@ export function NodeInspector({
                         setRefSourceType('youtube_url');
                         patchConfig({ mode: 'youtube_url_live_only' });
                       }}
-                      className={`rounded-[8px] border px-2 py-1.5 text-[11px] font-semibold transition-colors ${
+                      className={`cursor-pointer rounded-[8px] border px-3 py-2 text-[13.5px] font-semibold transition-colors ${
                         refSourceType === 'youtube_url'
-                          ? 'border-[#D97706]/45 bg-[#D97706]/12 text-[#B45309]'
-                          : 'border-[#E7E5E4] bg-[#FFFBEB] text-[#78716C] hover:text-[#1C1917]'
+                          ? 'border-[#FED7AA] bg-[#FFF7ED] text-[#C2410C]'
+                          : 'border-[#E2E8F0] bg-white text-[#475569] hover:text-[#0F172A]'
                       }`}
                     >
                       YouTube URL (Live-Only)
@@ -453,17 +458,18 @@ export function NodeInspector({
                   </div>
 
                   {refSourceType === 'local_mp4' ? (
-                    <div className="space-y-2">
-                      <p className="text-[11px] leading-relaxed text-[#78716C]">
-                        Chạy thật <code className="font-mono font-semibold text-[#15803D]">ffprobe</code> +{' '}
-                        <code className="font-mono font-semibold text-[#15803D]">
+                    <div className="space-y-3">
+                      <p className="text-[13.5px] leading-relaxed text-[#475569]">
+                        Chạy thật{' '}
+                        <code className="font-mono font-semibold text-[#047857]">ffprobe</code> +{' '}
+                        <code className="font-mono font-semibold text-[#047857]">
                           ffmpeg select=&apos;gt(scene,{refThreshold})&apos;
                         </code>{' '}
                         để đo nhịp cắt cảnh (ASL) ngay trên máy mà không cần API key.
                       </p>
                       <div className="flex flex-wrap items-center gap-2">
-                        <label className="btn-secondary inline-flex cursor-pointer items-center gap-1.5 px-2.5 py-1.5 text-[11px] font-semibold">
-                          <Upload className="h-3.5 w-3.5" />
+                        <label className="btn-secondary min-h-[38px] cursor-pointer px-3 py-1.5 text-[13.5px] font-semibold">
+                          <Upload className="h-4 w-4" />
                           <span>Tải MP4 local</span>
                           <input
                             type="file"
@@ -476,21 +482,23 @@ export function NodeInspector({
                           type="button"
                           disabled={extractingRef}
                           onClick={() => void handleExtractRefLocalDemo()}
-                          className="btn-primary inline-flex items-center gap-1.5 px-2.5 py-1.5 text-[11px] font-semibold"
+                          className="btn-primary min-h-[38px] px-3.5 py-1.5 text-[13.5px] font-semibold"
                         >
-                          <Play className="h-3 w-3 fill-current" />
-                          <span>{extractingRef ? 'Đang chạy FFmpeg...' : 'Test FFmpeg Scene-Cut'}</span>
+                          <Play className="h-3.5 w-3.5 fill-current" />
+                          <span>
+                            {extractingRef ? 'Đang chạy FFmpeg...' : 'Test FFmpeg Scene-Cut'}
+                          </span>
                         </button>
                       </div>
                     </div>
                   ) : (
-                    <div className="space-y-2">
-                      <div className="flex items-center justify-between gap-2 rounded-[8px] border border-[#D97706]/35 bg-[#D97706]/10 px-2.5 py-1.5 text-[11px] text-[#B45309]">
+                    <div className="space-y-2.5">
+                      <div className="flex items-center justify-between gap-2 rounded-[8px] border border-[#FED7AA] bg-[#FFF7ED] px-3 py-2 text-[13.5px] text-[#C2410C]">
                         <span className="flex items-center gap-1.5 font-semibold">
-                          <Lock className="h-3.5 w-3.5 text-[#D97706]" />
+                          <Lock className="h-4 w-4 text-[#EA580C]" />
                           Live-Only (cần GEMINI_API_KEY)
                         </span>
-                        <span className="font-mono text-[10px] font-bold">
+                        <span className="font-mono text-[13px] font-bold">
                           {geminiConfigured ? 'KEY READY' : 'LOCKED'}
                         </span>
                       </div>
@@ -499,16 +507,16 @@ export function NodeInspector({
                         value={refYoutubeUrl}
                         onChange={(e) => setRefYoutubeUrl(e.target.value)}
                         placeholder="https://www.youtube.com/watch?v=..."
-                        className="input-warm w-full px-2.5 py-1.5 font-mono text-[11px]"
+                        className="input-control w-full font-mono text-[13.5px]"
                       />
                       <button
                         type="button"
                         disabled={extractingRef}
                         onClick={() => void handleExtractRefYoutube()}
-                        className={`w-full rounded-[8px] px-3 py-1.5 text-[11px] font-semibold transition-colors disabled:opacity-50 ${
+                        className={`w-full cursor-pointer rounded-[8px] px-3.5 py-2 text-sm font-semibold transition-colors disabled:opacity-50 ${
                           geminiConfigured
                             ? 'btn-primary'
-                            : 'border border-[#D97706]/40 bg-[#D97706]/12 text-[#B45309] hover:bg-[#D97706]/20'
+                            : 'border border-[#FED7AA] bg-[#FFF7ED] text-[#C2410C] hover:bg-[#FFEDD5]'
                         }`}
                       >
                         {geminiConfigured
@@ -519,18 +527,18 @@ export function NodeInspector({
                   )}
 
                   {refResult && (
-                    <div className="rounded-[8px] border border-[#E7E5E4] bg-[#FFFBEB] p-2.5 text-[11px]">
-                      <div className="flex items-center justify-between font-mono text-[10px] font-semibold">
+                    <div className="rounded-[8px] border border-[#E2E8F0] bg-white p-3 text-[13.5px]">
+                      <div className="flex items-center justify-between font-mono text-[13px] font-semibold">
                         <span className="text-[#0369A1]">{refResult.mode}</span>
                         {refResult.averageShotLengthSec !== null && (
-                          <span className="text-[#15803D] tabular-nums">
+                          <span className="text-[#047857] tabular-nums">
                             ASL {refResult.averageShotLengthSec.toFixed(2)}s
                           </span>
                         )}
                       </div>
-                      <p className="mt-1 text-[#1C1917]">{refResult.notice}</p>
+                      <p className="mt-1.5 text-[#0F172A]">{refResult.notice}</p>
                       {refResult.sceneCutTimestampsSec.length > 0 && (
-                        <div className="mt-1.5 font-mono text-[10px] text-[#78716C] tabular-nums">
+                        <div className="mt-1.5 font-mono text-[13px] text-[#475569] tabular-nums">
                           Mốc cắt (s): {refResult.sceneCutTimestampsSec.join(', ')}
                         </div>
                       )}
@@ -540,16 +548,18 @@ export function NodeInspector({
               )}
 
               {/* Retry Policy (Internal <= 3, strictly acyclic DAG) */}
-              <div className="space-y-2 rounded-[8px] border border-[#E7E5E4] bg-white p-3 shadow-[0_1px_3px_rgba(146,64,14,0.05)]">
-                <div className="flex items-center justify-between">
-                  <span className="text-[11px] font-bold text-[#1C1917]">
+              <div className="space-y-3 rounded-[10px] border border-[#E2E8F0] bg-white/95 p-4">
+                <div className="flex items-center justify-between gap-2">
+                  <span className="text-sm font-bold text-[#0F172A]">
                     Internal Retry Policy (không nối vòng DAG)
                   </span>
-                  <span className="font-mono text-[10px] font-semibold text-[#78716C]">max ≤ 3</span>
+                  <span className="font-mono text-[13px] font-semibold text-[#64748B]">
+                    max ≤ 3
+                  </span>
                 </div>
-                <div className="grid grid-cols-2 gap-2">
+                <div className="grid grid-cols-2 gap-3">
                   <div>
-                    <label className="mb-1 block text-[10px] font-semibold text-[#78716C]">
+                    <label className="mb-1.5 block text-[13.5px] font-semibold text-[#475569]">
                       Số lần thử lại
                     </label>
                     <input
@@ -567,11 +577,11 @@ export function NodeInspector({
                           },
                         })
                       }
-                      className="input-warm w-full px-2 py-1 font-mono text-xs tabular-nums"
+                      className="input-control w-full font-mono text-sm tabular-nums"
                     />
                   </div>
                   <div>
-                    <label className="mb-1 block text-[10px] font-semibold text-[#78716C]">
+                    <label className="mb-1.5 block text-[13.5px] font-semibold text-[#475569]">
                       Trần ngân sách ($)
                     </label>
                     <input
@@ -589,7 +599,7 @@ export function NodeInspector({
                           },
                         })
                       }
-                      className="input-warm w-full px-2 py-1 font-mono text-xs tabular-nums"
+                      className="input-control w-full font-mono text-sm tabular-nums"
                     />
                   </div>
                 </div>
@@ -602,24 +612,24 @@ export function NodeInspector({
                 <button
                   type="button"
                   onClick={() => setTab('validator')}
-                  className="btn-secondary flex w-full items-center justify-center gap-2 py-2 text-xs font-semibold"
+                  className="btn-secondary flex w-full items-center justify-center gap-2 text-sm font-semibold"
                 >
-                  <Wand2 className="h-3.5 w-3.5" />
+                  <Wand2 className="h-4 w-4 text-[#EA580C]" />
                   <span>Mở Pre-Flight Validator &amp; Safety Auto-Repair Diff</span>
                 </button>
               )}
 
               {/* n8n Mapping & Delete */}
-              <div className="flex items-center justify-between border-t border-[#E7E5E4] pt-3">
-                <span className="font-mono text-[10px] text-[#78716C]">
+              <div className="flex items-center justify-between gap-2 border-t border-[#E2E8F0] pt-4">
+                <span className="truncate font-mono text-[13px] text-[#64748B]">
                   n8n: {catalog.n8nNodeTypeHint}
                 </span>
                 <button
                   type="button"
                   onClick={() => onDeleteNode(node.id)}
-                  className="inline-flex items-center gap-1 rounded-[8px] border border-[#DC2626]/30 bg-[#DC2626]/10 px-2.5 py-1 text-[11px] font-semibold text-[#DC2626] transition-colors hover:bg-[#DC2626]/18"
+                  className="inline-flex shrink-0 cursor-pointer items-center gap-1.5 rounded-[8px] border border-[#FECACA] bg-[#FEF2F2] px-3 py-1.5 text-[13.5px] font-semibold text-[#DC2626] transition-colors hover:bg-[#FEE2E2]"
                 >
-                  <Trash2 className="h-3 w-3" />
+                  <Trash2 className="h-4 w-4" />
                   <span>Xóa node</span>
                 </button>
               </div>
@@ -628,15 +638,17 @@ export function NodeInspector({
         )}
 
         {tab === 'validator' && (
-          <div className="space-y-3">
-            <div className="rounded-[8px] border border-[#0284C7]/25 bg-[#0284C7]/[0.08] p-2.5 text-[11px] leading-relaxed text-[#0369A1]">
-              Kiểm chặn tiền bay lỗi HTTP 400 Veo (<code className="font-mono font-semibold">ref+lastFrame</code>,{' '}
+          <div className="space-y-3.5">
+            <div className="rounded-[10px] border border-[#BAE6FD] bg-[#F0F9FF] p-3.5 text-[13.5px] leading-relaxed text-[#0369A1]">
+              Kiểm chặn tiền bay lỗi HTTP 400 Veo (
+              <code className="font-mono font-semibold">ref+lastFrame</code>,{' '}
               <code className="font-mono font-semibold">lite+extend/4K</code>), luật C3{' '}
-              <em>Zero-Redescription</em> &amp; cấm xoay 360°, đồng thời tự sửa từ nhạy cảm kèm Diff trước/sau.
+              <em>Zero-Redescription</em> &amp; cấm xoay 360°, đồng thời tự sửa từ nhạy cảm kèm
+              Diff trước/sau.
             </div>
 
             {/* Quick Violation Test Presets */}
-            <div className="flex flex-wrap gap-1.5">
+            <div className="flex flex-wrap gap-2">
               <button
                 type="button"
                 onClick={() => {
@@ -645,7 +657,7 @@ export function NodeInspector({
                   setValRefCount(2);
                   setValHasLastFrame(true);
                 }}
-                className="rounded-[4px] border border-[#DC2626]/30 bg-[#DC2626]/10 px-2 py-1 text-[10px] font-semibold text-[#DC2626] transition-colors hover:bg-[#DC2626]/15"
+                className="cursor-pointer rounded-[6px] border border-[#FECACA] bg-[#FEF2F2] px-2.5 py-1.5 text-[13px] font-semibold text-[#DC2626] transition-colors hover:bg-[#FEE2E2]"
               >
                 Test Veo ref+lastFrame
               </button>
@@ -656,7 +668,7 @@ export function NodeInspector({
                   setValOpMode('extend_video');
                   setValRes('4k');
                 }}
-                className="rounded-[4px] border border-[#DC2626]/30 bg-[#DC2626]/10 px-2 py-1 text-[10px] font-semibold text-[#DC2626] transition-colors hover:bg-[#DC2626]/15"
+                className="cursor-pointer rounded-[6px] border border-[#FECACA] bg-[#FEF2F2] px-2.5 py-1.5 text-[13px] font-semibold text-[#DC2626] transition-colors hover:bg-[#FEE2E2]"
               >
                 Test Lite+Extend/4K
               </button>
@@ -669,19 +681,21 @@ export function NodeInspector({
                     'Xoay 360 quanh lon cà phê với chữ trên bao bì ghi PHIN LANH, nổ tung máu lửa trên bàn',
                   );
                 }}
-                className="rounded-[4px] border border-[#D97706]/30 bg-[#D97706]/10 px-2 py-1 text-[10px] font-semibold text-[#B45309] transition-colors hover:bg-[#D97706]/18"
+                className="cursor-pointer rounded-[6px] border border-[#FED7AA] bg-[#FFF7ED] px-2.5 py-1.5 text-[13px] font-semibold text-[#C2410C] transition-colors hover:bg-[#FFEDD5]"
               >
                 Test C3 + Safety Auto-Repair
               </button>
             </div>
 
-            <div className="grid grid-cols-2 gap-2">
+            <div className="grid grid-cols-2 gap-3">
               <div>
-                <label className="mb-1 block text-[10px] font-semibold text-[#78716C]">Model</label>
+                <label className="mb-1 block text-[13.5px] font-semibold text-[#475569]">
+                  Model
+                </label>
                 <select
                   value={valModel}
                   onChange={(e) => setValModel(e.target.value as VideoModelId)}
-                  className="input-warm w-full px-2 py-1.5 font-mono text-[11px]"
+                  className="input-control w-full font-mono text-[13px]"
                 >
                   <option value="gemini-omni-1.2-flash">gemini-omni-1.2-flash</option>
                   <option value="veo-3.1-lite-generate-001">veo-3.1-lite-generate-001</option>
@@ -690,11 +704,13 @@ export function NodeInspector({
                 </select>
               </div>
               <div>
-                <label className="mb-1 block text-[10px] font-semibold text-[#78716C]">Thao tác</label>
+                <label className="mb-1 block text-[13.5px] font-semibold text-[#475569]">
+                  Thao tác
+                </label>
                 <select
                   value={valOpMode}
                   onChange={(e) => setValOpMode(e.target.value as ShotOperationMode)}
-                  className="input-warm w-full px-2 py-1.5 font-mono text-[11px]"
+                  className="input-control w-full font-mono text-[13px]"
                 >
                   <option value="ingredients_to_video">ingredients_to_video</option>
                   <option value="first_last_frame">first_last_frame</option>
@@ -704,11 +720,13 @@ export function NodeInspector({
                 </select>
               </div>
               <div>
-                <label className="mb-1 block text-[10px] font-semibold text-[#78716C]">Camera</label>
+                <label className="mb-1 block text-[13.5px] font-semibold text-[#475569]">
+                  Camera
+                </label>
                 <select
                   value={valCamera}
                   onChange={(e) => setValCamera(e.target.value as CameraMovement)}
-                  className="input-warm w-full px-2 py-1.5 font-mono text-[11px]"
+                  className="input-control w-full font-mono text-[13px]"
                 >
                   <option value="dolly_in">dolly_in</option>
                   <option value="static">static</option>
@@ -718,14 +736,14 @@ export function NodeInspector({
                 </select>
               </div>
               <div>
-                <label className="mb-1 block text-[10px] font-semibold text-[#78716C]">
+                <label className="mb-1 block text-[13.5px] font-semibold text-[#475569]">
                   Độ phân giải / Refs
                 </label>
-                <div className="flex gap-1.5">
+                <div className="flex gap-2">
                   <select
                     value={valRes}
                     onChange={(e) => setValRes(e.target.value as Resolution)}
-                    className="input-warm w-1/2 px-1.5 py-1.5 font-mono text-[11px]"
+                    className="input-control w-1/2 px-2 font-mono text-[13px]"
                   >
                     <option value="360p">360p</option>
                     <option value="720p">720p</option>
@@ -739,40 +757,42 @@ export function NodeInspector({
                     value={valRefCount}
                     onChange={(e) => setValRefCount(Number(e.target.value))}
                     title="Số ảnh Reference"
-                    className="input-warm w-1/2 px-2 py-1.5 font-mono text-[11px] tabular-nums"
+                    className="input-control w-1/2 px-2 font-mono text-[13px] tabular-nums"
                   />
                 </div>
               </div>
             </div>
 
-            <div className="grid grid-cols-2 gap-2 text-[11px]">
-              <label className="flex cursor-pointer items-center gap-1.5 font-medium text-[#1C1917]">
+            <div className="grid grid-cols-2 gap-3 text-sm">
+              <label className="flex cursor-pointer items-center gap-2 font-medium text-[#0F172A]">
                 <input
                   type="checkbox"
                   checked={valHasLastFrame}
                   onChange={(e) => setValHasLastFrame(e.target.checked)}
-                  className="h-4 w-4 rounded-[4px] accent-[#92400E]"
+                  className="h-4 w-4 rounded-[4px] accent-[#FF5A1F]"
                 />
                 <span>Kèm lastFrame</span>
               </label>
-              <label className="flex cursor-pointer items-center gap-1.5 font-medium text-[#1C1917]">
+              <label className="flex cursor-pointer items-center gap-2 font-medium text-[#0F172A]">
                 <input
                   type="checkbox"
                   checked={valProductLocked}
                   onChange={(e) => setValProductLocked(e.target.checked)}
-                  className="h-4 w-4 rounded-[4px] accent-[#92400E]"
+                  className="h-4 w-4 rounded-[4px] accent-[#FF5A1F]"
                 />
                 <span>Khóa Product Plate (C3)</span>
               </label>
             </div>
 
-            <div className="grid grid-cols-3 gap-2">
+            <div className="grid grid-cols-3 gap-2.5">
               <div>
-                <label className="mb-1 block text-[10px] font-semibold text-[#78716C]">Tỷ lệ</label>
+                <label className="mb-1 block text-[13.5px] font-semibold text-[#475569]">
+                  Tỷ lệ
+                </label>
                 <select
                   value={valAspect}
                   onChange={(e) => setValAspect(e.target.value as AspectRatio)}
-                  className="input-warm w-full px-1.5 py-1 font-mono text-[11px]"
+                  className="input-control w-full px-2 font-mono text-[13px]"
                 >
                   <option value="9:16">9:16</option>
                   <option value="16:9">16:9</option>
@@ -780,18 +800,20 @@ export function NodeInspector({
                 </select>
               </div>
               <div>
-                <label className="mb-1 block text-[10px] font-semibold text-[#78716C]">Giây</label>
+                <label className="mb-1 block text-[13.5px] font-semibold text-[#475569]">
+                  Giây
+                </label>
                 <input
                   type="number"
                   min={2}
                   max={15}
                   value={valDuration}
                   onChange={(e) => setValDuration(Number(e.target.value))}
-                  className="input-warm w-full px-2 py-1 font-mono text-[11px] tabular-nums"
+                  className="input-control w-full px-2 font-mono text-[13px] tabular-nums"
                 />
               </div>
               <div>
-                <label className="mb-1 block text-[10px] font-semibold text-[#78716C]">
+                <label className="mb-1 block text-[13.5px] font-semibold text-[#475569]">
                   Extend steps
                 </label>
                 <input
@@ -800,17 +822,19 @@ export function NodeInspector({
                   max={5}
                   value={valExtendSteps}
                   onChange={(e) => setValExtendSteps(Number(e.target.value))}
-                  className="input-warm w-full px-2 py-1 font-mono text-[11px] tabular-nums"
+                  className="input-control w-full px-2 font-mono text-[13px] tabular-nums"
                 />
               </div>
             </div>
 
             <div>
-              <label className="mb-1 block text-[10px] font-semibold text-[#78716C]">Chế độ Audio</label>
+              <label className="mb-1 block text-[13.5px] font-semibold text-[#475569]">
+                Chế độ Audio
+              </label>
               <select
                 value={valAudio}
                 onChange={(e) => setValAudio(e.target.value as AudioMode)}
-                className="input-warm w-full px-2 py-1 font-mono text-[11px]"
+                className="input-control w-full font-mono text-[13px]"
               >
                 <option value="voiceover_first">voiceover_first (TTS chuẩn thanh điệu)</option>
                 <option value="native_dialogue_hero">native_dialogue_hero (≤6s 1 người)</option>
@@ -820,25 +844,25 @@ export function NodeInspector({
             </div>
 
             <div>
-              <label className="mb-1 block text-[10px] font-semibold text-[#78716C]">
+              <label className="mb-1 block text-[13.5px] font-semibold text-[#475569]">
                 Chủ thể &amp; Hành động
               </label>
               <input
                 type="text"
                 value={valSubject}
                 onChange={(e) => setValSubject(e.target.value)}
-                className="input-warm mb-1.5 w-full px-2.5 py-1.5 text-[11px]"
+                className="input-control mb-2 w-full text-sm"
               />
               <textarea
                 rows={2}
                 value={valAction}
                 onChange={(e) => setValAction(e.target.value)}
-                className="input-warm w-full px-2.5 py-1.5 text-[11px]"
+                className="input-control min-h-[72px] w-full text-sm"
               />
             </div>
 
             <div>
-              <label className="mb-1 block text-[10px] font-semibold text-[#78716C]">
+              <label className="mb-1 block text-[13.5px] font-semibold text-[#475569]">
                 Raw Prompt Override (thử từ nhạy cảm / mô tả chữ bao bì)
               </label>
               <textarea
@@ -846,7 +870,7 @@ export function NodeInspector({
                 value={valRawOverride}
                 onChange={(e) => setValRawOverride(e.target.value)}
                 placeholder="Để trống để tự biên dịch từ Prompt DNA..."
-                className="input-warm w-full px-2.5 py-1.5 font-mono text-[11px]"
+                className="input-control min-h-[72px] w-full font-mono text-[13.5px]"
               />
             </div>
 
@@ -854,81 +878,88 @@ export function NodeInspector({
               type="button"
               disabled={validating}
               onClick={() => void handleValidateRepair()}
-              className="btn-primary flex w-full items-center justify-center gap-2 py-2 text-xs font-semibold"
+              className="btn-primary flex w-full items-center justify-center gap-2 text-[15px] font-semibold"
             >
-              <Sparkles className="h-3.5 w-3.5" />
-              <span>{validating ? 'Đang kiểm tra & sửa...' : 'Kiểm tra Pre-Flight & Auto-Repair'}</span>
+              <Sparkles className="h-4 w-4" />
+              <span>
+                {validating ? 'Đang kiểm tra & sửa...' : 'Kiểm tra Pre-Flight & Auto-Repair'}
+              </span>
             </button>
 
             {/* Validation Issues & Before -> After Diff */}
             {valResult && (
-              <div className="space-y-2.5 border-t border-[#E7E5E4] pt-3">
+              <div className="space-y-3 border-t border-[#E2E8F0] pt-4">
                 <div
-                  className={`flex items-center justify-between rounded-[8px] border px-2.5 py-2 text-xs font-bold ${
+                  className={`flex items-center justify-between rounded-[10px] border px-3.5 py-2.5 text-sm font-bold ${
                     valResult.valid
-                      ? 'border-[#16A34A]/35 bg-[#16A34A]/10 text-[#15803D]'
-                      : 'border-[#DC2626]/35 bg-[#DC2626]/10 text-[#DC2626]'
+                      ? 'border-[#A7F3D0] bg-[#ECFDF5] text-[#047857]'
+                      : 'border-[#FECACA] bg-[#FEF2F2] text-[#DC2626]'
                   }`}
                 >
-                  <span className="flex items-center gap-1.5">
+                  <span className="flex items-center gap-2">
                     {valResult.valid ? (
-                      <ShieldCheck className="h-4 w-4 text-[#16A34A]" />
+                      <ShieldCheck className="h-4 w-4 text-[#10B981]" />
                     ) : (
-                      <ShieldAlert className="h-4 w-4 text-[#DC2626]" />
+                      <ShieldAlert className="h-4 w-4 text-[#EF4444]" />
                     )}
                     {valResult.valid ? 'Pre-Flight ĐẠT' : 'Pre-Flight BỊ CHẶN'}
                   </span>
-                  <span className="font-mono text-[10px]">{valResult.mode}</span>
+                  <span className="font-mono text-[13px]">{valResult.mode}</span>
                 </div>
 
                 {valResult.issues.map((issue, idx) => (
                   <div
                     key={idx}
-                    className={`rounded-[8px] border p-2.5 text-[11px] ${
+                    className={`rounded-[10px] border p-3 text-[13.5px] ${
                       issue.severity === 'error'
-                        ? 'border-[#DC2626]/30 bg-[#DC2626]/[0.07] text-[#991B1B]'
-                        : 'border-[#D97706]/30 bg-[#D97706]/[0.08] text-[#92400E]'
+                        ? 'border-[#FECACA] bg-[#FEF2F2] text-[#DC2626]'
+                        : 'border-[#FED7AA] bg-[#FFF7ED] text-[#C2410C]'
                     }`}
                   >
-                    <div className="font-mono text-[10px] font-bold">{issue.code}</div>
-                    <div className="mt-0.5 text-[#1C1917]">{issue.message}</div>
-                    <div className="mt-1 text-[10px] text-[#78716C]">Gợi ý: {issue.fixHint}</div>
+                    <div className="font-mono text-[13px] font-bold">{issue.code}</div>
+                    <div className="mt-1 text-[#0F172A]">{issue.message}</div>
+                    <div className="mt-1 text-[13px] text-[#475569]">Gợi ý: {issue.fixHint}</div>
                   </div>
                 ))}
 
                 {valResult.safetyDiffs.length > 0 && (
-                  <div className="space-y-1.5 rounded-[8px] border border-[#D97706]/35 bg-[#FEF3C7]/55 p-2.5">
-                    <div className="text-[11px] font-bold text-[#92400E]">
+                  <div className="space-y-2 rounded-[10px] border border-[#FED7AA] bg-[#FFF7ED] p-3.5">
+                    <div className="text-sm font-bold text-[#C2410C]">
                       Safety Auto-Repair Diff ({valResult.safetyDiffs.length} thay thế)
                     </div>
                     {valResult.safetyDiffs.map((hunk, i) => (
                       <div
                         key={i}
-                        className="rounded-[6px] border border-[#E7E5E4] bg-white p-2 font-mono text-[10px]"
+                        className="rounded-[8px] border border-[#E2E8F0] bg-white p-2.5 font-mono text-[13.5px]"
                       >
                         <div className="text-[#DC2626] line-through">- {hunk.original}</div>
-                        <div className="font-semibold text-[#15803D]">+ {hunk.repaired}</div>
-                        <div className="mt-1 font-sans text-[10px] text-[#78716C]">{hunk.reason}</div>
+                        <div className="font-semibold text-[#047857]">+ {hunk.repaired}</div>
+                        <div className="mt-1 font-sans text-[13px] text-[#475569]">
+                          {hunk.reason}
+                        </div>
                       </div>
                     ))}
                   </div>
                 )}
 
-                <div className="rounded-[8px] border border-[#E7E5E4] bg-[#F5F5F4] p-2.5">
-                  <div className="mb-1 flex items-center justify-between text-[10px] font-semibold text-[#78716C]">
+                <div className="rounded-[10px] border border-[#E2E8F0] bg-[#F8FAFC] p-3.5">
+                  <div className="mb-2 flex items-center justify-between text-[13.5px] font-semibold text-[#475569]">
                     <span>Prompt sau Auto-Repair</span>
                     <button
                       type="button"
                       onClick={() => {
                         patchConfig({ compiledPromptOverride: valResult.repairedPrompt });
-                        pushToast({ tone: 'success', title: 'Đã gắn Prompt đã sửa vào cấu hình Node' });
+                        pushToast({
+                          tone: 'success',
+                          title: 'Đã gắn Prompt đã sửa vào cấu hình Node',
+                        });
                       }}
-                      className="font-bold text-[#92400E] hover:text-[#78350F]"
+                      className="cursor-pointer font-bold text-[#C2410C] hover:text-[#EA580C]"
                     >
                       Áp dụng vào Node
                     </button>
                   </div>
-                  <pre className="whitespace-pre-wrap font-mono text-[10px] leading-relaxed text-[#1C1917]">
+                  <pre className="whitespace-pre-wrap font-mono text-[13.5px] leading-relaxed text-[#0F172A]">
                     {valResult.repairedPrompt}
                   </pre>
                 </div>
@@ -938,33 +969,34 @@ export function NodeInspector({
         )}
 
         {tab === 'io' && (
-          <div className="space-y-3">
+          <div className="space-y-4">
             {!execution ? (
-              <div className="rounded-[8px] border border-dashed border-[#D6D3D1] bg-white p-5 text-center text-xs text-[#78716C]">
+              <div className="rounded-[10px] border border-dashed border-[#CBD5E1] bg-white/90 p-6 text-center text-[14.5px] text-[#475569]">
                 Chưa có phiên thực thi nào cho node này. Bấm{' '}
-                <strong className="font-bold text-[#92400E]">Chạy Case</strong> ở thanh trên để xem luồng SSE trực tiếp.
+                <strong className="font-bold text-[#C2410C]">Chạy Case</strong> ở thanh trên để xem
+                luồng SSE trực tiếp.
               </div>
             ) : (
               <>
                 {/* Execution Status Header + Retry from Node */}
-                <div className="rounded-[8px] border border-[#E7E5E4] bg-white p-3 shadow-[0_1px_3px_rgba(146,64,14,0.06)]">
-                  <div className="flex items-center justify-between">
-                    <span className="font-mono text-xs font-bold text-[#1C1917]">
+                <div className="rounded-[10px] border border-[#E2E8F0] bg-white/95 p-4">
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="font-mono text-sm font-bold text-[#0F172A]">
                       Trạng thái: {execution.status}
                     </span>
-                    <span className="font-mono text-[10px] font-semibold text-[#78716C] tabular-nums">
+                    <span className="font-mono text-[13px] font-semibold text-[#64748B] tabular-nums">
                       Lần thử #{execution.attempt}
                     </span>
                   </div>
                   {execution.errorMessage && (
-                    <div className="mt-2 rounded-[6px] border border-[#DC2626]/30 bg-[#DC2626]/10 p-2 text-[11px] text-[#DC2626]">
+                    <div className="mt-2.5 rounded-[8px] border border-[#FECACA] bg-[#FEF2F2] p-3 text-[13.5px] text-[#DC2626]">
                       {execution.errorMessage}
                     </div>
                   )}
 
                   {/* Quick Retry/Resume from this node */}
                   {activeRun && (
-                    <div className="mt-2.5 flex flex-wrap gap-2">
+                    <div className="mt-3 flex flex-wrap gap-2">
                       <button
                         type="button"
                         disabled={retrying}
@@ -976,9 +1008,9 @@ export function NodeInspector({
                             setRetrying(false);
                           }
                         }}
-                        className="btn-secondary inline-flex items-center gap-1.5 px-2.5 py-1.5 text-[11px] font-semibold"
+                        className="btn-secondary min-h-[38px] px-3.5 py-1.5 text-sm font-semibold"
                       >
-                        <RefreshCw className={`h-3.5 w-3.5 ${retrying ? 'animate-spin' : ''}`} />
+                        <RefreshCw className={`h-4 w-4 ${retrying ? 'animate-spin' : ''}`} />
                         <span>Chạy lại từ node này</span>
                       </button>
                     </div>
@@ -987,9 +1019,9 @@ export function NodeInspector({
 
                 {/* Inline Human Gate Approval if paused here */}
                 {execution.status === 'paused_human' && activeRun && (
-                  <div className="space-y-2 rounded-[8px] border border-[#D97706]/35 bg-[#FEF3C7]/65 p-3">
-                    <div className="flex items-center gap-1.5 text-xs font-bold text-[#B45309]">
-                      <AlertTriangle className="h-4 w-4 text-[#D97706]" />
+                  <div className="space-y-3 rounded-[10px] border border-[#FED7AA] bg-[#FFF7ED] p-4">
+                    <div className="flex items-center gap-2 text-sm font-bold text-[#C2410C]">
+                      <AlertTriangle className="h-4 w-4 text-[#EA580C]" />
                       <span>Node đang tạm dừng chờ con người duyệt</span>
                     </div>
                     <input
@@ -997,7 +1029,7 @@ export function NodeInspector({
                       value={gateNotes}
                       onChange={(e) => setGateNotes(e.target.value)}
                       placeholder="Ghi chú duyệt Gate (VD: Đã kiểm tra fact & chất lượng)"
-                      className="input-warm w-full px-2.5 py-1.5 text-xs"
+                      className="input-control w-full text-sm"
                     />
                     <button
                       type="button"
@@ -1011,9 +1043,9 @@ export function NodeInspector({
                           setApproving(false);
                         }
                       }}
-                      className="btn-primary inline-flex w-full items-center justify-center gap-1.5 py-1.5 text-xs font-semibold"
+                      className="btn-primary flex w-full items-center justify-center gap-2 text-sm font-semibold"
                     >
-                      <CheckCircle2 className="h-3.5 w-3.5" />
+                      <CheckCircle2 className="h-4 w-4" />
                       <span>{approving ? 'Đang nối tiếp DAG...' : 'Duyệt & Tiếp tục DAG'}</span>
                     </button>
                   </div>
@@ -1021,8 +1053,8 @@ export function NodeInspector({
 
                 {/* Artifacts */}
                 {execution.artifacts.length > 0 && (
-                  <div className="space-y-1.5">
-                    <div className="text-[11px] font-bold text-[#1C1917]">
+                  <div className="space-y-2">
+                    <div className="text-sm font-bold text-[#0F172A]">
                       Artifacts đã tạo ({execution.artifacts.length})
                     </div>
                     {execution.artifacts.map((art, i) => {
@@ -1033,12 +1065,12 @@ export function NodeInspector({
                           href={href}
                           target="_blank"
                           rel="noreferrer"
-                          className="flex items-center justify-between rounded-[8px] border border-[#E7E5E4] bg-white px-2.5 py-2 text-[11px] font-semibold text-[#92400E] shadow-[0_1px_3px_rgba(146,64,14,0.05)] transition-colors hover:border-[#92400E]"
+                          className="flex items-center justify-between rounded-[8px] border border-[#E2E8F0] bg-white px-3.5 py-2.5 text-sm font-semibold text-[#C2410C] transition-colors hover:border-[#FDBA74] hover:bg-[#FFF7ED]"
                         >
                           <span className="truncate">
                             [{art.kind}] {art.label}
                           </span>
-                          <ExternalLink className="h-3.5 w-3.5 shrink-0" />
+                          <ExternalLink className="h-4 w-4 shrink-0" />
                         </a>
                       );
                     })}
@@ -1046,12 +1078,12 @@ export function NodeInspector({
                 )}
 
                 {/* Live Execution Logs */}
-                <div className="space-y-1">
-                  <div className="flex items-center gap-1.5 text-[11px] font-bold text-[#1C1917]">
-                    <Terminal className="h-3.5 w-3.5 text-[#92400E]" />
+                <div className="space-y-1.5">
+                  <div className="flex items-center gap-2 text-sm font-bold text-[#0F172A]">
+                    <Terminal className="h-4 w-4 text-[#EA580C]" />
                     <span>Nhật ký thực thi ({execution.logs.length})</span>
                   </div>
-                  <div className="max-h-44 overflow-y-auto rounded-[8px] border border-[#E7E5E4] bg-[#F5F5F4] p-2.5 font-mono text-[10px] leading-relaxed text-[#1C1917]">
+                  <div className="max-h-52 overflow-y-auto rounded-[10px] border border-[#E2E8F0] bg-[#F8FAFC] p-3 font-mono text-[13.5px] leading-relaxed text-[#0F172A]">
                     {execution.logs.length === 0
                       ? 'Chưa có log...'
                       : execution.logs.map((line, i) => (
@@ -1063,22 +1095,22 @@ export function NodeInspector({
                 </div>
 
                 {/* Input / Output JSON */}
-                <div className="space-y-2">
+                <div className="space-y-3">
                   <div>
-                    <div className="mb-1 flex items-center gap-1 text-[11px] font-bold text-[#1C1917]">
-                      <FileJson className="h-3.5 w-3.5 text-[#15803D]" />
+                    <div className="mb-1.5 flex items-center gap-1.5 text-sm font-bold text-[#0F172A]">
+                      <FileJson className="h-4 w-4 text-[#047857]" />
                       <span>output_json</span>
                     </div>
-                    <pre className="max-h-48 overflow-auto rounded-[8px] border border-[#E7E5E4] bg-[#F5F5F4] p-2.5 font-mono text-[10px] leading-relaxed text-[#1C1917]">
+                    <pre className="max-h-56 overflow-auto rounded-[10px] border border-[#E2E8F0] bg-[#F8FAFC] p-3 font-mono text-[13.5px] leading-relaxed text-[#0F172A]">
                       {JSON.stringify(execution.outputJson ?? {}, null, 2)}
                     </pre>
                   </div>
                   <div>
-                    <div className="mb-1 flex items-center gap-1 text-[11px] font-bold text-[#78716C]">
-                      <FileJson className="h-3.5 w-3.5 text-[#78716C]" />
+                    <div className="mb-1.5 flex items-center gap-1.5 text-sm font-bold text-[#475569]">
+                      <FileJson className="h-4 w-4 text-[#64748B]" />
                       <span>input_json</span>
                     </div>
-                    <pre className="max-h-36 overflow-auto rounded-[8px] border border-[#E7E5E4] bg-[#F5F5F4] p-2.5 font-mono text-[10px] leading-relaxed text-[#1C1917]">
+                    <pre className="max-h-44 overflow-auto rounded-[10px] border border-[#E2E8F0] bg-[#F8FAFC] p-3 font-mono text-[13.5px] leading-relaxed text-[#0F172A]">
                       {JSON.stringify(execution.inputJson ?? {}, null, 2)}
                     </pre>
                   </div>

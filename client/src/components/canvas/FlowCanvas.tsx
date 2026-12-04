@@ -101,10 +101,10 @@ export function validateDagKahn(nodes: WorkflowNode[], edges: WorkflowEdge[]): {
 export function autoLayoutWithDagre(graph: WorkflowGraph): WorkflowGraph {
   const g = new dagre.graphlib.Graph();
   g.setDefaultEdgeLabel(() => ({}));
-  g.setGraph({ rankdir: 'LR', nodesep: 68, ranksep: 96, marginx: 36, marginy: 36 });
+  g.setGraph({ rankdir: 'LR', nodesep: 44, ranksep: 64, marginx: 32, marginy: 32 });
 
-  const nodeWidth = 250;
-  const nodeHeight = 108;
+  const nodeWidth = 300;
+  const nodeHeight = 136;
 
   for (const node of graph.nodes) {
     g.setNode(node.id, { width: nodeWidth, height: nodeHeight });
@@ -145,8 +145,8 @@ function buildRfNodes(
       id: n.id,
       type: 'customVideoNode',
       position: prev?.dragging ? prev.position : n.position,
-      initialWidth: 246,
-      initialHeight: 108,
+      initialWidth: 296,
+      initialHeight: 132,
       selected: n.id === selectedNodeId,
       data: {
         nodeType: n.type,
@@ -172,12 +172,12 @@ function buildRfEdges(
       srcExec?.status === 'completed' &&
       (!e.sourceHandle || !srcExec.branchTaken || srcExec.branchTaken === e.sourceHandle);
     const stroke = isEscalate
-      ? '#D97706'
+      ? '#F59E0B'
       : isPass
-        ? '#16A34A'
+        ? '#10B981'
         : isTaken
-          ? '#92400E'
-          : '#78716C';
+          ? '#FF5A1F'
+          : '#64748B';
     return {
       id: e.id,
       source: e.source,
@@ -188,14 +188,14 @@ function buildRfEdges(
       animated: srcExec?.status === 'running' || (isTaken && activeRunStatus === 'running'),
       style: {
         stroke,
-        strokeWidth: isTaken ? 2.4 : 1.9,
+        strokeWidth: isTaken ? 2.6 : 2.1,
         strokeDasharray: isEscalate ? '6 3' : undefined,
       },
       markerEnd: {
         type: MarkerType.ArrowClosed,
         color: stroke,
-        width: 16,
-        height: 16,
+        width: 18,
+        height: 18,
       },
     };
   });
@@ -267,7 +267,7 @@ function FlowCanvasInner({
   // Refit view cleanly whenever switching between Workflows (C1/C2/C3/C4/C5/C6)
   useEffect(() => {
     const timer = window.setTimeout(() => {
-      void fitView({ padding: 0.16, maxZoom: 1, duration: 220 });
+      void fitView({ padding: 0.1, maxZoom: 1.15, duration: 220 });
     }, 60);
     return () => window.clearTimeout(timer);
   }, [workflow.id, fitView]);
@@ -363,7 +363,7 @@ function FlowCanvasInner({
     const laidOut = autoLayoutWithDagre(graph);
     onGraphChange(laidOut);
     window.setTimeout(() => {
-      void fitView({ padding: 0.16, maxZoom: 1, duration: 260 });
+      void fitView({ padding: 0.1, maxZoom: 1.15, duration: 260 });
     }, 60);
   };
 
@@ -381,46 +381,46 @@ function FlowCanvasInner({
   };
 
   return (
-    <div className="flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden bg-[#FFFBEB]">
+    <div className="flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden bg-transparent">
       {/* Studio Canvas Toolbar */}
-      <div className="flex shrink-0 flex-wrap items-center justify-between gap-2 border-b border-[#E7E5E4] bg-[#FFFBEB] px-3.5 py-2">
-        <div className="flex min-w-0 items-center gap-2.5">
-          <span className="shrink-0 rounded-[4px] bg-[#92400E] px-2 py-0.5 font-mono text-xs font-bold text-white shadow-[0_1px_3px_rgba(146,64,14,0.12)]">
+      <div className="flex shrink-0 flex-wrap items-center justify-between gap-3 border-b border-[#E2E8F0] bg-white/82 px-5 py-3 backdrop-blur-lg">
+        <div className="flex min-w-0 items-center gap-3">
+          <span className="shrink-0 rounded-[6px] bg-gradient-to-b from-[#FF5A1F] to-[#EA580C] px-2.5 py-1 font-mono text-sm font-bold text-white shadow-[0_2px_6px_rgba(234,88,12,0.28)]">
             {workflow.caseId}
           </span>
           <div className="min-w-0">
-            <div className="font-display truncate text-sm leading-tight text-[#1C1917]">
+            <div className="font-display truncate text-base font-bold leading-tight text-[#0F172A]">
               {workflow.name}
             </div>
-            <div className="mt-0.5 flex items-center gap-2 font-mono text-[10px] text-[#78716C] tabular-nums">
+            <div className="mt-0.5 flex items-center gap-2 font-mono text-[13px] text-[#475569] tabular-nums">
               <span>{graph.nodes.length} node</span>
               <span>·</span>
               <span>{graph.edges.length} cạnh</span>
               {workflow.upstreamRefAttached && (
-                <span className="rounded-[4px] bg-[#84CC16]/18 px-1.5 py-0.5 font-semibold text-[#3F6212]">
+                <span className="rounded-[5px] border border-[#A7F3D0] bg-[#ECFDF5] px-2 py-0.5 font-semibold text-[#047857]">
                   +#14 Ref DNA
                 </span>
               )}
-              {dirty && <span className="font-semibold text-[#B45309]">Chưa lưu</span>}
+              {dirty && <span className="font-semibold text-[#C2410C]">Chưa lưu</span>}
             </div>
           </div>
         </div>
 
-        <div className="flex flex-wrap items-center gap-1.5">
+        <div className="flex flex-wrap items-center gap-2">
           {/* Live SSE indicator */}
           {activeRun && (
             <div
-              className={`inline-flex items-center gap-1.5 rounded-[4px] border px-2 py-1 font-mono text-[11px] font-semibold whitespace-nowrap ${
+              className={`inline-flex items-center gap-2 rounded-[8px] border px-3 py-1.5 font-mono text-[13px] font-semibold whitespace-nowrap ${
                 activeRun.status === 'paused_human'
-                  ? 'border-[#D97706]/35 bg-[#D97706]/12 text-[#B45309]'
+                  ? 'border-[#FED7AA] bg-[#FFF7ED] text-[#C2410C]'
                   : activeRun.status === 'completed'
-                    ? 'border-[#16A34A]/35 bg-[#16A34A]/12 text-[#15803D]'
+                    ? 'border-[#A7F3D0] bg-[#ECFDF5] text-[#047857]'
                     : activeRun.status === 'failed'
-                      ? 'border-[#DC2626]/35 bg-[#DC2626]/12 text-[#DC2626]'
-                      : 'border-[#0284C7]/35 bg-[#0284C7]/12 text-[#0369A1]'
+                      ? 'border-[#FECACA] bg-[#FEF2F2] text-[#DC2626]'
+                      : 'border-[#BAE6FD] bg-[#F0F9FF] text-[#0369A1]'
               }`}
             >
-              <Radio className={`h-3 w-3 ${sseConnected ? 'animate-pulse' : ''}`} />
+              <Radio className={`h-4 w-4 ${sseConnected ? 'animate-pulse' : ''}`} />
               <span>Run {activeRun.id.slice(0, 8)}</span>
               <span>· {activeRun.status}</span>
             </div>
@@ -430,9 +430,9 @@ function FlowCanvasInner({
             <button
               type="button"
               onClick={() => navigateTo('/bridge', { runId: activeRun.id })}
-              className="inline-flex shrink-0 items-center gap-1.5 whitespace-nowrap rounded-[8px] border border-[#D97706]/40 bg-[#D97706]/14 px-2.5 py-1.5 text-xs font-semibold text-[#B45309] transition-colors hover:bg-[#D97706]/22"
+              className="inline-flex shrink-0 cursor-pointer items-center gap-2 whitespace-nowrap rounded-[8px] border border-[#FED7AA] bg-[#FFF7ED] px-3.5 py-2 text-sm font-semibold text-[#C2410C] transition-colors hover:border-[#FDBA74] hover:bg-[#FFEDD5]"
             >
-              <Clapperboard className="h-3.5 w-3.5" />
+              <Clapperboard className="h-4 w-4" />
               <span>Mở /bridge duyệt</span>
             </button>
           )}
@@ -440,9 +440,9 @@ function FlowCanvasInner({
           <button
             type="button"
             onClick={handleAutoLayout}
-            className="inline-flex shrink-0 items-center gap-1.5 whitespace-nowrap rounded-[8px] border border-[#E7E5E4] bg-white px-2.5 py-1.5 text-xs font-semibold text-[#1C1917] shadow-[0_1px_3px_rgba(146,64,14,0.06)] transition-colors hover:border-[#92400E] hover:text-[#92400E]"
+            className="btn-secondary min-h-[38px] shrink-0 whitespace-nowrap px-3.5 py-1.5 text-sm font-semibold"
           >
-            <LayoutGrid className="h-3.5 w-3.5 text-[#92400E]" />
+            <LayoutGrid className="h-4 w-4 text-[#EA580C]" />
             <span>Auto-Layout</span>
           </button>
 
@@ -450,18 +450,18 @@ function FlowCanvasInner({
             type="button"
             onClick={onSave}
             disabled={saving || !kahn.valid}
-            className="inline-flex shrink-0 items-center gap-1.5 whitespace-nowrap rounded-[8px] border border-[#E7E5E4] bg-white px-2.5 py-1.5 text-xs font-semibold text-[#1C1917] shadow-[0_1px_3px_rgba(146,64,14,0.06)] transition-colors hover:border-[#92400E] hover:text-[#92400E] disabled:cursor-not-allowed disabled:opacity-50"
+            className="btn-secondary min-h-[38px] shrink-0 whitespace-nowrap px-3.5 py-1.5 text-sm font-semibold"
           >
-            <Save className="h-3.5 w-3.5 text-[#16A34A]" />
+            <Save className="h-4 w-4 text-[#10B981]" />
             <span>{saving ? 'Đang lưu...' : 'Lưu đồ thị'}</span>
           </button>
 
           <button
             type="button"
             onClick={onOpenN8nModal}
-            className="btn-secondary inline-flex shrink-0 items-center gap-1.5 whitespace-nowrap px-2.5 py-1.5 text-xs font-semibold"
+            className="btn-secondary min-h-[38px] shrink-0 whitespace-nowrap px-3.5 py-1.5 text-sm font-semibold"
           >
-            <Download className="h-3.5 w-3.5" />
+            <Download className="h-4 w-4" />
             <span>Xuất n8n JSON</span>
           </button>
 
@@ -469,9 +469,9 @@ function FlowCanvasInner({
             type="button"
             disabled={!kahn.valid}
             onClick={onOpenRunModal}
-            className="btn-primary inline-flex shrink-0 items-center gap-1.5 whitespace-nowrap px-3 py-1.5 text-xs font-semibold"
+            className="btn-primary min-h-[38px] shrink-0 whitespace-nowrap px-4 py-1.5 text-sm font-semibold"
           >
-            <Play className="h-3.5 w-3.5 fill-current" />
+            <Play className="h-4 w-4 fill-current" />
             <span>Chạy Case {workflow.caseId}</span>
           </button>
         </div>
@@ -479,30 +479,35 @@ function FlowCanvasInner({
 
       {/* Kahn Cycle Validator Banner */}
       {!kahn.valid ? (
-        <div className="flex shrink-0 items-center gap-2 border-b border-[#DC2626]/30 bg-[#DC2626]/10 px-3.5 py-2 text-xs text-[#991B1B]">
-          <AlertOctagon className="h-4 w-4 shrink-0 text-[#DC2626]" />
+        <div className="flex shrink-0 items-center gap-2.5 border-b border-[#FECACA] bg-[#FEF2F2]/95 px-5 py-2.5 text-sm text-[#DC2626] backdrop-blur-sm">
+          <AlertOctagon className="h-5 w-5 shrink-0 text-[#EF4444]" />
           <span>
-            <strong>Kahn Cycle Validator phát hiện vòng lặp (DAG bị chặn):</strong> Đồ thị có chu trình tại node{' '}
-            <code className="font-mono font-semibold text-[#DC2626]">{kahn.cycleNodeIds.join(', ')}</code>. Hãy xóa cạnh nối ngược (retry dùng{' '}
-            <code className="font-mono">retryPolicy</code> nội bộ, không nối vòng trên DAG).
+            <strong>Kahn Cycle Validator phát hiện vòng lặp (DAG bị chặn):</strong> Đồ thị có chu
+            trình tại node{' '}
+            <code className="font-mono font-bold text-[#DC2626]">
+              {kahn.cycleNodeIds.join(', ')}
+            </code>
+            . Hãy xóa cạnh nối ngược (retry dùng <code className="font-mono">retryPolicy</code> nội
+            bộ, không nối vòng trên DAG).
           </span>
         </div>
       ) : (
-        <div className="flex shrink-0 items-center justify-between border-b border-[#E7E5E4] bg-[#FEF3C7]/45 px-3.5 py-1.5 text-[11px] text-[#78716C]">
-          <span className="flex items-center gap-1.5 font-semibold text-[#15803D]">
-            <CheckCircle2 className="h-3.5 w-3.5 text-[#16A34A]" />
+        <div className="flex shrink-0 items-center justify-between border-b border-[#E2E8F0] bg-white/65 px-5 py-2 text-[13.5px] text-[#475569] backdrop-blur-sm">
+          <span className="flex items-center gap-2 font-semibold text-[#047857]">
+            <CheckCircle2 className="h-4 w-4 text-[#10B981]" />
             Kahn DAG Acyclic hợp lệ ({graph.nodes.length} node)
           </span>
-          <span className="hidden text-[#78716C] md:inline">
-            Bấm vào bất kỳ node nào để mở Cấu hình, Prompt Validator/Auto-Repair Diff &amp; Live I/O Logs
+          <span className="hidden text-[#475569] md:inline">
+            Bấm vào bất kỳ node nào để mở Cấu hình, Prompt Validator/Auto-Repair Diff &amp; Live I/O
+            Logs
           </span>
         </div>
       )}
 
-      {/* React Flow Viewport — Explicit non-zero dimensions guaranteed */}
+      {/* React Flow Viewport — Explicit non-zero dimensions guaranteed over transparent aurora */}
       <div
         ref={wrapperRef}
-        className="relative min-h-[540px] w-full flex-1"
+        className="relative min-h-[540px] w-full flex-1 bg-transparent"
         style={{ width: '100%', height: '100%', minHeight: 540 }}
         onDragOver={handleDragOver}
         onDrop={handleDrop}
@@ -517,26 +522,31 @@ function FlowCanvasInner({
           onNodeClick={(_, node) => onSelectNode(node.id)}
           onPaneClick={() => onSelectNode(null)}
           fitView
-          fitViewOptions={{ padding: 0.16, maxZoom: 1 }}
-          minZoom={0.25}
-          maxZoom={1.7}
+          fitViewOptions={{ padding: 0.1, maxZoom: 1.15 }}
+          minZoom={0.3}
+          maxZoom={1.75}
           colorMode="light"
           deleteKeyCode={['Backspace', 'Delete']}
         >
-          <Background variant={BackgroundVariant.Dots} gap={22} size={1.4} color="#D6D3D1" />
+          <Background
+            variant={BackgroundVariant.Dots}
+            gap={24}
+            size={1.4}
+            color="rgba(148, 163, 184, 0.42)"
+          />
           <Controls showInteractive={false} />
           <MiniMap
             nodeColor={(n) => {
               const data = n.data as FlowNodeData | undefined;
-              if (!data) return '#A8A29E';
-              if (data.execution?.status === 'running') return '#0284C7';
-              if (data.execution?.status === 'paused_human') return '#D97706';
-              if (data.execution?.status === 'completed') return '#16A34A';
-              if (data.execution?.status === 'failed') return '#DC2626';
+              if (!data) return '#94A3B8';
+              if (data.execution?.status === 'running') return '#0EA5E9';
+              if (data.execution?.status === 'paused_human') return '#FF5A1F';
+              if (data.execution?.status === 'completed') return '#10B981';
+              if (data.execution?.status === 'failed') return '#EF4444';
               const grp = NODE_CATALOG[data.nodeType]?.group;
-              return grp ? WARM_GROUP_ACCENT[grp].stroke : '#92400E';
+              return grp ? WARM_GROUP_ACCENT[grp].stroke : '#EA580C';
             }}
-            maskColor="rgba(254, 243, 199, 0.58)"
+            maskColor="rgba(248, 250, 252, 0.62)"
           />
         </ReactFlow>
       </div>

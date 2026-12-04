@@ -148,46 +148,70 @@ export function AppShell({ children }: AppShellProps): React.ReactElement {
   const meta = ROUTE_TITLES[route.path];
 
   return (
-    <div className="flex h-screen w-screen overflow-hidden bg-[#FEF3C7] text-[#1C1917]">
-      {/* Left Navigation Rail */}
+    <div className="dss-aurora-canvas relative flex h-screen w-screen overflow-hidden text-[#0F172A]">
+      {/* Persistent GPU-composited Warm Silk Orange-Apricot Aurora shimmer */}
+      <div aria-hidden="true" className="dss-aurora-shimmer" />
+
+      {/* Left Frosted Glass Navigation Rail */}
       <aside
-        className={`flex shrink-0 flex-col border-r border-[#E7E5E4] bg-[#FFFBEB] shadow-[0_2px_8px_rgba(146,64,14,0.06)] transition-[width] duration-200 ${
-          collapsed ? 'w-[68px]' : 'w-[248px]'
+        className={`sidebar-glass relative z-20 flex shrink-0 flex-col transition-[width] duration-200 ease-out ${
+          collapsed ? 'w-[76px]' : 'w-72'
         }`}
       >
         {/* Brand Header */}
-        <div className="flex h-13 items-center justify-between border-b border-[#E7E5E4] px-3">
+        <div
+          className={`flex h-16 shrink-0 items-center border-b border-[#E2E8F0]/85 ${
+            collapsed ? 'justify-center gap-1 px-2' : 'justify-between px-4'
+          }`}
+        >
           <button
             type="button"
             onClick={() => navigateTo('/cases')}
-            className="flex min-w-0 items-center gap-2.5 text-left"
+            className="flex min-w-0 cursor-pointer items-center gap-3 text-left"
           >
-            <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-[8px] bg-[#92400E] text-[#FFFBEB] shadow-[0_1px_3px_rgba(146,64,14,0.16)]">
-              <Film className="h-4 w-4" />
+            <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-[10px] bg-gradient-to-b from-[#FF5A1F] to-[#EA580C] text-white shadow-[0_3px_10px_rgba(255,90,31,0.34)]">
+              <Film className="h-5 w-5" />
             </div>
             {!collapsed && (
               <div className="min-w-0">
-                <div className="font-display truncate text-[15px] leading-tight text-[#1C1917]">
+                <div className="font-display truncate text-[1.125rem] font-bold leading-tight tracking-[-0.025em] text-[#0F172A]">
                   FlowForge Studio
                 </div>
-                <div className="truncate font-mono text-[10px] text-[#78716C]">
+                <div className="font-mono-tech truncate text-[13px] font-semibold text-[#C2410C]">
                   NLE · Google Flow 2026
                 </div>
               </div>
             )}
           </button>
-          <button
-            type="button"
-            onClick={() => setCollapsed((c) => !c)}
-            title={collapsed ? 'Mở rộng thanh bên' : 'Thu gọn thanh bên'}
-            className="rounded-[8px] p-1.5 text-[#78716C] transition-colors hover:bg-[#FEF3C7] hover:text-[#92400E]"
-          >
-            {collapsed ? <PanelLeftOpen className="h-4 w-4" /> : <PanelLeftClose className="h-4 w-4" />}
-          </button>
+          {!collapsed && (
+            <button
+              type="button"
+              onClick={() => setCollapsed(true)}
+              title="Thu gọn thanh bên"
+              aria-label="Thu gọn thanh bên"
+              className="inline-flex shrink-0 cursor-pointer items-center justify-center rounded-[8px] border border-[#FED7AA] bg-[#FFF7ED] p-2 text-[#C2410C] transition-colors hover:border-[#FF5A1F] hover:bg-[#FFEDD5]"
+            >
+              <PanelLeftClose className="h-4 w-4" />
+            </button>
+          )}
         </div>
 
         {/* Navigation Links */}
-        <nav className="flex-1 space-y-5 overflow-y-auto px-2.5 py-3.5">
+        <nav aria-label="Điều hướng chính" className="flex-1 space-y-5 overflow-y-auto px-3 py-4">
+          {collapsed && (
+            <div className="flex justify-center pb-1">
+              <button
+                type="button"
+                onClick={() => setCollapsed(false)}
+                title="Mở rộng thanh bên"
+                aria-label="Mở rộng thanh bên"
+                className="inline-flex cursor-pointer items-center justify-center rounded-[8px] border border-[#FED7AA] bg-[#FFF7ED] p-2 text-[#C2410C] transition-colors hover:border-[#FF5A1F] hover:bg-[#FFEDD5]"
+              >
+                <PanelLeftOpen className="h-4 w-4" />
+              </button>
+            </div>
+          )}
+
           {(
             [
               { id: 'workflow', label: 'Thiết kế & Điều phối' },
@@ -198,9 +222,9 @@ export function AppShell({ children }: AppShellProps): React.ReactElement {
           ).map((section) => {
             const items = NAV_ITEMS.filter((item) => item.group === section.id);
             return (
-              <div key={section.id} className="space-y-1">
+              <div key={section.id} className="space-y-1.5">
                 {!collapsed && (
-                  <div className="px-2.5 pb-1 text-[11px] font-semibold tracking-wide text-[#78716C]">
+                  <div className="font-mono-tech px-3 pb-1 text-[13px] font-bold uppercase tracking-[0.06em] text-[#64748B]">
                     {section.label}
                   </div>
                 )}
@@ -214,29 +238,33 @@ export function AppShell({ children }: AppShellProps): React.ReactElement {
                       type="button"
                       onClick={() => navigateTo(item.path)}
                       title={collapsed ? `${item.label} — ${item.shortDesc}` : undefined}
-                      className={`group relative flex w-full items-center gap-2.5 rounded-[8px] px-2.5 py-2 text-left transition-colors ${
+                      className={`group relative flex w-full cursor-pointer items-center rounded-[10px] text-left transition-all ${
+                        collapsed ? 'justify-center px-2 py-3' : 'gap-3 px-3.5 py-2.5'
+                      } ${
                         active
-                          ? 'border border-[#92400E]/20 bg-[#92400E]/[0.08] text-[#92400E] shadow-[0_1px_3px_rgba(146,64,14,0.06)]'
-                          : 'border border-transparent text-[#1C1917]/80 hover:bg-[#FEF3C7]/65 hover:text-[#1C1917]'
+                          ? 'bg-[#FFF7ED] font-semibold text-[#C2410C] shadow-[inset_3px_0_0_#FF5A1F] ring-1 ring-[#FED7AA]/85'
+                          : 'text-[#475569] hover:bg-[#FFF7ED]/80 hover:text-[#0F172A]'
                       }`}
                     >
                       <Icon
-                        className={`h-4 w-4 shrink-0 ${
-                          active ? 'text-[#92400E]' : 'text-[#78716C] group-hover:text-[#92400E]'
+                        className={`h-5 w-5 shrink-0 transition-colors ${
+                          active
+                            ? 'text-[#EA580C]'
+                            : 'text-[#64748B] group-hover:text-[#0F172A]'
                         }`}
                       />
                       {!collapsed && (
                         <div className="min-w-0 flex-1">
                           <div className="flex items-center justify-between gap-2">
                             <span
-                              className={`truncate text-[13px] ${
-                                active ? 'font-bold' : 'font-semibold'
+                              className={`truncate text-[15px] ${
+                                active ? 'font-bold text-[#C2410C]' : 'font-semibold'
                               }`}
                             >
                               {item.label}
                             </span>
                             {showPausedBadge && (
-                              <span className="inline-flex items-center rounded-[4px] bg-[#D97706]/15 px-1.5 py-0.5 font-mono text-[10px] font-semibold text-[#B45309] tabular-nums">
+                              <span className="chip-warning px-2 py-0.5 font-mono text-[13px] font-bold tabular-nums">
                                 {pausedCount}
                               </span>
                             )}
@@ -244,7 +272,7 @@ export function AppShell({ children }: AppShellProps): React.ReactElement {
                         </div>
                       )}
                       {collapsed && showPausedBadge && (
-                        <span className="absolute top-1.5 right-1.5 h-2 w-2 rounded-full bg-[#D97706]" />
+                        <span className="pulse-dot-orange absolute top-2 right-2 h-2.5 w-2.5 rounded-full bg-[#FF5A1F]" />
                       )}
                     </button>
                   );
@@ -255,50 +283,63 @@ export function AppShell({ children }: AppShellProps): React.ReactElement {
         </nav>
 
         {/* Bottom Environment Footnote */}
-        <div className="border-t border-[#E7E5E4] p-2.5">
+        <div className="border-t border-[#E2E8F0]/85 p-3">
           {!collapsed ? (
-            <div className="rounded-[8px] border border-[#E7E5E4] bg-white p-2.5 text-[11px] shadow-[0_1px_3px_rgba(146,64,14,0.06)]">
-              <div className="flex items-center justify-between">
-                <span className="font-medium text-[#78716C]">Động cơ thực thi</span>
+            <div className="sb-footer p-3.5 text-[13.5px]">
+              <div className="flex items-center justify-between gap-2">
+                <span className="flex items-center gap-2 font-semibold text-[#475569]">
+                  <span
+                    className={`h-2.5 w-2.5 shrink-0 rounded-full ${
+                      isLiveConfigured
+                        ? 'pulse-dot-green bg-[#10B981]'
+                        : 'pulse-dot-orange bg-[#FF5A1F]'
+                    }`}
+                  />
+                  <span>Động cơ</span>
+                </span>
                 <span
-                  className={`font-mono text-[10px] font-semibold ${
-                    isLiveConfigured ? 'text-[#15803D]' : 'text-[#92400E]'
+                  className={`font-mono-tech text-[13px] font-bold ${
+                    isLiveConfigured ? 'text-[#047857]' : 'text-[#C2410C]'
                   }`}
                 >
-                  {isLiveConfigured ? 'LIVE + DRY-RUN' : 'DRY-RUN + FFMPEG'}
+                  {isLiveConfigured ? 'LIVE + DRY' : 'DRY-RUN'}
                 </span>
               </div>
-              <div className="mt-1.5 flex items-center justify-between text-[#78716C]">
-                <span>Track A (AI Studio)</span>
-                <span
-                  className={
-                    health?.tracks.geminiApiConfigured
-                      ? 'font-semibold text-[#15803D]'
-                      : 'text-[#78716C]'
-                  }
-                >
-                  {health?.tracks.geminiApiConfigured ? 'Đã cấu hình' : 'Chưa nhập'}
-                </span>
-              </div>
-              <div className="mt-0.5 flex items-center justify-between text-[#78716C]">
-                <span>Track B (Vertex Veo)</span>
-                <span
-                  className={
-                    health?.tracks.vertexApiConfigured
-                      ? 'font-semibold text-[#15803D]'
-                      : 'text-[#78716C]'
-                  }
-                >
-                  {health?.tracks.vertexApiConfigured ? 'Đã cấu hình' : 'Chưa nhập'}
-                </span>
+              <div className="mt-2.5 space-y-1 border-t border-[#E2E8F0]/80 pt-2.5 text-[13.5px]">
+                <div className="flex items-center justify-between gap-2 text-[#475569]">
+                  <span>Track A (AI Studio)</span>
+                  <span
+                    className={
+                      health?.tracks.geminiApiConfigured
+                        ? 'font-semibold text-[#047857]'
+                        : 'font-medium text-[#64748B]'
+                    }
+                  >
+                    {health?.tracks.geminiApiConfigured ? 'Sẵn sàng' : 'Chưa nhập'}
+                  </span>
+                </div>
+                <div className="flex items-center justify-between gap-2 text-[#475569]">
+                  <span>Track B (Vertex Veo)</span>
+                  <span
+                    className={
+                      health?.tracks.vertexApiConfigured
+                        ? 'font-semibold text-[#047857]'
+                        : 'font-medium text-[#64748B]'
+                    }
+                  >
+                    {health?.tracks.vertexApiConfigured ? 'Sẵn sàng' : 'Chưa nhập'}
+                  </span>
+                </div>
               </div>
             </div>
           ) : (
-            <div className="flex justify-center">
+            <div className="flex justify-center py-1">
               <div
                 title={isLiveConfigured ? 'Live API đã cấu hình' : 'Dry-Run + Local FFmpeg'}
-                className={`h-2.5 w-2.5 rounded-full ${
-                  isLiveConfigured ? 'bg-[#16A34A]' : 'bg-[#92400E]'
+                className={`h-3 w-3 rounded-full ${
+                  isLiveConfigured
+                    ? 'pulse-dot-green bg-[#10B981]'
+                    : 'pulse-dot-orange bg-[#FF5A1F]'
                 }`}
               />
             </div>
@@ -306,46 +347,46 @@ export function AppShell({ children }: AppShellProps): React.ReactElement {
         </div>
       </aside>
 
-      {/* Main Content Area */}
-      <div className="flex min-w-0 flex-1 flex-col overflow-hidden">
-        {/* Top Status Bar */}
-        <header className="flex h-13 shrink-0 items-center justify-between gap-4 border-b border-[#E7E5E4] bg-[#FFFBEB] px-5 shadow-[0_1px_3px_rgba(146,64,14,0.05)]">
-          <div className="min-w-0">
-            <div className="flex items-baseline gap-2.5">
-              <h1 className="font-display truncate text-[16px] text-[#1C1917]">{meta.title}</h1>
-              <span className="hidden truncate text-xs text-[#78716C] xl:inline">
-                {meta.subtitle}
-              </span>
-            </div>
+      {/* Main Content Area — 100% Full-Bleed Width (Zero Narrow Wrappers) */}
+      <div className="relative z-10 flex min-w-0 flex-1 flex-col overflow-hidden">
+        {/* Top Frosted Status Bar */}
+        <header className="header-glass flex h-16 shrink-0 items-center justify-between gap-4 px-6 xl:px-8">
+          <div className="min-w-0 flex-1">
+            <h1 className="font-display truncate text-xl font-bold leading-tight tracking-[-0.025em] text-[#0F172A]">
+              {meta.title}
+            </h1>
+            <p className="hidden truncate text-sm font-medium text-[#475569] lg:block">
+              {meta.subtitle}
+            </p>
           </div>
 
-          <div className="flex shrink-0 items-center gap-2">
+          <div className="flex shrink-0 items-center gap-2.5">
             {/* Dry-Run vs Live pill */}
             <button
               type="button"
               onClick={() => navigateTo('/settings')}
-              className={`inline-flex shrink-0 items-center gap-1.5 whitespace-nowrap rounded-[8px] border px-2.5 py-1 text-xs font-semibold transition-colors ${
+              className={`inline-flex shrink-0 cursor-pointer items-center gap-2 whitespace-nowrap rounded-[8px] border px-3.5 py-2 text-sm font-semibold transition-all ${
                 isLiveConfigured
-                  ? 'border-[#16A34A]/30 bg-[#16A34A]/10 text-[#15803D] hover:bg-[#16A34A]/15'
-                  : 'border-[#92400E]/25 bg-[#FEF3C7] text-[#92400E] hover:bg-[#92400E]/10'
+                  ? 'border-[#A7F3D0] bg-[#ECFDF5] text-[#047857] hover:bg-[#D1FAE5]'
+                  : 'border-[#FED7AA] bg-[#FFF7ED] text-[#C2410C] hover:border-[#FDBA74] hover:bg-[#FFEDD5]'
               }`}
             >
-              <Activity className="h-3.5 w-3.5" />
+              <Activity className="h-4 w-4" />
               <span>{isLiveConfigured ? 'Live API sẵn sàng' : 'Chế độ Dry-Run'}</span>
             </button>
 
-            {/* FFmpeg Health Badge (Sparing Sage positive accent + accessible dark olive ink) */}
+            {/* FFmpeg Health Badge */}
             <button
               type="button"
               onClick={() => navigateTo('/settings')}
-              className={`hidden shrink-0 items-center gap-1.5 whitespace-nowrap rounded-[8px] border px-2.5 py-1 font-mono text-[11px] font-semibold transition-colors sm:inline-flex ${
+              className={`hidden shrink-0 cursor-pointer items-center gap-2 whitespace-nowrap rounded-[8px] border px-3.5 py-2 font-mono text-[13.5px] font-semibold transition-all sm:inline-flex ${
                 health?.ffmpegAvailable
-                  ? 'border-[#84CC16]/40 bg-[#84CC16]/18 text-[#3F6212] hover:bg-[#84CC16]/25'
-                  : 'border-[#D97706]/30 bg-[#D97706]/12 text-[#B45309] hover:bg-[#D97706]/18'
+                  ? 'border-[#A7F3D0] bg-[#ECFDF5] text-[#047857] hover:bg-[#D1FAE5]'
+                  : 'border-[#FDE68A] bg-[#FEFCE8] text-[#B45309] hover:bg-[#FEF9C3]'
               }`}
               title={health?.ffmpegVersion ?? 'Kiểm tra trạng thái FFmpeg'}
             >
-              <Cpu className="h-3.5 w-3.5" />
+              <Cpu className="h-4 w-4" />
               <span>
                 {health?.ffmpegAvailable
                   ? `FFmpeg ${health.ffmpegVersion?.match(/\d+\.\d+(\.\d+)?/)?.[0] ?? 'OK'}`
@@ -357,16 +398,16 @@ export function AppShell({ children }: AppShellProps): React.ReactElement {
             <button
               type="button"
               onClick={() => navigateTo('/bridge')}
-              className={`inline-flex shrink-0 items-center gap-1.5 whitespace-nowrap rounded-[8px] border px-2.5 py-1 text-xs font-semibold transition-colors ${
+              className={`inline-flex shrink-0 cursor-pointer items-center gap-2 whitespace-nowrap rounded-[8px] border px-3.5 py-2 text-sm font-semibold transition-all ${
                 pausedCount > 0
-                  ? 'border-[#D97706]/40 bg-[#D97706]/12 text-[#B45309] hover:bg-[#D97706]/20'
-                  : 'border-[#E7E5E4] bg-white text-[#78716C] hover:border-[#92400E]/35 hover:text-[#1C1917]'
+                  ? 'border-[#FDE68A] bg-[#FEFCE8] text-[#B45309] hover:bg-[#FEF9C3]'
+                  : 'border-[#E2E8F0] bg-white/90 text-[#475569] hover:border-[#FDBA74] hover:bg-[#FFF7ED] hover:text-[#C2410C]'
               }`}
             >
               {pausedCount > 0 ? (
-                <AlertTriangle className="h-3.5 w-3.5 text-[#D97706]" />
+                <AlertTriangle className="h-4 w-4 text-[#F59E0B]" />
               ) : (
-                <CheckCircle2 className="h-3.5 w-3.5 text-[#16A34A]" />
+                <CheckCircle2 className="h-4 w-4 text-[#10B981]" />
               )}
               <span className="tabular-nums">
                 {pausedCount > 0 ? `${pausedCount} chờ duyệt Gate/Bridge` : '0 chờ duyệt'}
@@ -375,10 +416,12 @@ export function AppShell({ children }: AppShellProps): React.ReactElement {
           </div>
         </header>
 
-        {/* Page Body (Dominant Warm Cream #FEF3C7 base) */}
+        {/* Page Body — Full-Bleed w-full flex-1 min-w-0 over DSS Aurora Canvas */}
         <main
-          className={`relative min-h-0 flex-1 bg-[#FEF3C7] ${
-            route.path === '/studio' ? 'flex flex-col overflow-hidden' : 'overflow-auto'
+          className={`relative min-h-0 w-full min-w-0 flex-1 ${
+            route.path === '/studio'
+              ? 'flex flex-col overflow-hidden'
+              : 'overflow-y-auto overflow-x-hidden px-6 py-6 xl:px-8'
           }`}
         >
           {children}
@@ -387,42 +430,45 @@ export function AppShell({ children }: AppShellProps): React.ReactElement {
 
       {/* Toast Viewport */}
       {toasts.length > 0 && (
-        <div className="pointer-events-none fixed right-4 bottom-4 z-50 flex w-88 max-w-[calc(100vw-2rem)] flex-col gap-2">
+        <div className="pointer-events-none fixed right-5 bottom-5 z-50 flex w-[420px] max-w-[calc(100vw-2.5rem)] flex-col gap-2.5">
           {toasts.map((toast) => {
             const toneStyles =
               toast.tone === 'success'
-                ? 'border-[#16A34A]/35 bg-white text-[#1C1917]'
+                ? 'border-[#A7F3D0] bg-white/95 text-[#0F172A]'
                 : toast.tone === 'warning'
-                  ? 'border-[#D97706]/40 bg-[#FFFBEB] text-[#1C1917]'
+                  ? 'border-[#FDE68A] bg-[#FFF7ED]/95 text-[#0F172A]'
                   : toast.tone === 'error'
-                    ? 'border-[#DC2626]/40 bg-white text-[#1C1917]'
-                    : 'border-[#0284C7]/35 bg-white text-[#1C1917]';
+                    ? 'border-[#FECACA] bg-white/95 text-[#0F172A]'
+                    : 'border-[#BAE6FD] bg-white/95 text-[#0F172A]';
             return (
               <div
                 key={toast.id}
-                className={`pointer-events-auto flex items-start gap-2.5 rounded-[12px] border px-3.5 py-3 shadow-[0_8px_32px_rgba(146,64,14,0.14)] ${toneStyles}`}
+                className={`pointer-events-auto flex items-start gap-3 rounded-[12px] border px-4 py-3.5 shadow-[0_12px_32px_rgba(15,23,42,0.14)] backdrop-blur-lg ${toneStyles}`}
               >
                 {toast.tone === 'error' ? (
-                  <ShieldAlert className="mt-0.5 h-4 w-4 shrink-0 text-[#DC2626]" />
+                  <ShieldAlert className="mt-0.5 h-5 w-5 shrink-0 text-[#EF4444]" />
                 ) : toast.tone === 'warning' ? (
-                  <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-[#D97706]" />
+                  <AlertTriangle className="mt-0.5 h-5 w-5 shrink-0 text-[#F59E0B]" />
                 ) : toast.tone === 'success' ? (
-                  <CheckCircle2 className="mt-0.5 h-4 w-4 shrink-0 text-[#16A34A]" />
+                  <CheckCircle2 className="mt-0.5 h-5 w-5 shrink-0 text-[#10B981]" />
                 ) : (
-                  <Info className="mt-0.5 h-4 w-4 shrink-0 text-[#0284C7]" />
+                  <Info className="mt-0.5 h-5 w-5 shrink-0 text-[#0EA5E9]" />
                 )}
                 <div className="min-w-0 flex-1">
-                  <div className="text-xs font-bold text-[#1C1917]">{toast.title}</div>
+                  <div className="text-sm font-bold text-[#0F172A]">{toast.title}</div>
                   {toast.description && (
-                    <div className="mt-0.5 text-[11px] text-[#78716C]">{toast.description}</div>
+                    <div className="mt-1 text-[13.5px] leading-snug text-[#475569]">
+                      {toast.description}
+                    </div>
                   )}
                 </div>
                 <button
                   type="button"
                   onClick={() => dismissToast(toast.id)}
-                  className="rounded-[6px] p-0.5 text-[#78716C] transition-colors hover:bg-[#F5F5F4] hover:text-[#1C1917]"
+                  aria-label="Đóng thông báo"
+                  className="cursor-pointer rounded-[6px] p-1 text-[#64748B] transition-colors hover:bg-[#FFF7ED] hover:text-[#C2410C]"
                 >
-                  <X className="h-3.5 w-3.5" />
+                  <X className="h-4 w-4" />
                 </button>
               </div>
             );

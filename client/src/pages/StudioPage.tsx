@@ -126,7 +126,7 @@ export function StudioPage(): React.ReactElement {
       id: `${nodeType}_${Date.now().toString(36)}`,
       type: nodeType,
       label: cat.label,
-      position: position ?? { x: maxX + 260, y: 140 },
+      position: position ?? { x: maxX + 340, y: 140 },
       config: { ...cat.defaultConfig },
     };
     handleGraphChange({
@@ -315,21 +315,22 @@ export function StudioPage(): React.ReactElement {
 
   if (!activeWorkflow || !currentGraph) {
     return (
-      <div className="flex h-full flex-col items-center justify-center gap-4 bg-[#FEF3C7] p-8 text-center">
-        <div className="max-w-md rounded-[12px] border border-[#E7E5E4] bg-white p-8 shadow-[0_4px_16px_rgba(146,64,14,0.10)]">
-          <div className="mx-auto flex h-12 w-12 items-center justify-center rounded-full bg-[#FEF3C7] text-[#92400E]">
-            <Compass className="h-6 w-6" />
+      <div className="flex h-full w-full flex-col items-center justify-center gap-4 bg-transparent p-8 text-center">
+        <div className="border-beam max-w-lg p-10">
+          <div className="mx-auto flex h-14 w-14 items-center justify-center rounded-2xl bg-gradient-to-b from-[#FF5A1F] to-[#EA580C] text-white shadow-[0_6px_18px_rgba(255,90,31,0.34)]">
+            <Compass className="h-7 w-7" />
           </div>
-          <h2 className="font-display mt-4 text-lg text-[#1C1917]">
+          <h2 className="font-display mt-5 text-xl font-bold text-[#0F172A]">
             Chưa có Workflow nào được chọn
           </h2>
-          <p className="mt-1.5 text-xs leading-relaxed text-[#78716C]">
-            Hãy vào thư viện 6 Pure Expert Cases để khởi tạo 1 Flow thuần khiết theo bài toán của bạn.
+          <p className="mt-2 text-[15px] leading-relaxed text-[#475569]">
+            Hãy vào thư viện 6 Pure Expert Cases để khởi tạo 1 Flow thuần khiết theo bài toán của
+            bạn.
           </p>
           <button
             type="button"
             onClick={() => navigateTo('/cases')}
-            className="btn-primary mt-5 inline-flex items-center gap-2 px-4 py-2 text-xs font-semibold"
+            className="btn-primary mt-6"
           >
             <Compass className="h-4 w-4" />
             <span>Mở thư viện /cases</span>
@@ -340,7 +341,7 @@ export function StudioPage(): React.ReactElement {
   }
 
   return (
-    <div className="flex h-full min-h-0 w-full flex-1 flex-col overflow-hidden bg-[#FEF3C7]">
+    <div className="flex h-full min-h-0 w-full flex-1 flex-col overflow-hidden bg-transparent">
       <div className="flex min-h-0 flex-1 overflow-hidden">
         <NodePalette
           workflows={workflows}
@@ -372,9 +373,9 @@ export function StudioPage(): React.ReactElement {
 
           {/* Compact Run History Strip */}
           {workflowRuns.length > 0 && (
-            <div className="flex items-center gap-2 overflow-x-auto border-t border-[#E7E5E4] bg-[#FFFBEB] px-3 py-1.5 text-[11px]">
-              <span className="flex shrink-0 items-center gap-1 font-medium text-[#78716C]">
-                <History className="h-3.5 w-3.5 text-[#92400E]" />
+            <div className="flex items-center gap-2.5 overflow-x-auto border-t border-[#E2E8F0] bg-white/82 px-4 py-2 text-[13.5px] backdrop-blur-lg">
+              <span className="flex shrink-0 items-center gap-1.5 font-semibold text-[#475569]">
+                <History className="h-4 w-4 text-[#EA580C]" />
                 Lịch sử Run:
               </span>
               {workflowRuns.slice(0, 8).map((r) => {
@@ -388,10 +389,10 @@ export function StudioPage(): React.ReactElement {
                         setActiveRunState(detail.run, detail.nodeExecutions);
                       });
                     }}
-                    className={`shrink-0 rounded-[4px] border px-2 py-0.5 font-mono text-[10px] font-semibold tabular-nums transition-colors ${
+                    className={`shrink-0 cursor-pointer rounded-[6px] border px-2.5 py-1 font-mono text-[13px] font-semibold tabular-nums transition-all ${
                       isSelected
-                        ? 'border-[#92400E] bg-[#92400E] text-white shadow-[0_1px_3px_rgba(146,64,14,0.12)]'
-                        : 'border-[#E7E5E4] bg-white text-[#1C1917] hover:border-[#92400E]/45 hover:bg-[#FEF3C7]/45'
+                        ? 'border-[#EA580C] bg-gradient-to-b from-[#FF5A1F] to-[#EA580C] text-white shadow-[0_2px_6px_rgba(234,88,12,0.28)]'
+                        : 'border-[#E2E8F0] bg-white text-[#0F172A] hover:border-[#FDBA74] hover:bg-[#FFF7ED] hover:text-[#C2410C]'
                     }`}
                   >
                     {r.id.slice(0, 8)} · {r.status} · ${r.totalEstimatedCostUsd.toFixed(2)}
