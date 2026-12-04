@@ -24,8 +24,11 @@ const SettingsPage = lazy(() =>
 
 function RouteLoader(): React.ReactElement {
   return (
-    <div className="flex h-full items-center justify-center p-10 text-xs text-slate-400">
-      Đang tải màn hình Studio...
+    <div className="flex h-full items-center justify-center bg-[#FEF3C7] p-10 text-xs font-medium text-[#78716C]">
+      <div className="flex items-center gap-2.5 rounded-[8px] border border-[#E7E5E4] bg-[#FFFBEB] px-4 py-2.5 shadow-[0_2px_8px_rgba(146,64,14,0.08)]">
+        <span className="h-2 w-2 animate-pulse rounded-full bg-[#92400E]" />
+        <span>Đang tải màn hình Studio...</span>
+      </div>
     </div>
   );
 }

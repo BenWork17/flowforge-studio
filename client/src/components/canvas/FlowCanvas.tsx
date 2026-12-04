@@ -39,7 +39,12 @@ import {
   type WorkflowRun,
 } from '@shared/index';
 import { navigateTo } from '@/lib/router';
-import { CustomVideoNode, type FlowCanvasNode, type FlowNodeData } from './CustomVideoNode';
+import {
+  CustomVideoNode,
+  WARM_GROUP_ACCENT,
+  type FlowCanvasNode,
+  type FlowNodeData,
+} from './CustomVideoNode';
 
 const nodeTypes = {
   customVideoNode: CustomVideoNode,
@@ -167,12 +172,12 @@ function buildRfEdges(
       srcExec?.status === 'completed' &&
       (!e.sourceHandle || !srcExec.branchTaken || srcExec.branchTaken === e.sourceHandle);
     const stroke = isEscalate
-      ? '#f59e0b'
+      ? '#D97706'
       : isPass
-        ? '#10b981'
+        ? '#16A34A'
         : isTaken
-          ? '#22d3ee'
-          : '#475a7a';
+          ? '#92400E'
+          : '#78716C';
     return {
       id: e.id,
       source: e.source,
@@ -183,7 +188,7 @@ function buildRfEdges(
       animated: srcExec?.status === 'running' || (isTaken && activeRunStatus === 'running'),
       style: {
         stroke,
-        strokeWidth: isTaken ? 2.4 : 1.85,
+        strokeWidth: isTaken ? 2.4 : 1.9,
         strokeDasharray: isEscalate ? '6 3' : undefined,
       },
       markerEnd: {
@@ -376,23 +381,27 @@ function FlowCanvasInner({
   };
 
   return (
-    <div className="flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden">
+    <div className="flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden bg-[#FFFBEB]">
       {/* Studio Canvas Toolbar */}
-      <div className="flex shrink-0 flex-wrap items-center justify-between gap-2 border-b border-[#1E2636] bg-[#0D1119] px-3 py-2">
-        <div className="flex min-w-0 items-center gap-2">
-          <span className="shrink-0 rounded-md border border-cyan-500/40 bg-cyan-500/15 px-2 py-0.5 font-mono text-xs font-bold text-cyan-200">
+      <div className="flex shrink-0 flex-wrap items-center justify-between gap-2 border-b border-[#E7E5E4] bg-[#FFFBEB] px-3.5 py-2">
+        <div className="flex min-w-0 items-center gap-2.5">
+          <span className="shrink-0 rounded-[4px] bg-[#92400E] px-2 py-0.5 font-mono text-xs font-bold text-white shadow-[0_1px_3px_rgba(146,64,14,0.12)]">
             {workflow.caseId}
           </span>
           <div className="min-w-0">
-            <div className="truncate text-xs font-semibold text-slate-100">{workflow.name}</div>
-            <div className="flex items-center gap-2 font-mono text-[10px] text-slate-400">
+            <div className="font-display truncate text-sm leading-tight text-[#1C1917]">
+              {workflow.name}
+            </div>
+            <div className="mt-0.5 flex items-center gap-2 font-mono text-[10px] text-[#78716C] tabular-nums">
               <span>{graph.nodes.length} node</span>
               <span>·</span>
               <span>{graph.edges.length} cạnh</span>
               {workflow.upstreamRefAttached && (
-                <span className="rounded bg-cyan-500/15 px-1 text-cyan-300">+#14 Ref DNA</span>
+                <span className="rounded-[4px] bg-[#84CC16]/18 px-1.5 py-0.5 font-semibold text-[#3F6212]">
+                  +#14 Ref DNA
+                </span>
               )}
-              {dirty && <span className="text-amber-300">Chưa lưu</span>}
+              {dirty && <span className="font-semibold text-[#B45309]">Chưa lưu</span>}
             </div>
           </div>
         </div>
@@ -401,14 +410,14 @@ function FlowCanvasInner({
           {/* Live SSE indicator */}
           {activeRun && (
             <div
-              className={`inline-flex items-center gap-1.5 rounded-md border px-2 py-1 font-mono text-[11px] whitespace-nowrap ${
+              className={`inline-flex items-center gap-1.5 rounded-[4px] border px-2 py-1 font-mono text-[11px] font-semibold whitespace-nowrap ${
                 activeRun.status === 'paused_human'
-                  ? 'border-amber-500/50 bg-amber-500/15 text-amber-200'
+                  ? 'border-[#D97706]/35 bg-[#D97706]/12 text-[#B45309]'
                   : activeRun.status === 'completed'
-                    ? 'border-emerald-500/40 bg-emerald-500/12 text-emerald-300'
+                    ? 'border-[#16A34A]/35 bg-[#16A34A]/12 text-[#15803D]'
                     : activeRun.status === 'failed'
-                      ? 'border-rose-500/45 bg-rose-500/12 text-rose-200'
-                      : 'border-cyan-500/45 bg-cyan-500/12 text-cyan-200'
+                      ? 'border-[#DC2626]/35 bg-[#DC2626]/12 text-[#DC2626]'
+                      : 'border-[#0284C7]/35 bg-[#0284C7]/12 text-[#0369A1]'
               }`}
             >
               <Radio className={`h-3 w-3 ${sseConnected ? 'animate-pulse' : ''}`} />
@@ -421,7 +430,7 @@ function FlowCanvasInner({
             <button
               type="button"
               onClick={() => navigateTo('/bridge', { runId: activeRun.id })}
-              className="inline-flex shrink-0 items-center gap-1.5 whitespace-nowrap rounded-lg border border-amber-500/50 bg-amber-500/20 px-2.5 py-1.5 text-xs font-semibold text-amber-200 hover:bg-amber-500/30"
+              className="inline-flex shrink-0 items-center gap-1.5 whitespace-nowrap rounded-[8px] border border-[#D97706]/40 bg-[#D97706]/14 px-2.5 py-1.5 text-xs font-semibold text-[#B45309] transition-colors hover:bg-[#D97706]/22"
             >
               <Clapperboard className="h-3.5 w-3.5" />
               <span>Mở /bridge duyệt</span>
@@ -431,9 +440,9 @@ function FlowCanvasInner({
           <button
             type="button"
             onClick={handleAutoLayout}
-            className="inline-flex shrink-0 items-center gap-1.5 whitespace-nowrap rounded-lg border border-[#253045] bg-[#141A26] px-2.5 py-1.5 text-xs font-medium text-slate-200 hover:border-[#364666] hover:bg-[#192233]"
+            className="inline-flex shrink-0 items-center gap-1.5 whitespace-nowrap rounded-[8px] border border-[#E7E5E4] bg-white px-2.5 py-1.5 text-xs font-semibold text-[#1C1917] shadow-[0_1px_3px_rgba(146,64,14,0.06)] transition-colors hover:border-[#92400E] hover:text-[#92400E]"
           >
-            <LayoutGrid className="h-3.5 w-3.5 text-cyan-400" />
+            <LayoutGrid className="h-3.5 w-3.5 text-[#92400E]" />
             <span>Auto-Layout</span>
           </button>
 
@@ -441,16 +450,16 @@ function FlowCanvasInner({
             type="button"
             onClick={onSave}
             disabled={saving || !kahn.valid}
-            className="inline-flex shrink-0 items-center gap-1.5 whitespace-nowrap rounded-lg border border-[#253045] bg-[#141A26] px-2.5 py-1.5 text-xs font-medium text-slate-200 hover:border-cyan-500/40 hover:text-cyan-100 disabled:opacity-45"
+            className="inline-flex shrink-0 items-center gap-1.5 whitespace-nowrap rounded-[8px] border border-[#E7E5E4] bg-white px-2.5 py-1.5 text-xs font-semibold text-[#1C1917] shadow-[0_1px_3px_rgba(146,64,14,0.06)] transition-colors hover:border-[#92400E] hover:text-[#92400E] disabled:cursor-not-allowed disabled:opacity-50"
           >
-            <Save className="h-3.5 w-3.5 text-emerald-400" />
+            <Save className="h-3.5 w-3.5 text-[#16A34A]" />
             <span>{saving ? 'Đang lưu...' : 'Lưu đồ thị'}</span>
           </button>
 
           <button
             type="button"
             onClick={onOpenN8nModal}
-            className="inline-flex shrink-0 items-center gap-1.5 whitespace-nowrap rounded-lg border border-violet-500/40 bg-violet-500/12 px-2.5 py-1.5 text-xs font-medium text-violet-200 hover:bg-violet-500/20"
+            className="btn-secondary inline-flex shrink-0 items-center gap-1.5 whitespace-nowrap px-2.5 py-1.5 text-xs font-semibold"
           >
             <Download className="h-3.5 w-3.5" />
             <span>Xuất n8n JSON</span>
@@ -460,7 +469,7 @@ function FlowCanvasInner({
             type="button"
             disabled={!kahn.valid}
             onClick={onOpenRunModal}
-            className="inline-flex shrink-0 items-center gap-1.5 whitespace-nowrap rounded-lg bg-cyan-500 px-3 py-1.5 text-xs font-semibold text-slate-950 hover:bg-cyan-400 disabled:opacity-45"
+            className="btn-primary inline-flex shrink-0 items-center gap-1.5 whitespace-nowrap px-3 py-1.5 text-xs font-semibold"
           >
             <Play className="h-3.5 w-3.5 fill-current" />
             <span>Chạy Case {workflow.caseId}</span>
@@ -470,21 +479,21 @@ function FlowCanvasInner({
 
       {/* Kahn Cycle Validator Banner */}
       {!kahn.valid ? (
-        <div className="flex shrink-0 items-center gap-2 border-b border-rose-500/40 bg-rose-500/15 px-3.5 py-2 text-xs text-rose-100">
-          <AlertOctagon className="h-4 w-4 shrink-0 text-rose-400" />
+        <div className="flex shrink-0 items-center gap-2 border-b border-[#DC2626]/30 bg-[#DC2626]/10 px-3.5 py-2 text-xs text-[#991B1B]">
+          <AlertOctagon className="h-4 w-4 shrink-0 text-[#DC2626]" />
           <span>
             <strong>Kahn Cycle Validator phát hiện vòng lặp (DAG bị chặn):</strong> Đồ thị có chu trình tại node{' '}
-            <code className="font-mono text-rose-200">{kahn.cycleNodeIds.join(', ')}</code>. Hãy xóa cạnh nối ngược (retry dùng{' '}
+            <code className="font-mono font-semibold text-[#DC2626]">{kahn.cycleNodeIds.join(', ')}</code>. Hãy xóa cạnh nối ngược (retry dùng{' '}
             <code className="font-mono">retryPolicy</code> nội bộ, không nối vòng trên DAG).
           </span>
         </div>
       ) : (
-        <div className="flex shrink-0 items-center justify-between border-b border-[#182030] bg-[#0A0D14] px-3.5 py-1 text-[11px] text-slate-400">
-          <span className="flex items-center gap-1.5 text-emerald-400/90">
-            <CheckCircle2 className="h-3 w-3" />
+        <div className="flex shrink-0 items-center justify-between border-b border-[#E7E5E4] bg-[#FEF3C7]/45 px-3.5 py-1.5 text-[11px] text-[#78716C]">
+          <span className="flex items-center gap-1.5 font-semibold text-[#15803D]">
+            <CheckCircle2 className="h-3.5 w-3.5 text-[#16A34A]" />
             Kahn DAG Acyclic hợp lệ ({graph.nodes.length} node)
           </span>
-          <span className="hidden text-slate-500 md:inline">
+          <span className="hidden text-[#78716C] md:inline">
             Bấm vào bất kỳ node nào để mở Cấu hình, Prompt Validator/Auto-Repair Diff &amp; Live I/O Logs
           </span>
         </div>
@@ -511,22 +520,23 @@ function FlowCanvasInner({
           fitViewOptions={{ padding: 0.16, maxZoom: 1 }}
           minZoom={0.25}
           maxZoom={1.7}
-          colorMode="dark"
+          colorMode="light"
           deleteKeyCode={['Backspace', 'Delete']}
         >
-          <Background variant={BackgroundVariant.Dots} gap={22} size={1.2} color="#1E273A" />
+          <Background variant={BackgroundVariant.Dots} gap={22} size={1.4} color="#D6D3D1" />
           <Controls showInteractive={false} />
           <MiniMap
             nodeColor={(n) => {
               const data = n.data as FlowNodeData | undefined;
-              if (!data) return '#334155';
-              if (data.execution?.status === 'running') return '#22d3ee';
-              if (data.execution?.status === 'paused_human') return '#f59e0b';
-              if (data.execution?.status === 'completed') return '#10b981';
-              if (data.execution?.status === 'failed') return '#f43f5e';
-              return NODE_CATALOG[data.nodeType]?.accentColor ?? '#64748b';
+              if (!data) return '#A8A29E';
+              if (data.execution?.status === 'running') return '#0284C7';
+              if (data.execution?.status === 'paused_human') return '#D97706';
+              if (data.execution?.status === 'completed') return '#16A34A';
+              if (data.execution?.status === 'failed') return '#DC2626';
+              const grp = NODE_CATALOG[data.nodeType]?.group;
+              return grp ? WARM_GROUP_ACCENT[grp].stroke : '#92400E';
             }}
-            maskColor="rgba(8, 10, 15, 0.72)"
+            maskColor="rgba(254, 243, 199, 0.58)"
           />
         </ReactFlow>
       </div>

@@ -315,19 +315,21 @@ export function StudioPage(): React.ReactElement {
 
   if (!activeWorkflow || !currentGraph) {
     return (
-      <div className="flex h-full flex-col items-center justify-center gap-4 p-8 text-center">
-        <div className="rounded-2xl border border-[#222B3D] bg-[#0F131C] p-8 max-w-md">
-          <Compass className="mx-auto h-10 w-10 text-cyan-400" />
-          <h2 className="mt-3 text-base font-semibold text-slate-100">
+      <div className="flex h-full flex-col items-center justify-center gap-4 bg-[#FEF3C7] p-8 text-center">
+        <div className="max-w-md rounded-[12px] border border-[#E7E5E4] bg-white p-8 shadow-[0_4px_16px_rgba(146,64,14,0.10)]">
+          <div className="mx-auto flex h-12 w-12 items-center justify-center rounded-full bg-[#FEF3C7] text-[#92400E]">
+            <Compass className="h-6 w-6" />
+          </div>
+          <h2 className="font-display mt-4 text-lg text-[#1C1917]">
             Chưa có Workflow nào được chọn
           </h2>
-          <p className="mt-1.5 text-xs text-slate-400">
+          <p className="mt-1.5 text-xs leading-relaxed text-[#78716C]">
             Hãy vào thư viện 6 Pure Expert Cases để khởi tạo 1 Flow thuần khiết theo bài toán của bạn.
           </p>
           <button
             type="button"
             onClick={() => navigateTo('/cases')}
-            className="mt-4 inline-flex items-center gap-2 rounded-lg bg-cyan-500 px-4 py-2 text-xs font-semibold text-slate-950 hover:bg-cyan-400"
+            className="btn-primary mt-5 inline-flex items-center gap-2 px-4 py-2 text-xs font-semibold"
           >
             <Compass className="h-4 w-4" />
             <span>Mở thư viện /cases</span>
@@ -338,7 +340,7 @@ export function StudioPage(): React.ReactElement {
   }
 
   return (
-    <div className="flex h-full min-h-0 w-full flex-1 flex-col overflow-hidden">
+    <div className="flex h-full min-h-0 w-full flex-1 flex-col overflow-hidden bg-[#FEF3C7]">
       <div className="flex min-h-0 flex-1 overflow-hidden">
         <NodePalette
           workflows={workflows}
@@ -370,9 +372,9 @@ export function StudioPage(): React.ReactElement {
 
           {/* Compact Run History Strip */}
           {workflowRuns.length > 0 && (
-            <div className="flex items-center gap-2 overflow-x-auto border-t border-[#1E2636] bg-[#0A0D14] px-3 py-1.5 text-[11px]">
-              <span className="flex shrink-0 items-center gap-1 text-slate-500">
-                <History className="h-3.5 w-3.5" />
+            <div className="flex items-center gap-2 overflow-x-auto border-t border-[#E7E5E4] bg-[#FFFBEB] px-3 py-1.5 text-[11px]">
+              <span className="flex shrink-0 items-center gap-1 font-medium text-[#78716C]">
+                <History className="h-3.5 w-3.5 text-[#92400E]" />
                 Lịch sử Run:
               </span>
               {workflowRuns.slice(0, 8).map((r) => {
@@ -386,10 +388,10 @@ export function StudioPage(): React.ReactElement {
                         setActiveRunState(detail.run, detail.nodeExecutions);
                       });
                     }}
-                    className={`shrink-0 rounded-md border px-2 py-0.5 font-mono text-[10px] transition-colors ${
+                    className={`shrink-0 rounded-[4px] border px-2 py-0.5 font-mono text-[10px] font-semibold tabular-nums transition-colors ${
                       isSelected
-                        ? 'border-cyan-500/50 bg-cyan-500/15 text-cyan-200'
-                        : 'border-[#20293A] bg-[#101520] text-slate-400 hover:text-slate-200'
+                        ? 'border-[#92400E] bg-[#92400E] text-white shadow-[0_1px_3px_rgba(146,64,14,0.12)]'
+                        : 'border-[#E7E5E4] bg-white text-[#1C1917] hover:border-[#92400E]/45 hover:bg-[#FEF3C7]/45'
                     }`}
                   >
                     {r.id.slice(0, 8)} · {r.status} · ${r.totalEstimatedCostUsd.toFixed(2)}

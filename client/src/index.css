@@ -1,19 +1,48 @@
 @import "tailwindcss";
 
 @theme {
-  --font-sans: "Be Vietnam Pro", system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
-  --font-mono: "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+  /* HomeNest Warm Light Typography */
+  --font-display: "Alike", "Lora", Georgia, "Times New Roman", serif;
+  --font-sans: "Nunito", system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+  --font-mono: "Source Code Pro", ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
 
-  --color-obsidian-950: #080a0f;
-  --color-obsidian-900: #0e1117;
-  --color-obsidian-850: #121721;
-  --color-obsidian-800: #161c28;
-  --color-obsidian-700: #222b3d;
-  --color-obsidian-600: #33415a;
+  /* HomeNest Warm Light Palette */
+  --color-brand: #92400e;
+  --color-brand-hover: #78350f;
+  --color-sage: #84cc16;
+  --color-sage-ink: #3f6212;
+  --color-cream: #fef3c7;
+  --color-surface: #fffbeb;
+  --color-elevated: #ffffff;
+  --color-ink: #1c1917;
+  --color-muted: #78716c;
+  --color-border-warm: #e7e5e4;
+  --color-border-strong: #d6d3d1;
+  --color-divider-warm: #f5f5f4;
+
+  /* Semantic Status */
+  --color-status-success: #16a34a;
+  --color-status-success-ink: #15803d;
+  --color-status-warning: #d97706;
+  --color-status-warning-ink: #b45309;
+  --color-status-error: #dc2626;
+  --color-status-error-hover: #b91c1c;
+  --color-status-info: #0284c7;
+  --color-status-info-ink: #0369a1;
+
+  /* Warm Elevation Shadows (#92400E tinted) */
+  --shadow-warm-sm: 0 1px 3px rgba(146, 64, 14, 0.06);
+  --shadow-warm: 0 2px 8px rgba(146, 64, 14, 0.08);
+  --shadow-warm-md: 0 4px 16px rgba(146, 64, 14, 0.1);
+  --shadow-warm-lg: 0 8px 32px rgba(146, 64, 14, 0.14);
 }
 
 :root {
-  color-scheme: dark;
+  color-scheme: light;
+  --shadow-warm-sm: 0 1px 3px rgba(146, 64, 14, 0.06);
+  --shadow-warm: 0 2px 8px rgba(146, 64, 14, 0.08);
+  --shadow-warm-md: 0 4px 16px rgba(146, 64, 14, 0.1);
+  --shadow-warm-lg: 0 8px 32px rgba(146, 64, 14, 0.14);
 }
 
 * {
@@ -25,8 +54,8 @@ body,
 #root {
   height: 100%;
   margin: 0;
-  background-color: #080a0f;
-  color: #eef2f7;
+  background-color: #fef3c7;
+  color: #1c1917;
   font-family: var(--font-sans);
 }
 
@@ -34,81 +63,256 @@ body,
   font-variant-numeric: tabular-nums;
 }
 
-/* Custom NLE studio scrollbars */
+/* Warm light scrollbars */
 ::-webkit-scrollbar {
   width: 7px;
   height: 7px;
 }
 
 ::-webkit-scrollbar-track {
-  background: #080a0f;
+  background: #fffbeb;
 }
 
 ::-webkit-scrollbar-thumb {
-  background: #232d40;
+  background: #d6d3d1;
   border-radius: 4px;
 }
 
 ::-webkit-scrollbar-thumb:hover {
-  background: #354563;
+  background: #a8a29e;
 }
 
-/* Surface helpers */
-.studio-panel {
-  background-color: #0e1117;
-  border: 1px solid #1f2736;
+/* Reusable HomeNest Warm Light Component Primitives */
+@layer components {
+  .card-warm,
+  .studio-panel {
+    background-color: #fffbeb;
+    border: 1px solid #e7e5e4;
+    border-radius: 8px;
+    box-shadow: var(--shadow-warm-sm);
+  }
+
+  .card-elevated,
+  .studio-card {
+    background-color: #ffffff;
+    border: 1px solid #e7e5e4;
+    border-radius: 8px;
+    box-shadow: var(--shadow-warm-md);
+  }
+
+  .studio-well {
+    background-color: rgba(254, 243, 199, 0.5);
+    border: 1px solid #e7e5e4;
+    border-radius: 8px;
+  }
+
+  .btn-primary {
+    background-color: #92400e;
+    color: #ffffff;
+    border: 1px solid transparent;
+    border-radius: 8px;
+    box-shadow: var(--shadow-warm-sm);
+    transition: background-color 150ms ease, box-shadow 150ms ease, opacity 150ms ease;
+  }
+
+  .btn-primary:hover:not(:disabled) {
+    background-color: #78350f;
+  }
+
+  .btn-primary:disabled {
+    opacity: 0.5;
+    cursor: not-allowed;
+  }
+
+  .btn-secondary {
+    background-color: transparent;
+    color: #92400e;
+    border: 1px solid #92400e;
+    border-radius: 8px;
+    transition: background-color 150ms ease, border-color 150ms ease, opacity 150ms ease;
+  }
+
+  .btn-secondary:hover:not(:disabled) {
+    background-color: rgba(146, 64, 14, 0.05);
+  }
+
+  .btn-secondary:disabled {
+    opacity: 0.5;
+    cursor: not-allowed;
+  }
+
+  .btn-ghost {
+    background-color: transparent;
+    color: #1c1917;
+    border: 1px solid transparent;
+    border-radius: 8px;
+    transition: background-color 150ms ease, color 150ms ease, opacity 150ms ease;
+  }
+
+  .btn-ghost:hover:not(:disabled) {
+    background-color: #f5f5f4;
+  }
+
+  .btn-ghost:disabled {
+    opacity: 0.5;
+    cursor: not-allowed;
+  }
+
+  .btn-destructive {
+    background-color: #dc2626;
+    color: #ffffff;
+    border: 1px solid transparent;
+    border-radius: 8px;
+    box-shadow: var(--shadow-warm-sm);
+    transition: background-color 150ms ease, opacity 150ms ease;
+  }
+
+  .btn-destructive:hover:not(:disabled) {
+    background-color: #b91c1c;
+  }
+
+  .btn-destructive:disabled {
+    opacity: 0.5;
+    cursor: not-allowed;
+  }
+
+  .input-warm {
+    background-color: #ffffff;
+    border: 1px solid #e7e5e4;
+    border-radius: 8px;
+    color: #1c1917;
+    transition: border-color 150ms ease, box-shadow 150ms ease;
+  }
+
+  .input-warm::placeholder {
+    color: #78716c;
+  }
+
+  .input-warm:hover:not(:disabled) {
+    border-color: #92400e;
+  }
+
+  .input-warm:focus {
+    outline: none;
+    border-color: #92400e;
+    box-shadow: 0 0 0 3px rgba(146, 64, 14, 0.14);
+  }
+
+  .input-warm:disabled {
+    background-color: #f5f5f4;
+    border-color: #e7e5e4;
+    cursor: not-allowed;
+    opacity: 0.7;
+  }
+
+  .chip-filter {
+    background-color: #fffbeb;
+    color: #1c1917;
+    border: 1px solid #e7e5e4;
+    border-radius: 4px;
+    padding: 6px 14px;
+    font-size: 12px;
+    font-weight: 600;
+  }
+
+  .chip-active {
+    background-color: #92400e;
+    color: #ffffff;
+    border: 1px solid #92400e;
+    border-radius: 4px;
+    padding: 6px 14px;
+    font-size: 12px;
+    font-weight: 600;
+  }
+
+  .chip-success {
+    background-color: rgba(22, 163, 74, 0.1);
+    color: #15803d;
+    border: 1px solid rgba(22, 163, 74, 0.25);
+    border-radius: 4px;
+  }
+
+  .chip-sage {
+    background-color: rgba(132, 204, 22, 0.18);
+    color: #3f6212;
+    border: 1px solid rgba(132, 204, 22, 0.35);
+    border-radius: 4px;
+  }
+
+  .chip-warning {
+    background-color: rgba(217, 119, 6, 0.1);
+    color: #b45309;
+    border: 1px solid rgba(217, 119, 6, 0.25);
+    border-radius: 4px;
+  }
+
+  .chip-error {
+    background-color: rgba(220, 38, 38, 0.1);
+    color: #dc2626;
+    border: 1px solid rgba(220, 38, 38, 0.25);
+    border-radius: 4px;
+  }
+
+  .chip-info {
+    background-color: rgba(2, 132, 199, 0.1);
+    color: #0369a1;
+    border: 1px solid rgba(2, 132, 199, 0.25);
+    border-radius: 4px;
+  }
+
+  .tooltip-warm {
+    background-color: #1c1917;
+    color: #fffbeb;
+    border-radius: 8px;
+    padding: 6px 12px;
+    font-size: 12px;
+    max-width: 240px;
+  }
 }
 
-.studio-card {
-  background-color: #131823;
-  border: 1px solid #222b3d;
+/* Focus visibility (in base layer so component/utility focus rings never double up) */
+@layer base {
+  button:focus-visible,
+  a:focus-visible,
+  input:focus-visible,
+  select:focus-visible,
+  textarea:focus-visible {
+    outline: 2px solid rgba(146, 64, 14, 0.65);
+    outline-offset: 1px;
+  }
 }
 
-.studio-well {
-  background-color: #090c12;
-  border: 1px solid #1c2434;
-}
-
-/* Focus visibility */
-button:focus-visible,
-a:focus-visible,
-input:focus-visible,
-select:focus-visible,
-textarea:focus-visible {
-  outline: 2px solid rgba(34, 211, 238, 0.7);
-  outline-offset: 1px;
-}
-
-/* @xyflow/react v12 Dark Cinema Overrides */
+/* @xyflow/react v12 Warm Light Studio Overrides */
 .react-flow {
-  background-color: #080a0f;
+  background-color: #fffbeb;
 }
 
 .react-flow__controls {
-  background: #121721 !important;
-  border: 1px solid #222b3d !important;
+  background: #fffbeb !important;
+  border: 1px solid #e7e5e4 !important;
   border-radius: 8px !important;
   overflow: hidden;
-  box-shadow: 0 10px 25px rgba(0, 0, 0, 0.45) !important;
+  box-shadow: 0 2px 8px rgba(146, 64, 14, 0.08) !important;
 }
 
 .react-flow__controls-button {
-  background: #121721 !important;
-  border-bottom: 1px solid #222b3d !important;
-  color: #9aa6ba !important;
-  fill: #9aa6ba !important;
+  background: #fffbeb !important;
+  border-bottom: 1px solid #e7e5e4 !important;
+  color: #78716c !important;
+  fill: #78716c !important;
 }
 
 .react-flow__controls-button:hover {
-  background: #1a2232 !important;
-  color: #eef2f7 !important;
-  fill: #eef2f7 !important;
+  background: #fef3c7 !important;
+  color: #92400e !important;
+  fill: #92400e !important;
 }
 
 .react-flow__minimap {
-  background: #0d1017 !important;
-  border: 1px solid #222b3d !important;
+  background: #fffbeb !important;
+  border: 1px solid #e7e5e4 !important;
   border-radius: 8px !important;
+  box-shadow: 0 2px 8px rgba(146, 64, 14, 0.08) !important;
 }
 
 .react-flow__attribution {
@@ -116,24 +320,27 @@ textarea:focus-visible {
 }
 
 .react-flow__edge-textbg {
-  fill: #0e1117;
+  fill: #ffffff;
+  stroke: #e7e5e4;
+  stroke-width: 1;
 }
 
 .react-flow__edge-text {
-  fill: #cbd5e1;
+  fill: #1c1917;
   font-size: 10px;
+  font-weight: 600;
   font-family: var(--font-mono);
 }
 
 @keyframes pulse-ring {
   0% {
-    box-shadow: 0 0 0 0 rgba(34, 211, 238, 0.45);
+    box-shadow: 0 0 0 0 rgba(2, 132, 199, 0.42);
   }
   70% {
-    box-shadow: 0 0 0 8px rgba(34, 211, 238, 0);
+    box-shadow: 0 0 0 8px rgba(2, 132, 199, 0);
   }
   100% {
-    box-shadow: 0 0 0 0 rgba(34, 211, 238, 0);
+    box-shadow: 0 0 0 0 rgba(2, 132, 199, 0);
   }
 }
 
@@ -143,13 +350,13 @@ textarea:focus-visible {
 
 @keyframes amber-ring {
   0% {
-    box-shadow: 0 0 0 0 rgba(245, 158, 11, 0.45);
+    box-shadow: 0 0 0 0 rgba(217, 119, 6, 0.42);
   }
   70% {
-    box-shadow: 0 0 0 8px rgba(245, 158, 11, 0);
+    box-shadow: 0 0 0 8px rgba(217, 119, 6, 0);
   }
   100% {
-    box-shadow: 0 0 0 0 rgba(245, 158, 11, 0);
+    box-shadow: 0 0 0 0 rgba(217, 119, 6, 0);
   }
 }
 

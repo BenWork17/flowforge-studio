@@ -118,24 +118,24 @@ export function RunCaseModal({
   };
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 p-4 backdrop-blur-xs">
-      <div className="w-full max-w-xl overflow-hidden rounded-2xl border border-[#28334A] bg-[#0F131C] shadow-2xl">
-        <div className="flex items-center justify-between border-b border-[#1E2636] px-5 py-3.5">
+    <div className="fixed inset-0 z-50 flex items-center justify-center bg-[#78350F]/25 p-4 backdrop-blur-xs">
+      <div className="w-full max-w-xl overflow-hidden rounded-[12px] border border-[#E7E5E4] bg-white shadow-[0_8px_32px_rgba(146,64,14,0.14)]">
+        <div className="flex items-center justify-between border-b border-[#E7E5E4] bg-[#FFFBEB] px-5 py-3.5">
           <div>
             <div className="flex items-center gap-2">
-              <span className="rounded bg-cyan-500/20 px-2 py-0.5 font-mono text-xs font-bold text-cyan-200">
+              <span className="rounded-[4px] bg-[#92400E] px-2 py-0.5 font-mono text-xs font-bold text-white">
                 {workflow.caseId}
               </span>
-              <h2 className="text-sm font-semibold text-slate-100">
+              <h2 className="font-display text-base text-[#1C1917]">
                 Khởi Chạy {blueprint.vietnameseTitle}
               </h2>
             </div>
-            <p className="mt-0.5 text-[11px] text-slate-400">{workflow.name}</p>
+            <p className="mt-0.5 text-[11px] text-[#78716C]">{workflow.name}</p>
           </div>
           <button
             type="button"
             onClick={onClose}
-            className="rounded-lg p-1.5 text-slate-400 hover:bg-[#192131] hover:text-slate-100"
+            className="rounded-[8px] p-1.5 text-[#78716C] transition-colors hover:bg-[#FEF3C7] hover:text-[#92400E]"
           >
             <X className="h-4 w-4" />
           </button>
@@ -143,35 +143,35 @@ export function RunCaseModal({
 
         <form onSubmit={handleSubmit} className="max-h-[78vh] space-y-4 overflow-y-auto p-5 text-xs">
           {/* Single vs Batch Fan-Out */}
-          <div className="grid grid-cols-2 gap-2">
+          <div className="grid grid-cols-2 gap-2.5">
             <button
               type="button"
               onClick={() => setLaunchKind('single')}
-              className={`rounded-xl border px-3 py-2.5 text-left ${
+              className={`rounded-[8px] border px-3 py-2.5 text-left transition-colors ${
                 launchKind === 'single'
-                  ? 'border-cyan-500/60 bg-cyan-500/12 text-cyan-100'
-                  : 'border-[#222B3D] bg-[#0A0D14] text-slate-400'
+                  ? 'border-[#92400E] bg-[#92400E]/[0.07] text-[#92400E] shadow-[0_1px_3px_rgba(146,64,14,0.08)]'
+                  : 'border-[#E7E5E4] bg-[#FFFBEB] text-[#1C1917] hover:border-[#92400E]/45'
               }`}
             >
-              <div className="font-semibold">Chạy Đơn Tập (Single Run)</div>
-              <div className="mt-0.5 text-[10px] opacity-80">
+              <div className="font-bold">Chạy Đơn Tập (Single Run)</div>
+              <div className="mt-0.5 text-[10px] text-[#78716C]">
                 Theo dõi trực tiếp SSE từng node trên canvas
               </div>
             </button>
             <button
               type="button"
               onClick={() => setLaunchKind('batch')}
-              className={`rounded-xl border px-3 py-2.5 text-left ${
+              className={`rounded-[8px] border px-3 py-2.5 text-left transition-colors ${
                 launchKind === 'batch'
-                  ? 'border-violet-500/60 bg-violet-500/12 text-violet-100'
-                  : 'border-[#222B3D] bg-[#0A0D14] text-slate-400'
+                  ? 'border-[#92400E] bg-[#92400E]/[0.07] text-[#92400E] shadow-[0_1px_3px_rgba(146,64,14,0.08)]'
+                  : 'border-[#E7E5E4] bg-[#FFFBEB] text-[#1C1917] hover:border-[#92400E]/45'
               }`}
             >
-              <div className="flex items-center gap-1.5 font-semibold">
+              <div className="flex items-center gap-1.5 font-bold">
                 <Layers className="h-3.5 w-3.5" />
                 <span>Batch Fan-Out N Tập</span>
               </div>
-              <div className="mt-0.5 text-[10px] opacity-80">
+              <div className="mt-0.5 text-[10px] text-[#78716C]">
                 Pha A nối tiếp State Graph → Pha B song song Semaphore
               </div>
             </button>
@@ -179,7 +179,9 @@ export function RunCaseModal({
 
           {/* Execution Mode */}
           <div>
-            <label className="mb-1.5 block font-medium text-slate-300">Chế độ thực thi</label>
+            <label className="mb-1.5 block text-[11px] font-bold text-[#1C1917]">
+              Chế độ thực thi
+            </label>
             <div className="grid grid-cols-3 gap-2">
               {(
                 [
@@ -192,14 +194,14 @@ export function RunCaseModal({
                   key={m.id}
                   type="button"
                   onClick={() => setExecutionMode(m.id)}
-                  className={`rounded-lg border px-2.5 py-2 text-left ${
+                  className={`rounded-[8px] border px-2.5 py-2 text-left transition-colors ${
                     executionMode === m.id
-                      ? 'border-cyan-500/60 bg-cyan-500/12 text-cyan-100'
-                      : 'border-[#222B3D] bg-[#0A0D14] text-slate-400'
+                      ? 'border-[#92400E] bg-[#92400E]/[0.07] text-[#92400E] shadow-[0_1px_3px_rgba(146,64,14,0.08)]'
+                      : 'border-[#E7E5E4] bg-[#FFFBEB] text-[#1C1917] hover:border-[#92400E]/45'
                   }`}
                 >
-                  <div className="text-[11px] font-semibold">{m.label}</div>
-                  <div className="mt-0.5 text-[10px] opacity-75">{m.hint}</div>
+                  <div className="text-[11px] font-bold">{m.label}</div>
+                  <div className="mt-0.5 text-[10px] text-[#78716C]">{m.hint}</div>
                 </button>
               ))}
             </div>
@@ -208,11 +210,13 @@ export function RunCaseModal({
           {/* Episode / Batch Selector */}
           {launchKind === 'single' ? (
             <div>
-              <label className="mb-1 block font-medium text-slate-300">Tập mục tiêu (Episode)</label>
+              <label className="mb-1 block text-[11px] font-bold text-[#1C1917]">
+                Tập mục tiêu (Episode)
+              </label>
               <select
                 value={episodeId}
                 onChange={(e) => setEpisodeId(e.target.value)}
-                className="w-full rounded-lg border border-[#253045] bg-[#090C12] px-3 py-2 text-xs text-slate-100"
+                className="input-warm w-full px-3 py-2 text-xs"
               >
                 <option value="">(Không gắn tập cụ thể — chạy độc lập)</option>
                 {allEpisodes.map((ep) => (
@@ -223,10 +227,12 @@ export function RunCaseModal({
               </select>
             </div>
           ) : (
-            <div className="space-y-2.5 rounded-xl border border-[#222C3F] bg-[#0B0F17] p-3">
+            <div className="space-y-2.5 rounded-[8px] border border-[#E7E5E4] bg-[#FFFBEB] p-3">
               <div className="grid gap-2.5 sm:grid-cols-2">
                 <div>
-                  <label className="mb-1 block text-[11px] text-slate-400">Series cần Batch</label>
+                  <label className="mb-1 block text-[11px] font-semibold text-[#1C1917]">
+                    Series cần Batch
+                  </label>
                   <select
                     value={batchSeriesId}
                     onChange={(e) => {
@@ -235,7 +241,7 @@ export function RunCaseModal({
                       const eps = allSeries.find((s) => s.id === nextId)?.episodes ?? [];
                       setSelectedBatchEpIds(eps.map((ep) => ep.id));
                     }}
-                    className="w-full rounded-lg border border-[#253045] bg-[#090C12] px-2.5 py-1.5 text-xs text-slate-100"
+                    className="input-warm w-full px-2.5 py-1.5 text-xs"
                   >
                     {allSeries.map((s) => (
                       <option key={s.id} value={s.id}>
@@ -245,7 +251,7 @@ export function RunCaseModal({
                   </select>
                 </div>
                 <div>
-                  <label className="mb-1 block text-[11px] text-slate-400">
+                  <label className="mb-1 block text-[11px] font-semibold text-[#1C1917]">
                     Semaphore song song ({maxConcurrency} luồng)
                   </label>
                   <input
@@ -254,12 +260,12 @@ export function RunCaseModal({
                     max={8}
                     value={maxConcurrency}
                     onChange={(e) => setMaxConcurrency(Number(e.target.value))}
-                    className="mt-2 w-full accent-violet-400"
+                    className="mt-2 w-full accent-[#92400E]"
                   />
                 </div>
               </div>
-              <div className="space-y-1">
-                <div className="text-[11px] text-slate-400">
+              <div className="space-y-1.5">
+                <div className="text-[11px] font-medium text-[#78716C]">
                   Chọn các tập trong đợt ({selectedBatchEpIds.length} tập):
                 </div>
                 {batchSeriesEpisodes.map((ep) => {
@@ -267,7 +273,7 @@ export function RunCaseModal({
                   return (
                     <label
                       key={ep.id}
-                      className="flex cursor-pointer items-center gap-2 rounded border border-[#1E2738] bg-[#0F141F] px-2.5 py-1.5 text-xs text-slate-200"
+                      className="flex cursor-pointer items-center gap-2 rounded-[8px] border border-[#E7E5E4] bg-white px-2.5 py-1.5 text-xs text-[#1C1917] transition-colors hover:border-[#92400E]/45"
                     >
                       <input
                         type="checkbox"
@@ -277,7 +283,7 @@ export function RunCaseModal({
                             e.target.checked ? [...prev, ep.id] : prev.filter((id) => id !== ep.id),
                           )
                         }
-                        className="accent-violet-400"
+                        className="h-4 w-4 rounded-[4px] accent-[#92400E]"
                       />
                       <span>
                         Tập {ep.episodeNumber}: {ep.title}
@@ -290,29 +296,31 @@ export function RunCaseModal({
           )}
 
           {/* Case-Specific Dynamic Launch Fields */}
-          <div className="space-y-3 border-t border-[#1E2636] pt-3">
-            <div className="text-xs font-semibold text-slate-200">
+          <div className="space-y-3 border-t border-[#E7E5E4] pt-3">
+            <div className="font-display text-sm text-[#1C1917]">
               Tham số khởi chạy riêng cho Case {workflow.caseId}
             </div>
             {blueprint.launchFields.map((field) => (
               <div key={field.key}>
                 {field.type === 'boolean' ? (
-                  <label className="flex cursor-pointer items-center gap-2 rounded-lg border border-[#222B3D] bg-[#0A0D14] px-3 py-2 text-xs text-slate-200">
+                  <label className="flex cursor-pointer items-center gap-2 rounded-[8px] border border-[#E7E5E4] bg-[#FFFBEB] px-3 py-2 text-xs font-medium text-[#1C1917] hover:border-[#92400E]/45">
                     <input
                       type="checkbox"
                       checked={Boolean(params[field.key])}
                       onChange={(e) => setParams((p) => ({ ...p, [field.key]: e.target.checked }))}
-                      className="accent-cyan-400"
+                      className="h-4 w-4 rounded-[4px] accent-[#92400E]"
                     />
                     <span>{field.label}</span>
                   </label>
                 ) : field.type === 'select' ? (
                   <div>
-                    <label className="mb-1 block text-[11px] text-slate-400">{field.label}</label>
+                    <label className="mb-1 block text-[11px] font-semibold text-[#1C1917]">
+                      {field.label}
+                    </label>
                     <select
                       value={String(params[field.key] ?? field.defaultValue)}
                       onChange={(e) => setParams((p) => ({ ...p, [field.key]: e.target.value }))}
-                      className="w-full rounded-lg border border-[#253045] bg-[#090C12] px-3 py-2 text-xs text-slate-100"
+                      className="input-warm w-full px-3 py-2 text-xs"
                     >
                       {(field.options ?? []).map((opt) => (
                         <option key={opt.value} value={opt.value}>
@@ -323,22 +331,26 @@ export function RunCaseModal({
                   </div>
                 ) : field.type === 'number' ? (
                   <div>
-                    <label className="mb-1 block text-[11px] text-slate-400">{field.label}</label>
+                    <label className="mb-1 block text-[11px] font-semibold text-[#1C1917]">
+                      {field.label}
+                    </label>
                     <input
                       type="number"
                       value={Number(params[field.key] ?? field.defaultValue)}
                       onChange={(e) => setParams((p) => ({ ...p, [field.key]: Number(e.target.value) }))}
-                      className="w-full rounded-lg border border-[#253045] bg-[#090C12] px-3 py-2 font-mono text-xs text-slate-100"
+                      className="input-warm w-full px-3 py-2 font-mono text-xs tabular-nums"
                     />
                   </div>
                 ) : (
                   <div>
-                    <label className="mb-1 block text-[11px] text-slate-400">{field.label}</label>
+                    <label className="mb-1 block text-[11px] font-semibold text-[#1C1917]">
+                      {field.label}
+                    </label>
                     <input
                       type="text"
                       value={String(params[field.key] ?? field.defaultValue)}
                       onChange={(e) => setParams((p) => ({ ...p, [field.key]: e.target.value }))}
-                      className="w-full rounded-lg border border-[#253045] bg-[#090C12] px-3 py-2 text-xs text-slate-100"
+                      className="input-warm w-full px-3 py-2 text-xs"
                     />
                   </div>
                 )}
@@ -346,44 +358,51 @@ export function RunCaseModal({
             ))}
           </div>
 
-          {/* Live Cost Preview */}
+          {/* Live Cost Preview (Source Code Pro Mono for unit economics) */}
           {bestPath && (
-            <div className="flex items-center justify-between rounded-xl border border-emerald-500/30 bg-emerald-500/8 px-3.5 py-2.5">
-              <div className="flex items-center gap-2 text-emerald-200">
-                <Calculator className="h-4 w-4 text-emerald-400" />
+            <div className="flex items-center justify-between rounded-[8px] border border-[#16A34A]/30 bg-[#16A34A]/[0.08] px-3.5 py-2.5">
+              <div className="flex items-center gap-2.5 text-[#15803D]">
+                <Calculator className="h-4 w-4 shrink-0 text-[#16A34A]" />
                 <div>
-                  <div className="font-semibold">
+                  <div className="font-bold">
                     Ước tính đường tối ưu ({executionMode === 'dry_run' ? 'Dry-Run = $0.00 thực chi' : bestPath.label})
                   </div>
-                  <div className="text-[10px] text-emerald-200/80">
-                    Tiết kiệm {bestPath.savingsVsNaiveVeo4kPct.toFixed(0)}% so với đốt Veo 4K ($
-                    {econPreview.naiveVeoStd4kPerEpisodeUsd.toFixed(2)}/tập)
+                  <div className="text-[10px] text-[#3F6212]">
+                    Tiết kiệm{' '}
+                    <span className="font-mono font-semibold tabular-nums">
+                      {bestPath.savingsVsNaiveVeo4kPct.toFixed(0)}%
+                    </span>{' '}
+                    so với đốt Veo 4K (
+                    <span className="font-mono tabular-nums">
+                      ${econPreview.naiveVeoStd4kPerEpisodeUsd.toFixed(2)}/tập
+                    </span>
+                    )
                   </div>
                 </div>
               </div>
               <div className="text-right font-mono tabular-nums">
-                <div className="text-sm font-bold text-emerald-300">
+                <div className="text-sm font-bold text-[#15803D]">
                   ${bestPath.seriesTotalUsd.toFixed(2)}
                 </div>
-                <div className="text-[10px] text-slate-400">
+                <div className="text-[10px] text-[#78716C]">
                   ${bestPath.perEpisodeUsd.toFixed(2)} / tập
                 </div>
               </div>
             </div>
           )}
 
-          <div className="flex justify-end gap-2 border-t border-[#1E2636] pt-3">
+          <div className="flex justify-end gap-2 border-t border-[#E7E5E4] pt-3">
             <button
               type="button"
               onClick={onClose}
-              className="rounded-lg border border-[#253045] bg-[#141A26] px-4 py-2 text-xs font-medium text-slate-300 hover:text-white"
+              className="btn-ghost border border-[#E7E5E4] px-4 py-2 text-xs font-semibold"
             >
               Hủy
             </button>
             <button
               type="submit"
               disabled={submitting || (launchKind === 'batch' && selectedBatchEpIds.length === 0)}
-              className="inline-flex items-center gap-1.5 rounded-lg bg-cyan-500 px-4 py-2 text-xs font-semibold text-slate-950 hover:bg-cyan-400 disabled:opacity-50"
+              className="btn-primary inline-flex items-center gap-1.5 px-4 py-2 text-xs font-semibold"
             >
               <Play className="h-3.5 w-3.5 fill-current" />
               <span>

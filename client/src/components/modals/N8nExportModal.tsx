@@ -63,17 +63,19 @@ export function N8nExportModal({ workflow, onClose }: N8nExportModalProps): Reac
   };
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 p-4 backdrop-blur-xs">
-      <div className="flex max-h-[85vh] w-full max-w-3xl flex-col overflow-hidden rounded-2xl border border-[#28334A] bg-[#0F131C] shadow-2xl">
+    <div className="fixed inset-0 z-50 flex items-center justify-center bg-[#78350F]/25 p-4 backdrop-blur-xs">
+      <div className="flex max-h-[85vh] w-full max-w-3xl flex-col overflow-hidden rounded-[12px] border border-[#E7E5E4] bg-white shadow-[0_8px_32px_rgba(146,64,14,0.14)]">
         {/* Header */}
-        <div className="flex items-center justify-between border-b border-[#1E2636] px-5 py-3.5">
+        <div className="flex items-center justify-between border-b border-[#E7E5E4] bg-[#FFFBEB] px-5 py-3.5">
           <div className="flex items-center gap-2.5">
-            <FileJson className="h-5 w-5 text-violet-400" />
+            <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-[8px] bg-[#FEF3C7] text-[#92400E]">
+              <FileJson className="h-4 w-4" />
+            </div>
             <div>
-              <h2 className="text-sm font-semibold text-slate-100">
+              <h2 className="font-display text-base text-[#1C1917]">
                 Xuất n8n Workflow JSON Riêng Cho Case {workflow.caseId}
               </h2>
-              <p className="text-[11px] text-slate-400">
+              <p className="text-[11px] text-[#78716C]">
                 {workflow.name} · {workflow.graph.nodes.length} node thuần khiết + Sticky Notes hướng dẫn
               </p>
             </div>
@@ -81,21 +83,21 @@ export function N8nExportModal({ workflow, onClose }: N8nExportModalProps): Reac
           <button
             type="button"
             onClick={onClose}
-            className="rounded-lg p-1.5 text-slate-400 hover:bg-[#192131] hover:text-slate-100"
+            className="rounded-[8px] p-1.5 text-[#78716C] transition-colors hover:bg-[#FEF3C7] hover:text-[#92400E]"
           >
             <X className="h-4 w-4" />
           </button>
         </div>
 
         {/* Self-Hosted executeCommand Warning Badge */}
-        <div className="border-b border-amber-500/30 bg-amber-500/10 px-5 py-3">
-          <div className="flex items-start gap-2.5 text-xs text-amber-100">
-            <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-amber-400" />
+        <div className="border-b border-[#D97706]/25 bg-[#D97706]/10 px-5 py-3">
+          <div className="flex items-start gap-2.5 text-xs text-[#92400E]">
+            <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-[#D97706]" />
             <div>
-              <span className="mr-2 inline-block rounded bg-amber-500/25 px-1.5 py-0.5 font-mono text-[10px] font-bold text-amber-200">
+              <span className="mr-2 inline-block rounded-[4px] border border-[#D97706]/35 bg-white px-1.5 py-0.5 font-mono text-[10px] font-bold text-[#92400E]">
                 SELF-HOSTED ONLY · executeCommand
               </span>
-              <span>
+              <span className="text-[#1C1917]">
                 {payload?.selfHostedWarning ??
                   'Các node n8n-nodes-base.executeCommand (gọi FFmpeg local) chỉ hoạt động trên n8n Self-Hosted (Docker / Node), KHÔNG chạy trên n8n Cloud. Nhớ gán lại Credentials sau khi import.'}
               </span>
@@ -103,27 +105,27 @@ export function N8nExportModal({ workflow, onClose }: N8nExportModalProps): Reac
           </div>
         </div>
 
-        {/* JSON Preview */}
-        <div className="min-h-0 flex-1 overflow-auto bg-[#080A0F] p-4">
+        {/* JSON Preview (Warm light paper) */}
+        <div className="min-h-0 flex-1 overflow-auto bg-[#FFFBEB] p-4">
           {loading ? (
-            <div className="flex h-48 items-center justify-center gap-2 text-xs text-slate-400">
-              <Loader2 className="h-4 w-4 animate-spin text-cyan-400" />
+            <div className="flex h-48 items-center justify-center gap-2 text-xs text-[#78716C]">
+              <Loader2 className="h-4 w-4 animate-spin text-[#92400E]" />
               <span>Đang sinh n8n-workflow-{workflow.caseId.toLowerCase()}.json...</span>
             </div>
           ) : error ? (
-            <div className="rounded-xl border border-rose-500/40 bg-rose-500/10 p-4 text-xs text-rose-200">
+            <div className="rounded-[8px] border border-[#DC2626]/30 bg-[#DC2626]/10 p-4 text-xs text-[#DC2626]">
               {error}
             </div>
           ) : (
-            <pre className="font-mono text-[11px] leading-relaxed text-emerald-200/95">
+            <pre className="rounded-[8px] border border-[#E7E5E4] bg-[#F5F5F4] p-4 font-mono text-[11px] leading-relaxed text-[#1C1917]">
               {formattedJson}
             </pre>
           )}
         </div>
 
         {/* Footer Actions */}
-        <div className="flex items-center justify-between border-t border-[#1E2636] bg-[#0D1119] px-5 py-3">
-          <span className="font-mono text-[11px] text-slate-400">
+        <div className="flex flex-wrap items-center justify-between gap-2 border-t border-[#E7E5E4] bg-[#FFFBEB] px-5 py-3">
+          <span className="font-mono text-[11px] text-[#78716C]">
             executionOrder: &quot;v1&quot; · connections verified 100%
           </span>
           <div className="flex items-center gap-2">
@@ -131,16 +133,16 @@ export function N8nExportModal({ workflow, onClose }: N8nExportModalProps): Reac
               type="button"
               disabled={!formattedJson}
               onClick={() => void handleCopy()}
-              className="inline-flex items-center gap-1.5 rounded-lg border border-[#253045] bg-[#141A26] px-3 py-1.5 text-xs font-medium text-slate-200 hover:text-white disabled:opacity-45"
+              className="btn-secondary inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold"
             >
-              {copied ? <Check className="h-3.5 w-3.5 text-emerald-400" /> : <Copy className="h-3.5 w-3.5" />}
+              {copied ? <Check className="h-3.5 w-3.5 text-[#16A34A]" /> : <Copy className="h-3.5 w-3.5" />}
               <span>{copied ? 'Đã sao chép' : 'Copy JSON'}</span>
             </button>
             <button
               type="button"
               disabled={!formattedJson}
               onClick={handleDownload}
-              className="inline-flex items-center gap-1.5 rounded-lg bg-violet-500 px-3.5 py-1.5 text-xs font-semibold text-white hover:bg-violet-400 disabled:opacity-45"
+              className="btn-primary inline-flex items-center gap-1.5 px-3.5 py-1.5 text-xs font-semibold"
             >
               <Download className="h-3.5 w-3.5" />
               <span>Tải n8n-workflow-{workflow.caseId.toLowerCase()}.json</span>
