@@ -76,7 +76,7 @@ function mapNodeToN8nDefinition(
         typeVersion: 4.2,
         parameters: {
           method: 'POST',
-          url: 'https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent',
+          url: 'https://generativelanguage.googleapis.com/v1beta/models/gemini-3.8-flash:generateContent',
           authentication: 'genericCredentialType',
           genericAuthType: 'httpHeaderAuth',
           sendBody: true,
