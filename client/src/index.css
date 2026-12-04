@@ -49,8 +49,9 @@
 
   --canvas: #f8fafc;
   --surface: #ffffff;
-  --glass: rgba(255, 255, 255, 0.78);
-  --glass-strong: rgba(255, 255, 255, 0.88);
+  --glass: rgba(255, 255, 255, 0.68);
+  --glass-strong: rgba(255, 255, 255, 0.82);
+  --sidebar-glass: rgba(255, 255, 255, 0.74);
   --border: #e2e8f0;
   --border-glass: rgba(255, 255, 255, 0.92);
 
@@ -85,18 +86,6 @@
 @keyframes beamSpin {
   to {
     --beam-angle: 360deg;
-  }
-}
-
-@keyframes auroraDrift {
-  0%,
-  100% {
-    transform: translate3d(0, 0, 0) scale(1);
-    opacity: 0.92;
-  }
-  50% {
-    transform: translate3d(-2.5%, 1.8%, 0) scale(1.05);
-    opacity: 1;
   }
 }
 
@@ -146,50 +135,6 @@ body {
 #root {
   height: 100%;
   margin: 0;
-}
-
-/* DSS Warm Silk Orange-Apricot Aurora + 24px Architectural Blueprint Dot-Grid */
-.dss-aurora-canvas,
-.blueprint-grid {
-  background-color: #f8fafc;
-  background-image:
-    radial-gradient(circle at 1px 1px, rgba(148, 163, 184, 0.34) 1px, transparent 0),
-    radial-gradient(68rem 46rem at 88% 5%, rgba(255, 90, 31, 0.16), transparent 62%),
-    radial-gradient(58rem 42rem at 8% 52%, rgba(251, 146, 60, 0.13), transparent 60%),
-    radial-gradient(64rem 44rem at 82% 94%, rgba(253, 186, 116, 0.16), transparent 62%),
-    linear-gradient(
-      135deg,
-      rgba(255, 247, 237, 0.72) 0%,
-      rgba(248, 250, 252, 0.86) 50%,
-      rgba(255, 247, 237, 0.68) 100%
-    );
-  background-size:
-    24px 24px,
-    100% 100%,
-    100% 100%,
-    100% 100%,
-    100% 100%;
-  background-position:
-    0 0,
-    center,
-    center,
-    center,
-    center;
-  background-attachment: fixed;
-}
-
-/* GPU-composited drifting Warm Silk Aurora shimmer overlay */
-.dss-aurora-shimmer {
-  position: fixed;
-  inset: -8%;
-  pointer-events: none;
-  z-index: 0;
-  background:
-    radial-gradient(ellipse 46% 38% at 80% 16%, rgba(255, 90, 31, 0.13), transparent 64%),
-    radial-gradient(ellipse 42% 36% at 18% 76%, rgba(251, 146, 60, 0.12), transparent 62%),
-    radial-gradient(ellipse 50% 34% at 62% 88%, rgba(253, 186, 116, 0.13), transparent 65%);
-  will-change: transform, opacity;
-  animation: auroraDrift 18s ease-in-out infinite;
 }
 
 /* Typography utilities */
@@ -244,10 +189,10 @@ body {
   .card-elevated {
     position: relative;
     background: var(--glass);
-    backdrop-filter: blur(18px) saturate(175%);
     -webkit-backdrop-filter: blur(18px) saturate(175%);
+    backdrop-filter: blur(18px) saturate(175%);
     border: 1px solid var(--border-glass);
-    outline: 1px solid rgba(226, 232, 240, 0.85);
+    outline: 1px solid rgba(226, 232, 240, 0.75);
     border-radius: var(--radius-card);
     box-shadow: var(--shadow-glass);
     transition:
@@ -293,9 +238,9 @@ body {
   .border-beam {
     position: relative;
     border-radius: var(--radius-card);
-    background: rgba(255, 255, 255, 0.82);
-    backdrop-filter: blur(18px) saturate(175%);
+    background: rgba(255, 255, 255, 0.76);
     -webkit-backdrop-filter: blur(18px) saturate(175%);
+    backdrop-filter: blur(18px) saturate(175%);
     box-shadow: var(--shadow-glass);
     isolation: isolate;
   }
@@ -330,25 +275,25 @@ body {
 
   /* Sidebar & Header Frosted Glass Surfaces */
   .sidebar-glass {
-    background: rgba(255, 255, 255, 0.8);
-    backdrop-filter: blur(18px) saturate(175%);
+    background: var(--sidebar-glass);
     -webkit-backdrop-filter: blur(18px) saturate(175%);
+    backdrop-filter: blur(18px) saturate(175%);
     border-right: 1px solid rgba(226, 232, 240, 0.85);
   }
 
   .header-glass {
-    background: rgba(255, 255, 255, 0.82);
-    backdrop-filter: blur(18px) saturate(175%);
+    background: var(--sidebar-glass);
     -webkit-backdrop-filter: blur(18px) saturate(175%);
+    backdrop-filter: blur(18px) saturate(175%);
     border-bottom: 1px solid rgba(226, 232, 240, 0.85);
   }
 
   .sb-footer {
-    background: rgba(255, 255, 255, 0.86);
+    background: rgba(255, 255, 255, 0.78);
     border: 1px solid var(--border);
     border-radius: 10px;
     box-shadow:
-      0 1px 0 rgba(255, 255, 255, 0.94) inset,
+      0 1px 0 rgba(255, 255, 255, 0.9) inset,
       0 4px 12px -4px rgba(15, 23, 42, 0.06);
   }
 
@@ -738,13 +683,13 @@ input[type="range"].range-orange::-moz-range-thumb {
 
 /* @xyflow/react v12 DSS Frosted Glass & Signal Orange Overrides */
 .react-flow {
-  background-color: transparent;
+  background-color: transparent !important;
 }
 
 .react-flow__controls {
   background: rgba(255, 255, 255, 0.88) !important;
-  backdrop-filter: blur(14px) saturate(160%);
   -webkit-backdrop-filter: blur(14px) saturate(160%);
+  backdrop-filter: blur(14px) saturate(160%);
   border: 1px solid #e2e8f0 !important;
   border-radius: 10px !important;
   overflow: hidden;
@@ -768,8 +713,8 @@ input[type="range"].range-orange::-moz-range-thumb {
 
 .react-flow__minimap {
   background: rgba(255, 255, 255, 0.88) !important;
-  backdrop-filter: blur(14px) saturate(160%);
   -webkit-backdrop-filter: blur(14px) saturate(160%);
+  backdrop-filter: blur(14px) saturate(160%);
   border: 1px solid #e2e8f0 !important;
   border-radius: 10px !important;
   box-shadow: 0 4px 14px rgba(15, 23, 42, 0.08) !important;
@@ -779,17 +724,17 @@ input[type="range"].range-orange::-moz-range-thumb {
   display: none !important;
 }
 
-.react-flow__edge-textbg {
-  fill: #ffffff;
-  stroke: #e2e8f0;
-  stroke-width: 1;
+.react-flow .react-flow__edge-textbg {
+  fill: #ffffff !important;
+  stroke: #e2e8f0 !important;
+  stroke-width: 1 !important;
 }
 
-.react-flow__edge-text {
-  fill: #0f172a;
-  font-size: 13px;
-  font-weight: 600;
-  font-family: var(--font-mono);
+.react-flow .react-flow__edge-text {
+  fill: #0f172a !important;
+  font-size: 13px !important;
+  font-weight: 600 !important;
+  font-family: var(--font-mono) !important;
 }
 
 @keyframes pulse-ring {
@@ -835,7 +780,6 @@ input[type="range"].range-orange::-moz-range-thumb {
     scroll-behavior: auto !important;
   }
 
-  .dss-aurora-shimmer,
   .border-beam::before {
     animation: none !important;
   }

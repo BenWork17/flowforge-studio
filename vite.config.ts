@@ -29,5 +29,34 @@ export default defineConfig({
   build: {
     outDir: path.resolve(__dirname, 'dist/client'),
     emptyOutDir: true,
+    rollupOptions: {
+      output: {
+        manualChunks(id) {
+          if (id.includes('three.core')) {
+            return 'three-core';
+          }
+          if (id.includes('node_modules/three/') || id.includes('node_modules\\three\\')) {
+            return 'three-vendor';
+          }
+          if (
+            id.includes('node_modules/@xyflow/') ||
+            id.includes('node_modules\\@xyflow\\') ||
+            id.includes('node_modules/@dagrejs/') ||
+            id.includes('node_modules\\@dagrejs\\')
+          ) {
+            return 'flow-vendor';
+          }
+          if (
+            id.includes('node_modules/react/') ||
+            id.includes('node_modules\\react\\') ||
+            id.includes('node_modules/react-dom/') ||
+            id.includes('node_modules\\react-dom\\')
+          ) {
+            return 'react-vendor';
+          }
+          return undefined;
+        },
+      },
+    },
   },
 });

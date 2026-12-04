@@ -20,6 +20,7 @@ import {
 } from 'lucide-react';
 import { type AppRoutePath, navigateTo, useRoute } from '@/lib/router';
 import { useStudioStore } from '@/lib/store';
+import { WarmSilkAurora } from '@/components/three/WarmSilkAurora';
 
 interface NavItem {
   path: AppRoutePath;
@@ -148,16 +149,17 @@ export function AppShell({ children }: AppShellProps): React.ReactElement {
   const meta = ROUTE_TITLES[route.path];
 
   return (
-    <div className="dss-aurora-canvas relative flex h-screen w-screen overflow-hidden text-[#0F172A]">
-      {/* Persistent GPU-composited Warm Silk Orange-Apricot Aurora shimmer */}
-      <div aria-hidden="true" className="dss-aurora-shimmer" />
+    <div className="relative h-screen min-h-screen w-screen overflow-hidden bg-[#F8FAFC] text-[#0F172A]">
+      {/* Persistent Three.js WebGL WarmSilkAurora GLSL Shader Backdrop */}
+      <WarmSilkAurora />
 
-      {/* Left Frosted Glass Navigation Rail */}
-      <aside
-        className={`sidebar-glass relative z-20 flex shrink-0 flex-col transition-[width] duration-200 ease-out ${
-          collapsed ? 'w-[76px]' : 'w-72'
-        }`}
-      >
+      <div className="relative z-10 flex h-full min-h-screen w-full overflow-hidden">
+        {/* Left Frosted Glass Navigation Rail */}
+        <aside
+          className={`sidebar-glass relative z-20 flex shrink-0 flex-col transition-[width] duration-200 ease-out ${
+            collapsed ? 'w-[76px]' : 'w-72'
+          }`}
+        >
         {/* Brand Header */}
         <div
           className={`flex h-16 shrink-0 items-center border-b border-[#E2E8F0]/85 ${
@@ -416,9 +418,9 @@ export function AppShell({ children }: AppShellProps): React.ReactElement {
           </div>
         </header>
 
-        {/* Page Body — Full-Bleed w-full flex-1 min-w-0 over DSS Aurora Canvas */}
+        {/* Page Body — Full-Bleed w-full flex-1 min-w-0 over Three.js WarmSilkAurora */}
         <main
-          className={`relative min-h-0 w-full min-w-0 flex-1 ${
+          className={`relative min-h-0 w-full min-w-0 flex-1 bg-transparent ${
             route.path === '/studio'
               ? 'flex flex-col overflow-hidden'
               : 'overflow-y-auto overflow-x-hidden px-6 py-6 xl:px-8'
@@ -426,6 +428,7 @@ export function AppShell({ children }: AppShellProps): React.ReactElement {
         >
           {children}
         </main>
+      </div>
       </div>
 
       {/* Toast Viewport */}

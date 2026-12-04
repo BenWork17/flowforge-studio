@@ -428,7 +428,7 @@ function FlowCanvasInner({
   return (
     <div className="flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden bg-transparent">
       {/* Studio Canvas Toolbar */}
-      <div className="flex shrink-0 flex-wrap items-center justify-between gap-3 border-b border-[#E2E8F0] bg-white/82 px-5 py-3 backdrop-blur-lg">
+      <div className="flex shrink-0 flex-wrap items-center justify-between gap-3 border-b border-[#E2E8F0] bg-white/74 px-5 py-3 backdrop-blur-lg">
         <div className="flex min-w-0 items-center gap-3">
           <span className="shrink-0 rounded-[6px] bg-gradient-to-b from-[#FF5A1F] to-[#EA580C] px-2.5 py-1 font-mono text-sm font-bold text-white shadow-[0_2px_6px_rgba(234,88,12,0.28)]">
             {workflow.caseId}
@@ -576,8 +576,8 @@ function FlowCanvasInner({
           <Background
             variant={BackgroundVariant.Dots}
             gap={24}
-            size={1.4}
-            color="rgba(148, 163, 184, 0.42)"
+            size={1}
+            color="rgba(148, 163, 184, 0.32)"
           />
           <Controls showInteractive={false} />
           <MiniMap
