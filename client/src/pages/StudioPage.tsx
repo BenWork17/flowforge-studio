@@ -313,6 +313,23 @@ export function StudioPage(): React.ReactElement {
     }
   };
 
+  const handleDeleteWorkflow = async (workflowId: string): Promise<void> => {
+    try {
+      await api.deleteWorkflow(workflowId);
+      if (activeWorkflowId === workflowId) {
+        setActiveWorkflowId(null);
+      }
+      await Promise.all([refreshWorkflows(), refreshBridgeQueue()]);
+      pushToast({ tone: 'info', title: 'Đã xóa Workflow khỏi Flow Studio' });
+    } catch (err) {
+      pushToast({
+        tone: 'error',
+        title: 'Xóa Workflow thất bại',
+        description: err instanceof Error ? err.message : '',
+      });
+    }
+  };
+
   if (!activeWorkflow || !currentGraph) {
     return (
       <div className="flex h-full w-full flex-col items-center justify-center gap-4 bg-transparent p-8 text-center">
@@ -327,14 +344,23 @@ export function StudioPage(): React.ReactElement {
             Hãy vào thư viện 6 Pure Expert Cases để khởi tạo 1 Flow thuần khiết theo bài toán của
             bạn.
           </p>
-          <button
-            type="button"
-            onClick={() => navigateTo('/cases')}
-            className="btn-primary mt-6"
-          >
-            <Compass className="h-4 w-4" />
-            <span>Mở thư viện /cases</span>
-          </button>
+          <div className="mt-6 flex flex-wrap justify-center gap-3">
+            <button
+              type="button"
+              onClick={() => navigateTo('/autopilot')}
+              className="btn-primary"
+            >
+              <span>Mở AI Tạo Phim</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => navigateTo('/cases')}
+              className="btn-secondary"
+            >
+              <Compass className="h-4 w-4 text-[#EA580C]" />
+              <span>Mở thư viện /cases</span>
+            </button>
+          </div>
         </div>
       </div>
     );
@@ -350,6 +376,7 @@ export function StudioPage(): React.ReactElement {
             setActiveWorkflowId(id);
             navigateTo('/studio', { workflowId: id });
           }}
+          onDeleteWorkflow={(id) => void handleDeleteWorkflow(id)}
           onAddNode={(nodeType) => handleAddNode(nodeType)}
         />
 

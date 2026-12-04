@@ -6,6 +6,7 @@ import {
   FolderGit2,
   Plus,
   Search,
+  Trash2,
 } from 'lucide-react';
 import {
   NODE_TYPE_LIST,
@@ -32,6 +33,7 @@ interface NodePaletteProps {
   workflows: WorkflowRecord[];
   activeWorkflowId: string | null;
   onSelectWorkflow: (workflowId: string) => void;
+  onDeleteWorkflow?: (workflowId: string) => void;
   onAddNode: (nodeType: NodeType) => void;
 }
 
@@ -39,10 +41,12 @@ export function NodePalette({
   workflows,
   activeWorkflowId,
   onSelectWorkflow,
+  onDeleteWorkflow,
   onAddNode,
 }: NodePaletteProps): React.ReactElement {
   const [collapsed, setCollapsed] = useState(false);
   const [query, setQuery] = useState('');
+  const [confirmDeleteWfId, setConfirmDeleteWfId] = useState<string | null>(null);
 
   const filteredNodes = useMemo(() => {
     const q = query.trim().toLowerCase();
@@ -111,34 +115,72 @@ export function NodePalette({
           ) : (
             workflows.map((wf) => {
               const active = wf.id === activeWorkflowId;
+              const confirming = confirmDeleteWfId === wf.id;
               return (
-                <button
+                <div
                   key={wf.id}
-                  type="button"
-                  onClick={() => onSelectWorkflow(wf.id)}
-                  className={`flex w-full cursor-pointer items-center gap-2.5 rounded-[10px] border px-3 py-2 text-left transition-all ${
+                  className={`flex w-full items-center gap-2 rounded-[10px] border px-3 py-2 transition-all ${
                     active
                       ? 'border-[#FED7AA] bg-[#FFF7ED] text-[#C2410C] shadow-[inset_3px_0_0_#FF5A1F]'
                       : 'border-[#E2E8F0] bg-white/90 text-[#0F172A] hover:border-[#FDBA74] hover:bg-[#FFF7ED]/65'
                   }`}
                 >
-                  <span
-                    className={`shrink-0 rounded-[6px] px-2 py-0.5 font-mono text-[13px] font-bold ${
-                      active
-                        ? 'bg-gradient-to-b from-[#FF5A1F] to-[#EA580C] text-white'
-                        : 'border border-[#FED7AA] bg-[#FFF7ED] text-[#C2410C]'
-                    }`}
+                  <button
+                    type="button"
+                    onClick={() => onSelectWorkflow(wf.id)}
+                    className="flex min-w-0 flex-1 cursor-pointer items-center gap-2.5 text-left"
                   >
-                    {wf.caseId}
-                  </span>
-                  <div className="min-w-0 flex-1">
-                    <div className="truncate text-sm font-semibold">{wf.name}</div>
-                    <div className="font-mono text-[13px] text-[#64748B]">
-                      {wf.graph.nodes.length} node
-                      {wf.upstreamRefAttached ? ' · +#14' : ''}
+                    <span
+                      className={`shrink-0 rounded-[6px] px-2 py-0.5 font-mono text-[13px] font-bold ${
+                        active
+                          ? 'bg-gradient-to-b from-[#FF5A1F] to-[#EA580C] text-white'
+                          : 'border border-[#FED7AA] bg-[#FFF7ED] text-[#C2410C]'
+                      }`}
+                    >
+                      {wf.caseId}
+                    </span>
+                    <div className="min-w-0 flex-1">
+                      <div className="truncate text-sm font-semibold">{wf.name}</div>
+                      <div className="font-mono text-[13px] text-[#64748B]">
+                        {wf.graph.nodes.length} node
+                        {wf.upstreamRefAttached ? ' · +#14' : ''}
+                      </div>
                     </div>
-                  </div>
-                </button>
+                  </button>
+
+                  {onDeleteWorkflow && (
+                    confirming ? (
+                      <div className="flex shrink-0 items-center gap-1">
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setConfirmDeleteWfId(null);
+                            onDeleteWorkflow(wf.id);
+                          }}
+                          className="cursor-pointer rounded-[5px] bg-[#DC2626] px-2 py-0.5 text-[13px] font-bold text-white"
+                        >
+                          Xóa
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => setConfirmDeleteWfId(null)}
+                          className="cursor-pointer rounded-[5px] border border-[#E2E8F0] bg-white px-1.5 py-0.5 text-[13px] text-[#475569]"
+                        >
+                          Hủy
+                        </button>
+                      </div>
+                    ) : (
+                      <button
+                        type="button"
+                        onClick={() => setConfirmDeleteWfId(wf.id)}
+                        title="Xóa workflow này"
+                        className="shrink-0 cursor-pointer rounded-[6px] p-1 text-[#64748B] transition-colors hover:bg-[#FEF2F2] hover:text-[#DC2626]"
+                      >
+                        <Trash2 className="h-3.5 w-3.5" />
+                      </button>
+                    )
+                  )}
+                </div>
               );
             })
           )}

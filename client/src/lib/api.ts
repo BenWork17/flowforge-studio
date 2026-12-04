@@ -1,6 +1,17 @@
 import type {
   AiAssistLog,
   AuditTakeRequest,
+  AutopilotCommitRequest,
+  AutopilotCommitResponse,
+  AutopilotExternalPromptRequest,
+  AutopilotExternalPromptResponse,
+  AutopilotGenerateImageRequest,
+  AutopilotGenerateImageResponse,
+  AutopilotParseImportRequest,
+  AutopilotPlanRequest,
+  AutopilotPlanResponse,
+  AutopilotRewriteShotRequest,
+  AutopilotRewriteShotResponse,
   BatchRun,
   BibleAsset,
   BridgeQueueItem,
@@ -10,6 +21,7 @@ import type {
   CaseRecommendationResult,
   Channel,
   ChannelTreeNode,
+  ClearDemoResponse,
   ComplianceAuditRequest,
   ComplianceAuditResult,
   ContinuityAuditRubric,
@@ -17,7 +29,9 @@ import type {
   CreateChannelRequest,
   CreateDistributionJobRequest,
   CreateEpisodeRequest,
+  CreateEpisodeShotRequest,
   CreateSeriesRequest,
+  CreateVisualBibleRequest,
   DistributionJob,
   EconomicsRequest,
   Episode,
@@ -47,12 +61,17 @@ import type {
   SaveWorkflowRequest,
   Series,
   SeriesEconomicsResult,
+  Shot,
   SliceGridRequest,
   SliceGridResponse,
   StartBatchRunRequest,
   StartRunRequest,
   UndoIngestResponse,
+  UpdateBibleAssetRequest,
+  UpdateChannelRequest,
+  UpdateSeriesRequest,
   UpdateSettingsRequest,
+  UpdateShotRequest,
   VisualBible,
   WorkflowRecord,
   WorkflowRun,
@@ -238,6 +257,11 @@ export const api = {
       { method: 'POST' },
     ),
 
+  clearDemoData: () =>
+    requestJson<ClearDemoResponse>('/api/settings/clear-demo', {
+      method: 'POST',
+    }),
+
   revealExtensionToken: () =>
     requestJson<ExtensionTokenRevealResponse>('/api/settings/extension-token/reveal', {
       method: 'POST',
@@ -349,6 +373,43 @@ export const api = {
     return unwrapArray<AiAssistLog>(res, ['logs', 'items']);
   },
 
+  // ---------------- AI Autopilot ("AI Làm Dùm") ----------------
+  autopilotPlan: (payload: AutopilotPlanRequest) =>
+    requestJson<AutopilotPlanResponse>('/api/ai/autopilot/plan', {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    }),
+
+  autopilotExternalPrompt: (payload: AutopilotExternalPromptRequest) =>
+    requestJson<AutopilotExternalPromptResponse>('/api/ai/autopilot/external-prompt', {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    }),
+
+  autopilotParseImport: (payload: AutopilotParseImportRequest) =>
+    requestJson<AutopilotPlanResponse>('/api/ai/autopilot/parse-import', {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    }),
+
+  autopilotRewriteShot: (payload: AutopilotRewriteShotRequest) =>
+    requestJson<AutopilotRewriteShotResponse>('/api/ai/autopilot/rewrite-shot', {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    }),
+
+  autopilotGenerateImage: (payload: AutopilotGenerateImageRequest) =>
+    requestJson<AutopilotGenerateImageResponse>('/api/ai/autopilot/generate-image', {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    }),
+
+  autopilotCommit: (payload: AutopilotCommitRequest) =>
+    requestJson<AutopilotCommitResponse>('/api/ai/autopilot/commit', {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    }),
+
   // ---------------- Channels, Series & Episodes ----------------
   getChannelsTree: async (): Promise<ChannelTreeNode[]> => {
     const res = await requestJson<unknown>('/api/channels');
@@ -363,6 +424,20 @@ export const api = {
     return unwrapObject<Channel>(res, ['channel']);
   },
 
+  updateChannel: async (channelId: string, patch: UpdateChannelRequest): Promise<Channel> => {
+    const res = await requestJson<unknown>(`/api/channels/${encodeURIComponent(channelId)}`, {
+      method: 'PATCH',
+      body: JSON.stringify(patch),
+    });
+    return unwrapObject<Channel>(res, ['channel']);
+  },
+
+  deleteChannel: (channelId: string) =>
+    requestJson<{ ok?: boolean; deleted?: boolean; id?: string }>(
+      `/api/channels/${encodeURIComponent(channelId)}`,
+      { method: 'DELETE' },
+    ),
+
   createSeries: async (payload: CreateSeriesRequest): Promise<Series> => {
     const res = await requestJson<unknown>('/api/series', {
       method: 'POST',
@@ -370,6 +445,20 @@ export const api = {
     });
     return unwrapObject<Series>(res, ['series']);
   },
+
+  updateSeries: async (seriesId: string, patch: UpdateSeriesRequest): Promise<Series> => {
+    const res = await requestJson<unknown>(`/api/series/${encodeURIComponent(seriesId)}`, {
+      method: 'PATCH',
+      body: JSON.stringify(patch),
+    });
+    return unwrapObject<Series>(res, ['series']);
+  },
+
+  deleteSeries: (seriesId: string) =>
+    requestJson<{ ok?: boolean; deleted?: boolean; id?: string }>(
+      `/api/series/${encodeURIComponent(seriesId)}`,
+      { method: 'DELETE' },
+    ),
 
   createEpisode: async (payload: CreateEpisodeRequest): Promise<Episode> => {
     const res = await requestJson<unknown>('/api/episodes', {
@@ -383,15 +472,37 @@ export const api = {
     episodeId: string,
     patch: Partial<Pick<Episode, 'title' | 'hookText' | 'synopsis' | 'scriptText' | 'thumbnailTitle' | 'status'>>,
   ): Promise<Episode> => {
-    const res = await requestJson<unknown>(`/api/episodes/${episodeId}`, {
+    const res = await requestJson<unknown>(`/api/episodes/${encodeURIComponent(episodeId)}`, {
       method: 'PATCH',
       body: JSON.stringify(patch),
     });
     return unwrapObject<Episode>(res, ['episode']);
   },
 
+  deleteEpisode: (episodeId: string) =>
+    requestJson<{ ok?: boolean; deleted?: boolean; id?: string }>(
+      `/api/episodes/${encodeURIComponent(episodeId)}`,
+      { method: 'DELETE' },
+    ),
+
+  getEpisodeShots: async (episodeId: string): Promise<Shot[]> => {
+    const res = await requestJson<unknown>(`/api/episodes/${encodeURIComponent(episodeId)}/shots`);
+    return unwrapArray<Shot>(res, ['shots', 'items']);
+  },
+
+  createEpisodeShot: async (
+    episodeId: string,
+    payload: CreateEpisodeShotRequest,
+  ): Promise<Shot> => {
+    const res = await requestJson<unknown>(`/api/episodes/${encodeURIComponent(episodeId)}/shots`, {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    });
+    return unwrapObject<Shot>(res, ['shot']);
+  },
+
   getEpisodeStateDiff: (episodeId: string) =>
-    requestJson<EpisodeStateDiffResponse>(`/api/episodes/${episodeId}/state-diff`),
+    requestJson<EpisodeStateDiffResponse>(`/api/episodes/${encodeURIComponent(episodeId)}/state-diff`),
 
   // ---------------- Visual Bible & Contact Sheet Slicer ----------------
   getBibles: async (): Promise<BibleWithAssets[]> => {
@@ -399,11 +510,25 @@ export const api = {
     return unwrapArray<BibleWithAssets>(res, ['bibles', 'items']);
   },
 
+  createVisualBible: async (payload: CreateVisualBibleRequest): Promise<VisualBible> => {
+    const res = await requestJson<unknown>('/api/bibles', {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    });
+    return unwrapObject<VisualBible>(res, ['bible']);
+  },
+
+  deleteVisualBible: (bibleId: string) =>
+    requestJson<{ ok?: boolean; deleted?: boolean; id?: string }>(
+      `/api/bibles/${encodeURIComponent(bibleId)}`,
+      { method: 'DELETE' },
+    ),
+
   updateBible: async (
     bibleId: string,
     patch: Partial<Pick<VisualBible, 'name' | 'styleToken' | 'lightingLock' | 'colorPalette' | 'lensGrammar' | 'audioTheme' | 'negativePromptGlobal'>>,
   ): Promise<VisualBible> => {
-    const res = await requestJson<unknown>(`/api/bibles/${bibleId}`, {
+    const res = await requestJson<unknown>(`/api/bibles/${encodeURIComponent(bibleId)}`, {
       method: 'PATCH',
       body: JSON.stringify(patch),
     });
@@ -411,9 +536,20 @@ export const api = {
   },
 
   createBibleAsset: async (bibleId: string, payload: CreateBibleAssetRequest): Promise<BibleAsset> => {
-    const res = await requestJson<unknown>(`/api/bibles/${bibleId}/assets`, {
+    const res = await requestJson<unknown>(`/api/bibles/${encodeURIComponent(bibleId)}/assets`, {
       method: 'POST',
       body: JSON.stringify(payload),
+    });
+    return unwrapObject<BibleAsset>(res, ['asset']);
+  },
+
+  updateBibleAsset: async (
+    assetId: string,
+    patch: UpdateBibleAssetRequest,
+  ): Promise<BibleAsset> => {
+    const res = await requestJson<unknown>(`/api/bibles/assets/${encodeURIComponent(assetId)}`, {
+      method: 'PATCH',
+      body: JSON.stringify(patch),
     });
     return unwrapObject<BibleAsset>(res, ['asset']);
   },
@@ -622,6 +758,20 @@ export const api = {
       body: JSON.stringify(payload),
     }),
 
+  updateShot: async (shotId: string, patch: UpdateShotRequest): Promise<Shot> => {
+    const res = await requestJson<unknown>(`/api/bridge/shots/${encodeURIComponent(shotId)}`, {
+      method: 'PATCH',
+      body: JSON.stringify(patch),
+    });
+    return unwrapObject<Shot>(res, ['shot']);
+  },
+
+  deleteShot: (shotId: string) =>
+    requestJson<{ ok?: boolean; deleted?: boolean; id?: string }>(
+      `/api/bridge/shots/${encodeURIComponent(shotId)}`,
+      { method: 'DELETE' },
+    ),
+
   importTakeoutZip: (
     file: File,
     opts?: { seriesId?: string; episodeId?: string; createNewEpisodeTitle?: string },
@@ -733,4 +883,10 @@ export const api = {
       method: 'POST',
       body: JSON.stringify(payload),
     }),
+
+  deleteDistributionJob: (jobId: string) =>
+    requestJson<{ ok?: boolean; deleted?: boolean; id?: string }>(
+      `/api/distribution/${encodeURIComponent(jobId)}`,
+      { method: 'DELETE' },
+    ),
 };

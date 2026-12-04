@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 
 export type AppRoutePath =
+  | '/autopilot'
   | '/cases'
   | '/studio'
   | '/channels'
@@ -10,6 +11,7 @@ export type AppRoutePath =
   | '/settings';
 
 const VALID_ROUTES: AppRoutePath[] = [
+  '/autopilot',
   '/cases',
   '/studio',
   '/channels',
@@ -26,10 +28,10 @@ export interface RouteState {
 }
 
 function normalizePath(pathname: string): AppRoutePath {
-  const cleaned = pathname.replace(/\/+$/, '') || '/cases';
-  if (cleaned === '/') return '/cases';
+  const cleaned = pathname.replace(/\/+$/, '') || '/autopilot';
+  if (cleaned === '/') return '/autopilot';
   const match = VALID_ROUTES.find((r) => cleaned === r || cleaned.startsWith(`${r}/`));
-  return match ?? '/cases';
+  return match ?? '/autopilot';
 }
 
 function readCurrentRoute(): RouteState {
@@ -66,7 +68,7 @@ export function useRoute(): RouteState {
   const [route, setRoute] = useState<RouteState>(() => {
     const initial = readCurrentRoute();
     if (window.location.pathname === '/' || window.location.pathname === '') {
-      window.history.replaceState({}, '', `/cases${window.location.search}`);
+      window.history.replaceState({}, '', `/autopilot${window.location.search}`);
     }
     return initial;
   });

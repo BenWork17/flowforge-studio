@@ -1,10 +1,12 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   AlertTriangle,
   Archive,
   ArrowRightLeft,
   Check,
   CheckCircle2,
+  ChevronDown,
+  ChevronUp,
   Clapperboard,
   Copy,
   Download,
@@ -14,18 +16,35 @@ import {
   FolderOpen,
   FolderSearch,
   Image as ImageIcon,
+  Pencil,
   Play,
+  Plus,
   Puzzle,
   RefreshCw,
   RotateCcw,
+  Save,
   Settings,
   ShieldCheck,
   Sliders,
+  Sparkles,
+  Trash2,
   Undo2,
   Upload,
   Webhook,
+  X,
 } from 'lucide-react';
-import type { BridgeQueueItem, FlowImportResponse, RenderTake } from '@shared/index';
+import type {
+  BridgeQueueIngredient,
+  BridgeQueueItem,
+  CameraMovement,
+  FlowImportResponse,
+  ShotOperationMode,
+} from '@shared/index';
+import {
+  cameraMovementToPhrase,
+  findPromptJargonLeaks,
+  sanitizeFlowPrompt,
+} from '@shared/prompt-sanitizer';
 import { api, resolveArtifactUrl, type BridgeInboxStatus } from '@/lib/api';
 import { FLOW_MODE_LABELS } from '@/lib/flow-modes';
 import { navigateTo, useRoute } from '@/lib/router';
@@ -40,11 +59,45 @@ type AxisKey =
 
 const AXIS_DEFINITIONS: Array<{ key: AxisKey; label: string; hint: string }> = [
   { key: 'character_identity', label: '1. Nhận diện nhân vật', hint: 'Khuôn mặt, tóc, tỷ lệ cơ thể khớp Bible' },
-  { key: 'wardrobe_props', label: '2. Trang phục & đạo cụ', hint: 'Không biến dạng áo khoác, chip, sản phẩm' },
+  { key: 'wardrobe_props', label: '2. Trang phục & đạo cụ', hint: 'Không biến dạng trang phục, đạo cụ, sản phẩm' },
   { key: 'lighting_palette', label: '3. Ánh sáng & bảng màu', hint: 'Khớp Lighting Lock và nhiệt màu cảnh trước' },
   { key: 'camera_motion', label: '4. Chuyển động camera', hint: 'Mượt, không giật hoặc xoay 360° vỡ hình' },
   { key: 'artifacts_text_warp', label: '5. Sạch lỗi vật lý / chữ', hint: 'Không thừa ngón tay, không méo nhãn / watermark' },
 ];
+
+const CAMERA_OPTIONS: Array<{ value: CameraMovement; label: string }> = [
+  { value: 'dolly_in', label: 'Đẩy máy chậm (slow dolly-in)' },
+  { value: 'dolly_out', label: 'Lùi máy mở khung (smooth dolly-out)' },
+  { value: 'static', label: 'Cố định chân máy (static)' },
+  { value: 'pan_left', label: 'Lia trái (gentle pan left)' },
+  { value: 'pan_right', label: 'Lia phải (gentle pan right)' },
+  { value: 'tilt_up', label: 'Nghiêng lên (slow tilt up)' },
+  { value: 'tilt_down', label: 'Nghiêng xuống (smooth tilt-down)' },
+  { value: 'orbit_slow', label: 'Quay vòng chậm (slow orbit)' },
+  { value: 'handheld_micro', label: 'Cầm tay rung nhẹ (subtle handheld)' },
+  { value: 'zoom_in', label: 'Zoom chậm cận cảnh (slow push-in)' },
+  { value: 'zoom_out', label: 'Zoom lùi toàn cảnh (pull-back)' },
+  { value: 'orbit_360_rapid', label: 'Quay 360° nhanh (cấm C3)' },
+];
+
+const SHOT_OP_MODE_OPTIONS: Array<{ value: ShotOperationMode; label: string }> = [
+  { value: 'ingredients_to_video', label: 'Ingredients (Giữ ảnh nhân vật)' },
+  { value: 'text_to_video', label: 'Text-to-Video' },
+  { value: 'first_last_frame', label: 'Frames Match-Cut (Khung đầu/cuối)' },
+  { value: 'extend_video', label: 'Extend Video' },
+  { value: 'flow_camera_controls', label: 'Flow Camera Controls' },
+  { value: 'flow_scenebuilder', label: 'Flow Scenebuilder' },
+];
+
+const ASSET_TYPE_SHORT_VI: Record<string, string> = {
+  character: 'Nhân vật',
+  location: 'Bối cảnh',
+  prop: 'Đạo cụ',
+  product_plate: 'Sản phẩm',
+  style_plate: 'Style',
+  contact_sheet: 'Sheet',
+  sliced_tile: 'Tile',
+};
 
 const MAX_TAKEOUT_ZIP_BYTES = 250 * 1024 * 1024;
 const FOLDER_PICKER_ATTRS = {
@@ -53,6 +106,8 @@ const FOLDER_PICKER_ATTRS = {
 } as React.InputHTMLAttributes<HTMLInputElement>;
 
 type ImporterTab = 'takeout_zip' | 'folder_upload' | 'local_folder';
+type QueueShot = BridgeQueueItem['shots'][number];
+type QueueTake = QueueShot['takes'][number];
 
 export function BridgeQaPage(): React.ReactElement {
   const route = useRoute();
@@ -72,18 +127,39 @@ export function BridgeQaPage(): React.ReactElement {
   const [selectedShotId, setSelectedShotId] = useState<string>('');
   const [copiedShotId, setCopiedShotId] = useState<string | null>(null);
 
+  // Inline Shot Editor & Add/Delete Shot state
+  const [editingShotId, setEditingShotId] = useState<string | null>(null);
+  const [editPrompt, setEditPrompt] = useState('');
+  const [editCamera, setEditCamera] = useState<CameraMovement>('dolly_in');
+  const [editDuration, setEditDuration] = useState(6);
+  const [editFlowMode, setEditFlowMode] = useState<ShotOperationMode>('ingredients_to_video');
+  const [editRefIds, setEditRefIds] = useState<string[]>([]);
+  const [savingShot, setSavingShot] = useState(false);
+
+  const [showAddShotForm, setShowAddShotForm] = useState(false);
+  const [newShotCode, setNewShotCode] = useState('');
+  const [newShotPrompt, setNewShotPrompt] = useState('');
+  const [newShotCamera, setNewShotCamera] = useState<CameraMovement>('dolly_in');
+  const [newShotDuration, setNewShotDuration] = useState(6);
+  const [newShotMode, setNewShotMode] = useState<ShotOperationMode>('ingredients_to_video');
+  const [addingShot, setAddingShot] = useState(false);
+  const [deletingShotId, setDeletingShotId] = useState<string | null>(null);
+
   // Actions state
   const [generatingSample, setGeneratingSample] = useState(false);
   const [uploadingTake, setUploadingTake] = useState(false);
   const [auditingTake, setAuditingTake] = useState(false);
+  const [approvingShot, setApprovingShot] = useState(false);
   const [resuming, setResuming] = useState(false);
+  const [confirmIncompleteMaster, setConfirmIncompleteMaster] = useState(false);
   const [rerolling, setRerolling] = useState(false);
   const [undoingTake, setUndoingTake] = useState(false);
   const [reassigningTake, setReassigningTake] = useState(false);
   const [reassignTargetShotId, setReassignTargetShotId] = useState('');
   const [dragOver, setDragOver] = useState(false);
 
-  // Google Flow Project / Video Importer state (3 real modes)
+  // Google Flow Project / Video Importer state (collapsible so active run is front-and-center)
+  const [showImporter, setShowImporter] = useState(false);
   const [importerTab, setImporterTab] = useState<ImporterTab>('takeout_zip');
   const [importSeriesId, setImportSeriesId] = useState<string>('');
   const [importEpisodeId, setImportEpisodeId] = useState<string>('');
@@ -114,7 +190,7 @@ export function BridgeQaPage(): React.ReactElement {
   const allowedDownloadsDir =
     extensionStatus?.allowedDownloadsDir || settings?.allowedDownloadsDir || 'Downloads';
 
-  // Honest Manual 5-Axis Rubric Sliders (used in Dry-Run — never fabricated!)
+  // Honest Manual 5-Axis Rubric Sliders
   const [manualScores, setManualScores] = useState<Record<AxisKey, number>>({
     character_identity: 8.5,
     wardrobe_props: 8.0,
@@ -129,66 +205,249 @@ export function BridgeQaPage(): React.ReactElement {
     'vn_watermark_reviewed',
   ]);
 
-  const loadBridgeData = async (): Promise<void> => {
-    setLoading(true);
-    try {
-      const [items, inboxStatus] = await Promise.all([
-        api.getBridgeQueue(),
-        api.getBridgeInbox().catch(() => null),
-        refreshExtensionStatus(),
-      ]);
-      setQueue(items);
-      setInbox(inboxStatus);
-      await refreshBridgeQueue();
+  const queryRunId = route.params.get('runId');
+  const appliedQueryRunIdRef = useRef<string | null>(null);
+  const selectedRunKeyRef = useRef<string>('');
+  selectedRunKeyRef.current = selectedRunKey;
 
-      const qRunId = route.params.get('runId');
-      if (qRunId) {
-        const match = items.find((i) => i.runId === qRunId);
-        if (match) setSelectedRunKey(`${match.runId}:${match.nodeId}`);
-      } else if (items.length > 0 && !items.some((i) => `${i.runId}:${i.nodeId}` === selectedRunKey)) {
-        setSelectedRunKey(`${items[0]!.runId}:${items[0]!.nodeId}`);
+  const loadBridgeData = useCallback(
+    async (silent = false): Promise<void> => {
+      if (!silent) setLoading(true);
+      try {
+        const [items, inboxStatus] = await Promise.all([
+          api.getBridgeQueue(),
+          api.getBridgeInbox().catch(() => null),
+          refreshExtensionStatus(),
+        ]);
+        setQueue(items);
+        setInbox(inboxStatus);
+        await refreshBridgeQueue();
+
+        const currentKey = selectedRunKeyRef.current;
+        const currentStillExists =
+          Boolean(currentKey) && items.some((i) => `${i.runId}:${i.nodeId}` === currentKey);
+
+        if (queryRunId && appliedQueryRunIdRef.current !== queryRunId) {
+          const match = items.find((i) => i.runId === queryRunId);
+          if (match) {
+            appliedQueryRunIdRef.current = queryRunId;
+            setSelectedRunKey(`${match.runId}:${match.nodeId}`);
+          } else if (!currentStillExists && items.length > 0) {
+            setSelectedRunKey(`${items[0]!.runId}:${items[0]!.nodeId}`);
+          }
+        } else if (!currentStillExists && items.length > 0) {
+          setSelectedRunKey(`${items[0]!.runId}:${items[0]!.nodeId}`);
+        }
+      } catch (err) {
+        if (!silent) {
+          pushToast({
+            tone: 'error',
+            title: 'Không thể tải hàng đợi Flow Bridge',
+            description: err instanceof Error ? err.message : 'Lỗi kết nối /api/bridge/queue.',
+          });
+        }
+      } finally {
+        if (!silent) setLoading(false);
       }
-    } catch (err) {
-      pushToast({
-        tone: 'error',
-        title: 'Không thể tải hàng đợi Flow Bridge',
-        description: err instanceof Error ? err.message : 'Lỗi kết nối /api/bridge/queue.',
-      });
-    } finally {
-      setLoading(false);
+    },
+    [pushToast, queryRunId, refreshBridgeQueue, refreshExtensionStatus],
+  );
+
+  // Initial load & react immediately whenever ?runId=... changes
+  useEffect(() => {
+    void loadBridgeData(false);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [queryRunId]);
+
+  // Live lightweight polling every 5s so clips caught by Chrome Extension appear automatically!
+  useEffect(() => {
+    const timer = window.setInterval(() => {
+      if (!editingShotId && !showAddShotForm) {
+        void loadBridgeData(true);
+      }
+    }, 5000);
+    return () => window.clearInterval(timer);
+  }, [editingShotId, showAddShotForm, loadBridgeData]);
+
+  const activeItem: BridgeQueueItem | null = useMemo(() => {
+    if (selectedRunKey) {
+      const exact = queue.find((i) => `${i.runId}:${i.nodeId}` === selectedRunKey);
+      if (exact) return exact;
     }
-  };
+    if (queryRunId && appliedQueryRunIdRef.current !== queryRunId) {
+      const qMatch = queue.find((i) => i.runId === queryRunId);
+      if (qMatch) return qMatch;
+    }
+    return queue[0] ?? null;
+  }, [queue, selectedRunKey, queryRunId]);
+
+  const activeItemKey = activeItem ? `${activeItem.runId}:${activeItem.nodeId}` : '';
 
   useEffect(() => {
-    void loadBridgeData();
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, []);
-
-  const activeItem: BridgeQueueItem | null = useMemo(
-    () =>
-      queue.find((i) => `${i.runId}:${i.nodeId}` === selectedRunKey) ?? queue[0] ?? null,
-    [queue, selectedRunKey],
-  );
+    setConfirmIncompleteMaster(false);
+  }, [activeItemKey]);
 
   useEffect(() => {
     if (!activeItem) {
       setSelectedShotId('');
+      setEditingShotId(null);
       return;
     }
     if (!activeItem.shots.some((s) => s.id === selectedShotId)) {
       setSelectedShotId(activeItem.shots[0]?.id ?? '');
+      setEditingShotId(null);
     }
   }, [activeItem, selectedShotId]);
 
-  const activeShot = useMemo(
+  const activeShot: QueueShot | null = useMemo(
     () => activeItem?.shots.find((s) => s.id === selectedShotId) ?? activeItem?.shots[0] ?? null,
     [activeItem, selectedShotId],
   );
 
-  const latestTake: RenderTake | null = useMemo(() => {
+  const latestTake: QueueTake | null = useMemo(() => {
     if (!activeShot || activeShot.takes.length === 0) return null;
     return activeShot.takes[activeShot.takes.length - 1] ?? null;
   }, [activeShot]);
+
+  // Prefer server-computed videoUrl / lastFrameUrl BEFORE falling back to resolveArtifactUrl(filePath)
+  const latestVideoSrc = latestTake
+    ? latestTake.videoUrl || resolveArtifactUrl(latestTake.filePath)
+    : '';
+  const latestLastFrameSrc = latestTake
+    ? latestTake.lastFrameUrl || resolveArtifactUrl(latestTake.lastFramePath)
+    : '';
+
+  // Map ingredient IDs -> real metadata + thumbnails
+  const ingredientsById = useMemo(() => {
+    const map = new Map<string, BridgeQueueIngredient>();
+    for (const ing of activeItem?.ingredients ?? []) {
+      map.set(ing.id, ing);
+    }
+    return map;
+  }, [activeItem?.ingredients]);
+
+  // Shot completion progress metrics for the active run
+  const shotStats = useMemo(() => {
+    const shots = activeItem?.shots ?? [];
+    const total = shots.length;
+    const withClip = shots.filter((s) => s.takes.length > 0).length;
+    const approved = shots.filter(
+      (s) => s.status === 'approved' || s.takes.some((t) => t.status === 'approved'),
+    ).length;
+    return {
+      total,
+      withClip,
+      approved,
+      missingClips: Math.max(0, total - withClip),
+    };
+  }, [activeItem?.shots]);
+
+  const startEditShot = (shot: QueueShot): void => {
+    setEditingShotId(shot.id);
+    setEditPrompt(shot.promptDna.compiledPrompt);
+    setEditCamera(shot.cameraMovement);
+    setEditDuration(shot.durationSec);
+    setEditFlowMode(shot.operationMode);
+    setEditRefIds(shot.referenceAssetIds);
+  };
+
+  const handleSaveShot = async (): Promise<void> => {
+    if (!activeShot) return;
+    setSavingShot(true);
+    try {
+      const cleanedPrompt = sanitizeFlowPrompt(editPrompt);
+      await api.updateShot(activeShot.id, {
+        compiledPrompt: cleanedPrompt || editPrompt.trim(),
+        cameraMovement: editCamera,
+        durationSec: editDuration,
+        operationMode: editFlowMode,
+        referenceAssetIds: editRefIds,
+      });
+      setEditingShotId(null);
+      await loadBridgeData(false);
+      pushToast({
+        tone: 'success',
+        title: `Đã cập nhật Shot ${activeShot.shotCode}`,
+        description: 'Prompt mới đã đồng bộ tự động sang Chrome Side-Panel Extension.',
+      });
+    } catch (err) {
+      pushToast({
+        tone: 'error',
+        title: 'Lưu thay đổi Shot thất bại',
+        description: err instanceof Error ? err.message : '',
+      });
+    } finally {
+      setSavingShot(false);
+    }
+  };
+
+  const handleCreateShot = async (e: React.FormEvent): Promise<void> => {
+    e.preventDefault();
+    if (!activeItem?.episodeId || !newShotPrompt.trim()) return;
+    setAddingShot(true);
+    try {
+      const nextIdx = activeItem.shots.length;
+      const defaultCode =
+        newShotCode.trim() || `SH${String(nextIdx + 1).padStart(2, '0')}`;
+      const created = await api.createEpisodeShot(activeItem.episodeId, {
+        shotCode: defaultCode,
+        shotIndex: nextIdx,
+        operationMode: newShotMode,
+        modelId: 'google-flow-ui-manual',
+        aspectRatio: activeShot?.aspectRatio ?? '9:16',
+        resolution: '720p',
+        durationSec: newShotDuration,
+        audioMode: activeShot?.audioMode ?? 'voiceover_first',
+        cameraMovement: newShotCamera,
+        referenceAssetIds: [],
+        centerSafeFraming: true,
+        productPlateLocked: activeItem.caseId === 'C3',
+        subject: '',
+        action: '',
+        environment: '',
+        lighting: 'cinematic key lighting',
+        styleToken: '35mm cinematic realism',
+        negativePrompt: 'watermark, distorted text, morphing limbs',
+        compiledPrompt: sanitizeFlowPrompt(newShotPrompt),
+      });
+      setShowAddShotForm(false);
+      setNewShotCode('');
+      setNewShotPrompt('');
+      await loadBridgeData(false);
+      setSelectedShotId(created.id);
+      pushToast({
+        tone: 'success',
+        title: `Đã thêm Shot ${created.shotCode}`,
+        description: 'Shot mới đã xuất hiện trong danh sách và Chrome Side-Panel.',
+      });
+    } catch (err) {
+      pushToast({
+        tone: 'error',
+        title: 'Thêm Shot mới thất bại',
+        description: err instanceof Error ? err.message : '',
+      });
+    } finally {
+      setAddingShot(false);
+    }
+  };
+
+  const handleDeleteShot = async (shot: QueueShot): Promise<void> => {
+    setDeletingShotId(shot.id);
+    try {
+      await api.deleteShot(shot.id);
+      if (editingShotId === shot.id) setEditingShotId(null);
+      await loadBridgeData(false);
+      pushToast({ tone: 'info', title: `Đã xóa Shot ${shot.shotCode}` });
+    } catch (err) {
+      pushToast({
+        tone: 'error',
+        title: 'Xóa Shot thất bại',
+        description: err instanceof Error ? err.message : '',
+      });
+    } finally {
+      setDeletingShotId(null);
+    }
+  };
 
   const handleDownloadPack = async (): Promise<void> => {
     if (!activeItem) return;
@@ -213,11 +472,11 @@ export function BridgeQaPage(): React.ReactElement {
     setGeneratingSample(true);
     try {
       const res = await api.generateSampleTake(activeItem.runId, activeShot?.id);
-      await loadBridgeData();
+      await loadBridgeData(false);
       pushToast({
-        tone: 'success',
-        title: 'FFmpeg local đã tạo clip mẫu & tách last_frame.png',
-        description: res.message ?? `Take #${res.take.takeNumber} sẵn sàng kiểm định 5 trục.`,
+        tone: 'info',
+        title: 'FFmpeg local đã tạo clip mẫu test thử & tách last_frame.png',
+        description: res.message ?? `Take #${res.take.takeNumber} sẵn sàng kiểm thử 5 trục.`,
       });
     } catch (err) {
       pushToast({
@@ -235,7 +494,7 @@ export function BridgeQaPage(): React.ReactElement {
     setUploadingTake(true);
     try {
       const res = await api.uploadBridgeTake(activeItem.runId, file, activeShot?.id);
-      await loadBridgeData();
+      await loadBridgeData(false);
       pushToast({
         tone: 'success',
         title: `Đã nạp ${file.name} (Take #${res.take.takeNumber})`,
@@ -261,7 +520,7 @@ export function BridgeQaPage(): React.ReactElement {
         notes: directorNotes,
         useLiveVisionIfAvailable: Boolean(health?.tracks.geminiApiConfigured),
       });
-      await loadBridgeData();
+      await loadBridgeData(false);
       pushToast({
         tone: 'success',
         title:
@@ -281,9 +540,57 @@ export function BridgeQaPage(): React.ReactElement {
     }
   };
 
-  const handleApproveAndResume = async (): Promise<void> => {
+  // Button 1: Approve THIS Shot only & auto-advance to next unapproved shot
+  const handleApproveCurrentShot = async (): Promise<void> => {
+    if (!latestTake || !activeItem) return;
+    setApprovingShot(true);
+    try {
+      await api.approveTake(latestTake.id, directorNotes);
+      const nextUnapproved = activeItem.shots.find(
+        (s) => s.id !== activeShot?.id && s.status !== 'approved',
+      );
+      await loadBridgeData(false);
+      if (nextUnapproved) {
+        setSelectedShotId(nextUnapproved.id);
+      }
+      pushToast({
+        tone: 'success',
+        title: `Đã duyệt Shot ${activeShot?.shotCode ?? ''}!`,
+        description: nextUnapproved
+          ? `Tự động chuyển sang ${nextUnapproved.shotCode} tiếp theo.`
+          : 'Tất cả shot đã sẵn sàng! Bạn có thể bấm "Hoàn tất & Ghép MasterVideo".',
+      });
+    } catch (err) {
+      pushToast({
+        tone: 'error',
+        title: 'Duyệt Shot thất bại',
+        description: err instanceof Error ? err.message : '',
+      });
+    } finally {
+      setApprovingShot(false);
+    }
+  };
+
+  // Button 2: Finish Gate & Resume DAG to assemble MasterVideo
+  const handleFinishAndAssembleMaster = async (): Promise<void> => {
     if (!activeItem) return;
+    if (
+      activeItem.nodeType === 'flow_bridge_handoff' &&
+      shotStats.missingClips > 0 &&
+      !confirmIncompleteMaster
+    ) {
+      setConfirmIncompleteMaster(true);
+      pushToast({
+        tone: 'warning',
+        title: `Còn ${shotStats.missingClips}/${shotStats.total} shot chưa có clip video`,
+        description:
+          'Bấm "Vẫn ghép Master ngay" nếu bạn chắc chắn muốn tiếp tục, hoặc nạp thêm clip từ Google Flow cho các shot còn thiếu.',
+      });
+      return;
+    }
+
     setResuming(true);
+    setConfirmIncompleteMaster(false);
     try {
       if (latestTake && latestTake.status !== 'approved') {
         await api.approveTake(latestTake.id, directorNotes);
@@ -292,14 +599,14 @@ export function BridgeQaPage(): React.ReactElement {
         nodeId: activeItem.nodeId,
         decision: 'approved',
         reviewer: 'Director QA',
-        notes: directorNotes || 'Đã duyệt Take & thông qua Gate tại /bridge',
+        notes: directorNotes || 'Đã duyệt các Shot & ghép MasterVideo tại /bridge',
         checkedItems: checkedChecklist,
       });
-      await loadBridgeData();
+      await loadBridgeData(false);
       pushToast({
         tone: 'success',
-        title: 'Đã Approve & Nối tiếp DAG thành công!',
-        description: `Trạng thái Run hiện tại: ${res.run.status}. Kiểm tra MasterVideo tại /distribution hoặc /studio.`,
+        title: 'Đã hoàn tất duyệt & Ghép MasterVideo!',
+        description: `Trạng thái Run hiện tại: ${res.run.status}. Kiểm tra MasterVideo tại /distribution.`,
       });
       if (res.run.status === 'completed') {
         navigateTo('/distribution');
@@ -307,7 +614,7 @@ export function BridgeQaPage(): React.ReactElement {
     } catch (err) {
       pushToast({
         tone: 'error',
-        title: 'Approve & Resume thất bại',
+        title: 'Hoàn tất & ghép MasterVideo thất bại',
         description: err instanceof Error ? err.message : '',
       });
     } finally {
@@ -320,11 +627,11 @@ export function BridgeQaPage(): React.ReactElement {
     setRerolling(true);
     try {
       await api.rerollTake(latestTake.id, directorNotes || 'Đạo diễn yêu cầu re-roll take v2/v3');
-      await loadBridgeData();
+      await loadBridgeData(false);
       pushToast({
         tone: 'warning',
         title: `Đã gắn cờ Re-roll (v${latestTake.takeNumber + 1})`,
-        description: 'Tạo take mới từ Google Flow hoặc bấm Tạo clip mẫu FFmpeg local để thay thế.',
+        description: 'Tạo take mới từ Google Flow và tải lên thay thế.',
       });
     } catch (err) {
       pushToast({
@@ -342,7 +649,7 @@ export function BridgeQaPage(): React.ReactElement {
     setUndoingTake(true);
     try {
       const res = await api.undoTakeIngest(latestTake.id);
-      await loadBridgeData();
+      await loadBridgeData(false);
       pushToast({
         tone: 'info',
         title: `Đã hoàn tác Take #${latestTake.takeNumber}`,
@@ -364,7 +671,7 @@ export function BridgeQaPage(): React.ReactElement {
     setReassigningTake(true);
     try {
       const res = await api.reassignTake(latestTake.id, { targetShotId: reassignTargetShotId });
-      await loadBridgeData();
+      await loadBridgeData(false);
       setSelectedShotId(res.targetShotId);
       setReassignTargetShotId('');
       pushToast({
@@ -386,9 +693,8 @@ export function BridgeQaPage(): React.ReactElement {
   const buildImportTargetOpts = () => ({
     seriesId: selectedImportSeries?.id || undefined,
     episodeId: importEpisodeId || undefined,
-    createNewEpisodeTitle: !importEpisodeId && importNewEpisodeTitle.trim()
-      ? importNewEpisodeTitle.trim()
-      : undefined,
+    createNewEpisodeTitle:
+      !importEpisodeId && importNewEpisodeTitle.trim() ? importNewEpisodeTitle.trim() : undefined,
   });
 
   const handleImportTakeoutZipFile = async (file: File): Promise<void> => {
@@ -413,7 +719,7 @@ export function BridgeQaPage(): React.ReactElement {
     try {
       const res = await api.importTakeoutZip(file, buildImportTargetOpts());
       setImportResult(res);
-      await Promise.all([refreshChannels(), loadBridgeData()]);
+      await Promise.all([refreshChannels(), loadBridgeData(false)]);
       pushToast({
         tone: 'success',
         title: `Đã nhập ${res.totalClipsImported} clip từ Google Takeout ZIP`,
@@ -437,7 +743,7 @@ export function BridgeQaPage(): React.ReactElement {
       const res = await api.importUploadedClips(selectedClipFiles, buildImportTargetOpts());
       setImportResult(res);
       setSelectedClipFiles([]);
-      await Promise.all([refreshChannels(), loadBridgeData()]);
+      await Promise.all([refreshChannels(), loadBridgeData(false)]);
       pushToast({
         tone: 'success',
         title: `Đã nhập ${res.totalClipsImported} clip Google Flow từ thư mục máy`,
@@ -464,7 +770,7 @@ export function BridgeQaPage(): React.ReactElement {
         ...buildImportTargetOpts(),
       });
       setImportResult(res);
-      await Promise.all([refreshChannels(), loadBridgeData()]);
+      await Promise.all([refreshChannels(), loadBridgeData(false)]);
       pushToast({
         tone: 'success',
         title: `Đã quét & nhập ${res.totalClipsImported} clip từ thư mục cục bộ`,
@@ -489,6 +795,8 @@ export function BridgeQaPage(): React.ReactElement {
       prev.includes(key) ? prev.filter((x) => x !== key) : [...prev, key],
     );
   };
+
+  const editPromptLeaks = editingShotId ? findPromptJargonLeaks(editPrompt) : [];
 
   return (
     <div className="w-full space-y-6 font-sans text-[#0F172A]">
@@ -516,7 +824,7 @@ export function BridgeQaPage(): React.ReactElement {
                     }`}
                   />
                   {extConnected
-                    ? 'Chrome Side-Panel Extension · Đã ghép nối'
+                    ? 'Chrome Side-Panel Extension · Đã ghép nối (tự đồng bộ mỗi 5s)'
                     : 'Chrome Side-Panel Extension · Chưa kết nối'}
                 </span>
                 {extArmed && (
@@ -534,7 +842,7 @@ export function BridgeQaPage(): React.ReactElement {
               <p className="mt-1 text-[14.5px] leading-snug text-[#475569]">
                 {extConnected
                   ? `An toàn ToS 100% — 1-Click điền Prompt vào flow.google + tự bắt clip .mp4 tải về vào thư mục cấp phép (${allowedDownloadsDir}).`
-                  : 'Cài đặt tiện ích Chrome MV3 tại d:\\google-flow\\extension và dán Pairing Token trong /settings để điền Prompt 1 chạm & tự bắt clip tải về.'}
+                  : 'Cài tiện ích Chrome MV3 tại d:\\google-flow\\extension và dán Pairing Token trong /settings để điền Prompt 1 chạm & tự bắt clip tải về.'}
               </p>
             </div>
           </div>
@@ -561,441 +869,9 @@ export function BridgeQaPage(): React.ReactElement {
         </div>
       </section>
 
-      {/* New Google Flow Takeout / Folder / Multi-Clip Importer Hub (3 Real Import Modes) */}
-      <section className="glass-card p-6">
-        <div className="flex flex-wrap items-center justify-between gap-4 border-b border-[#E2E8F0] pb-4">
-          <div className="flex items-start gap-3">
-            <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-[10px] border border-[#FED7AA] bg-[#FFF7ED] text-[#C2410C]">
-              <FolderInput className="h-5 w-5" />
-            </div>
-            <div>
-              <h2 className="font-display text-xl font-bold tracking-[-0.02em] text-[#0F172A]">
-                Nhập Dự Án / Video từ Google Flow (3 chế độ thật)
-              </h2>
-              <p className="mt-0.5 text-[14.5px] text-[#475569]">
-                Tự động chạy <code className="font-mono font-semibold text-[#C2410C]">ffprobe</code>, trích{' '}
-                <code className="font-mono font-semibold text-[#047857]">last_frame.png</code>, đọc metadata prompt &amp; nạp thẳng vào Series/Episode để QA hoặc tái chế Case C5.
-              </p>
-            </div>
-          </div>
-
-          {/* 3 Mode Switcher Pills */}
-          <div className="flex flex-wrap items-center gap-1.5 rounded-[10px] border border-[#E2E8F0] bg-[#F1F5F9]/85 p-1">
-            {(
-              [
-                { id: 'takeout_zip' as ImporterTab, label: '1. Google Takeout .zip', icon: Archive },
-                { id: 'folder_upload' as ImporterTab, label: '2. Thư mục clip máy', icon: FolderOpen },
-                { id: 'local_folder' as ImporterTab, label: '3. Quét thư mục cấp phép', icon: FolderSearch },
-              ] as const
-            ).map((t) => {
-              const TabIcon = t.icon;
-              const active = importerTab === t.id;
-              return (
-                <button
-                  key={t.id}
-                  type="button"
-                  onClick={() => setImporterTab(t.id)}
-                  className={`inline-flex min-h-[38px] cursor-pointer items-center gap-2 rounded-[8px] px-3.5 py-1.5 text-sm font-semibold transition-all ${
-                    active
-                      ? 'bg-[#FF5A1F] text-white shadow-xs'
-                      : 'text-[#475569] hover:bg-white hover:text-[#0F172A]'
-                  }`}
-                >
-                  <TabIcon className="h-4 w-4 shrink-0" />
-                  <span>{t.label}</span>
-                </button>
-              );
-            })}
-          </div>
-        </div>
-
-        <div className="mt-5 grid grid-cols-1 gap-5 xl:grid-cols-12">
-          {/* Target Series / Episode Destination (4 cols) */}
-          <div className="space-y-3.5 rounded-[12px] border border-[#E2E8F0] bg-white/85 p-4 xl:col-span-4">
-            <div className="text-[15px] font-bold text-[#0F172A]">Đích nhập vào thư viện</div>
-            <div>
-              <label className="mb-1.5 block text-sm font-semibold text-[#475569]">
-                Series đích
-              </label>
-              <select
-                value={selectedImportSeries?.id ?? ''}
-                onChange={(e) => {
-                  setImportSeriesId(e.target.value);
-                  setImportEpisodeId('');
-                }}
-                className="input-control w-full text-sm"
-              >
-                {allSeries.length === 0 ? (
-                  <option value="">Tự chọn Series mặc định</option>
-                ) : (
-                  allSeries.map((s) => (
-                    <option key={s.id} value={s.id}>
-                      {s.channelName} · {s.title}
-                    </option>
-                  ))
-                )}
-              </select>
-            </div>
-
-            <div>
-              <label className="mb-1.5 block text-sm font-semibold text-[#475569]">
-                Tập đích (hoặc tạo tập mới)
-              </label>
-              <select
-                value={importEpisodeId}
-                onChange={(e) => setImportEpisodeId(e.target.value)}
-                className="input-control w-full text-sm"
-              >
-                <option value="">+ Tạo Tập mới tự động từ đợt nhập này</option>
-                {(selectedImportSeries?.episodes ?? []).map((ep) => (
-                  <option key={ep.id} value={ep.id}>
-                    Tập {ep.episodeNumber}: {ep.title}
-                  </option>
-                ))}
-              </select>
-            </div>
-
-            {!importEpisodeId && (
-              <div>
-                <label className="mb-1.5 block text-sm font-semibold text-[#475569]">
-                  Tên Tập mới (tùy chọn)
-                </label>
-                <input
-                  type="text"
-                  value={importNewEpisodeTitle}
-                  onChange={(e) => setImportNewEpisodeTitle(e.target.value)}
-                  placeholder="VD: Google Flow Import — Tập 3"
-                  className="input-control w-full text-sm"
-                />
-              </div>
-            )}
-          </div>
-
-          {/* Active Importer Mode Panel (8 cols) */}
-          <div className="xl:col-span-8">
-            {importerTab === 'takeout_zip' && (
-              <div
-                onDragOver={(e) => {
-                  e.preventDefault();
-                  setZipDragOver(true);
-                }}
-                onDragLeave={() => setZipDragOver(false)}
-                onDrop={(e) => {
-                  e.preventDefault();
-                  setZipDragOver(false);
-                  const f = e.dataTransfer.files?.[0];
-                  if (f) void handleImportTakeoutZipFile(f);
-                }}
-                className={`flex h-full flex-col justify-between gap-4 rounded-[12px] border-2 border-dashed p-5 transition-colors ${
-                  zipDragOver
-                    ? 'border-[#FF5A1F] bg-[#FFF7ED]'
-                    : 'border-[#CBD5E1] bg-white/85'
-                }`}
-              >
-                <div className="space-y-2">
-                  <div className="flex flex-wrap items-center gap-2">
-                    <span className="text-[15.5px] font-bold text-[#0F172A]">
-                      Tải lên gói nén Google Takeout (.zip)
-                    </span>
-                    <span className="rounded-[6px] border border-[#FED7AA] bg-[#FFF7ED] px-2.5 py-0.5 font-mono text-[13px] font-bold text-[#C2410C]">
-                      TỐI ĐA 250 MB
-                    </span>
-                  </div>
-                  <p className="text-[14.5px] leading-relaxed text-[#475569]">
-                    Hỗ trợ chuẩn xuất <code className="font-mono font-semibold text-[#0F172A]">Takeout/Google Flow/</code> (kèm <code className="font-mono">projects.json</code>, <code className="font-mono">scenes.json</code>, sidecar metadata &amp; ảnh Bible). Quét bảo mật chống Zip-Slip và Symlink.
-                  </p>
-                  <div className="rounded-[9px] border border-[#FED7AA] bg-[#FFF7ED]/90 px-3.5 py-2.5 text-[13.5px] text-[#C2410C]">
-                    <strong>Gói Takeout lớn hơn 250 MB?</strong> Hãy giải nén trên máy rồi chuyển sang tab{' '}
-                    <button
-                      type="button"
-                      onClick={() => setImporterTab('folder_upload')}
-                      className="cursor-pointer font-bold underline hover:text-[#EA580C]"
-                    >
-                      2. Thư mục clip máy
-                    </button>{' '}
-                    hoặc{' '}
-                    <button
-                      type="button"
-                      onClick={() => setImporterTab('local_folder')}
-                      className="cursor-pointer font-bold underline hover:text-[#EA580C]"
-                    >
-                      3. Quét thư mục cấp phép
-                    </button>
-                    .
-                  </div>
-                </div>
-                <div className="flex flex-wrap items-center justify-between gap-3">
-                  <span className="font-mono text-[13px] text-[#64748B]">
-                    POST /api/bridge/import/takeout-zip · yauzl streaming guard
-                  </span>
-                  <label className="btn-primary min-h-[44px] cursor-pointer px-4 py-2.5 text-[14.5px]">
-                    <Upload className="h-4 w-4" />
-                    <span>{importing ? 'Đang giải nén & FFmpeg...' : 'Chọn tệp Takeout .zip'}</span>
-                    <input
-                      type="file"
-                      accept=".zip,application/zip"
-                      disabled={importing}
-                      className="hidden"
-                      onChange={(e) => {
-                        const f = e.target.files?.[0];
-                        if (f) void handleImportTakeoutZipFile(f);
-                        e.target.value = '';
-                      }}
-                    />
-                  </label>
-                </div>
-              </div>
-            )}
-
-            {importerTab === 'folder_upload' && (
-              <div className="flex h-full flex-col justify-between gap-4 rounded-[12px] border border-[#E2E8F0] bg-white/85 p-5">
-                <div className="space-y-2.5">
-                  <div className="text-[15.5px] font-bold text-[#0F172A]">
-                    Chọn nguyên thư mục clip Google Flow từ máy tính (Multi-File / Folder Picker)
-                  </div>
-                  <p className="text-[14.5px] leading-relaxed text-[#475569]">
-                    Chọn bất kỳ thư mục nào đã tải video Google Flow về máy (<code className="font-mono">.mp4</code>, <code className="font-mono">.webm</code>, <code className="font-mono">.mov</code> + sidecar <code className="font-mono">.json</code>) mà không cần nới lỏng danh sách thư mục server.
-                  </p>
-                  <div className="flex flex-wrap items-center gap-2.5 pt-1">
-                    <label className="btn-secondary min-h-[42px] cursor-pointer px-4 py-2 text-[14.5px]">
-                      <FolderOpen className="h-4 w-4 text-[#EA580C]" />
-                      <span>Chọn Thư mục (webkitdirectory)</span>
-                      <input
-                        type="file"
-                        multiple
-                        {...FOLDER_PICKER_ATTRS}
-                        disabled={importing}
-                        className="hidden"
-                        onChange={(e) => {
-                          const list = Array.from(e.target.files ?? []);
-                          if (list.length > 0) setSelectedClipFiles(list);
-                          e.target.value = '';
-                        }}
-                      />
-                    </label>
-                    <label className="btn-secondary min-h-[42px] cursor-pointer px-4 py-2 text-[14.5px]">
-                      <Upload className="h-4 w-4 text-[#0EA5E9]" />
-                      <span>Hoặc chọn nhiều file .mp4 / .json</span>
-                      <input
-                        type="file"
-                        multiple
-                        accept="video/mp4,video/webm,video/quicktime,image/*,.json"
-                        disabled={importing}
-                        className="hidden"
-                        onChange={(e) => {
-                          const list = Array.from(e.target.files ?? []);
-                          if (list.length > 0) setSelectedClipFiles(list);
-                          e.target.value = '';
-                        }}
-                      />
-                    </label>
-                  </div>
-
-                  {selectedClipFiles.length > 0 && (
-                    <div className="rounded-[9px] border border-[#A7F3D0] bg-[#ECFDF5] px-3.5 py-2.5 text-[13.5px] text-[#047857]">
-                      <div className="flex items-center justify-between gap-2 font-bold">
-                        <span>Đã chọn {selectedClipFiles.length} tệp sẵn sàng nhập</span>
-                        <button
-                          type="button"
-                          onClick={() => setSelectedClipFiles([])}
-                          className="cursor-pointer text-[#DC2626] hover:underline"
-                        >
-                          Xóa danh sách
-                        </button>
-                      </div>
-                      <div className="mt-1 truncate font-mono text-[13px] text-[#065F46]">
-                        {selectedClipFiles
-                          .slice(0, 4)
-                          .map((f) => f.name)
-                          .join(', ')}
-                        {selectedClipFiles.length > 4 ? ` (+${selectedClipFiles.length - 4} tệp khác)` : ''}
-                      </div>
-                    </div>
-                  )}
-                </div>
-
-                <div className="flex flex-wrap items-center justify-between gap-3 border-t border-[#E2E8F0] pt-3">
-                  <span className="font-mono text-[13px] text-[#64748B]">
-                    POST /api/bridge/import/upload-clips · tối đa 50 clip / đợt
-                  </span>
-                  <button
-                    type="button"
-                    disabled={importing || selectedClipFiles.length === 0}
-                    onClick={() => void handleImportSelectedClips()}
-                    className="btn-primary min-h-[44px] px-4 py-2.5 text-[14.5px]"
-                  >
-                    <FolderInput className="h-4 w-4" />
-                    <span>
-                      {importing
-                        ? 'Đang tải lên & FFmpeg...'
-                        : `Nhập ${selectedClipFiles.length} tệp vào FlowForge`}
-                    </span>
-                  </button>
-                </div>
-              </div>
-            )}
-
-            {importerTab === 'local_folder' && (
-              <div className="flex h-full flex-col justify-between gap-4 rounded-[12px] border border-[#E2E8F0] bg-white/85 p-5">
-                <div className="space-y-3">
-                  <div className="text-[15.5px] font-bold text-[#0F172A]">
-                    Quét thư mục cục bộ đã cấp phép (Zero-Upload — đọc trực tiếp trên đĩa)
-                  </div>
-                  <p className="text-[14.5px] leading-relaxed text-[#475569]">
-                    Bảo mật chống Path Traversal &amp; NTFS Junction: chỉ cho phép quét trong{' '}
-                    <code className="font-mono font-semibold text-[#C2410C]">data/flow-inbox</code>,{' '}
-                    <code className="font-mono font-semibold text-[#C2410C]">data/imports</code> hoặc thư mục{' '}
-                    <code className="font-mono font-semibold text-[#047857]">Downloads</code> đã cấp phép.
-                  </p>
-
-                  <div className="flex flex-wrap items-center gap-2">
-                    <span className="text-[13.5px] font-semibold text-[#475569]">Chọn nhanh:</span>
-                    {[
-                      { label: 'data/flow-inbox', value: inbox?.watchFolderPath ?? 'data/flow-inbox' },
-                      { label: 'data/imports', value: 'data/imports' },
-                      { label: `Downloads (${allowedDownloadsDir.split(/[\\/]/).pop() || 'Downloads'})`, value: allowedDownloadsDir },
-                    ].map((preset) => (
-                      <button
-                        key={preset.label}
-                        type="button"
-                        onClick={() => setLocalFolderPath(preset.value)}
-                        className={`cursor-pointer rounded-[7px] border px-2.5 py-1 font-mono text-[13px] font-semibold transition-colors ${
-                          localFolderPath === preset.value
-                            ? 'border-[#FF5A1F] bg-[#FFF7ED] text-[#C2410C]'
-                            : 'border-[#E2E8F0] bg-white text-[#475569] hover:border-[#FDBA74] hover:text-[#C2410C]'
-                        }`}
-                      >
-                        {preset.label}
-                      </button>
-                    ))}
-                  </div>
-
-                  <div>
-                    <label className="mb-1.5 block text-sm font-semibold text-[#0F172A]">
-                      Đường dẫn thư mục cục bộ
-                    </label>
-                    <input
-                      type="text"
-                      value={localFolderPath}
-                      onChange={(e) => setLocalFolderPath(e.target.value)}
-                      placeholder="data/flow-inbox hoặc C:\\Users\\...\\Downloads"
-                      className="input-control w-full font-mono text-sm"
-                    />
-                  </div>
-                </div>
-
-                <div className="flex flex-wrap items-center justify-between gap-3 border-t border-[#E2E8F0] pt-3">
-                  <span className="font-mono text-[13px] text-[#64748B]">
-                    POST /api/bridge/import/folder · realpathSync.native allowlist
-                  </span>
-                  <button
-                    type="button"
-                    disabled={importing || !localFolderPath.trim()}
-                    onClick={() => void handleImportLocalFolder()}
-                    className="btn-primary min-h-[44px] px-4 py-2.5 text-[14.5px]"
-                  >
-                    <FolderSearch className="h-4 w-4" />
-                    <span>{importing ? 'Đang quét & tách frame...' : 'Quét & Nhập bằng FFmpeg'}</span>
-                  </button>
-                </div>
-              </div>
-            )}
-          </div>
-        </div>
-
-        {/* Import Result Summary & Last-Frame Preview Strip */}
-        {importResult && (
-          <div className="mt-5 space-y-4 rounded-[12px] border border-[#A7F3D0] bg-[#ECFDF5]/70 p-4">
-            <div className="flex flex-wrap items-center justify-between gap-3">
-              <div className="flex flex-wrap items-center gap-2.5">
-                <CheckCircle2 className="h-5 w-5 text-[#10B981]" />
-                <span className="font-display text-base font-bold text-[#0F172A]">
-                  Đã nhập thành công {importResult.totalClipsImported} clip vào &ldquo;{importResult.episodeTitle}&rdquo;
-                </span>
-                {importResult.importedBibleAssetsCount > 0 && (
-                  <span className="rounded-[6px] border border-[#FED7AA] bg-[#FFF7ED] px-2.5 py-0.5 font-mono text-[13px] font-bold text-[#C2410C]">
-                    +{importResult.importedBibleAssetsCount} ảnh Bible
-                  </span>
-                )}
-                {importResult.skippedFiles.length > 0 && (
-                  <span className="rounded-[6px] border border-[#E2E8F0] bg-white px-2.5 py-0.5 font-mono text-[13px] font-semibold text-[#475569]">
-                    Bỏ qua {importResult.skippedFiles.length} tệp
-                  </span>
-                )}
-              </div>
-              <div className="flex flex-wrap items-center gap-2">
-                <button
-                  type="button"
-                  onClick={() => navigateTo('/channels')}
-                  className="btn-secondary min-h-[38px] px-3 py-1.5 text-[13.5px]"
-                >
-                  Xem Tập (/channels)
-                </button>
-                <button
-                  type="button"
-                  onClick={() => navigateTo('/cases')}
-                  className="btn-primary min-h-[38px] px-3 py-1.5 text-[13.5px]"
-                >
-                  Tái chế Case C5
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setImportResult(null)}
-                  className="btn-ghost min-h-[38px] px-2.5 py-1.5 text-[13.5px]"
-                >
-                  Ẩn
-                </button>
-              </div>
-            </div>
-
-            {importResult.importedClips.length > 0 && (
-              <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-4">
-                {importResult.importedClips.slice(0, 8).map((clip) => (
-                  <div
-                    key={clip.takeId}
-                    className="overflow-hidden rounded-[10px] border border-[#E2E8F0] bg-white"
-                  >
-                    {clip.lastFrameUrl ? (
-                      <img
-                        src={resolveArtifactUrl(clip.lastFrameUrl)}
-                        alt={`${clip.shotCode} last frame`}
-                        className="h-28 w-full bg-[#0F172A] object-cover"
-                      />
-                    ) : (
-                      <div className="flex h-28 items-center justify-center bg-[#F8FAFC] text-sm text-[#64748B]">
-                        {clip.shotCode}
-                      </div>
-                    )}
-                    <div className="p-3">
-                      <div className="flex items-center justify-between gap-2 font-mono text-[13px] font-bold">
-                        <span className="text-[#C2410C]">{clip.shotCode}</span>
-                        <span className="text-[#475569] tabular-nums">
-                          {clip.aspectRatio} · {clip.durationSec.toFixed(1)}s
-                        </span>
-                      </div>
-                      <div className="mt-1 truncate text-[13.5px] font-medium text-[#0F172A]">
-                        {clip.filename}
-                      </div>
-                      <div className="mt-1.5 flex items-center justify-between gap-1 font-mono text-[13px] text-[#64748B]">
-                        <span>
-                          {clip.width}×{clip.height}
-                        </span>
-                        {clip.promptHydrated && (
-                          <span className="font-semibold text-[#047857]">✓ Prompt</span>
-                        )}
-                      </div>
-                    </div>
-                  </div>
-                ))}
-              </div>
-            )}
-          </div>
-        )}
-      </section>
-
       {/* Main Full-Width Grid: Left 4-col Queue & Watch-Folder | Right 8-col Flow Companion & 5-Axis QA */}
       <div className="grid grid-cols-1 gap-6 xl:grid-cols-12">
-        {/* Left Column: Paused Human Runs Inbox (Persisted in SQLite across restarts) */}
+        {/* Left Column: Paused Human Runs Inbox */}
         <section className="glass-card flex flex-col space-y-5 p-6 xl:col-span-4">
           <div className="flex items-start justify-between gap-3 border-b border-[#E2E8F0] pb-4">
             <div className="flex items-start gap-3">
@@ -1004,17 +880,17 @@ export function BridgeQaPage(): React.ReactElement {
               </div>
               <div>
                 <h2 className="font-display text-xl font-bold tracking-[-0.02em] text-[#0F172A] xl:text-[1.35rem]">
-                  Hàng Đợi paused_human (
+                  Hàng Đợi Google Flow (
                   <span className="font-mono text-[#C2410C] tabular-nums">{queue.length}</span>)
                 </h2>
-                <p className="mt-0.5 text-[14.5px] text-[#475569]">
-                  Lưu bền vững trong SQLite WAL — không mất khi restart server
+                <p className="mt-0.5 text-[14px] text-[#475569]">
+                  Tự làm mới khi Extension bắt được clip mới
                 </p>
               </div>
             </div>
             <button
               type="button"
-              onClick={() => void loadBridgeData()}
+              onClick={() => void loadBridgeData(false)}
               className="btn-secondary min-h-[40px] shrink-0 px-3 py-2"
               title="Làm mới hàng đợi"
             >
@@ -1026,30 +902,44 @@ export function BridgeQaPage(): React.ReactElement {
             <div className="rounded-[12px] border border-dashed border-[#CBD5E1] bg-white/75 p-7 text-center">
               <CheckCircle2 className="mx-auto h-9 w-9 text-[#10B981]" />
               <div className="mt-3 font-display text-[1.125rem] font-bold text-[#0F172A]">
-                Không có phiên nào đang tạm dừng
+                Chưa có phiên nào đang chờ Google Flow
               </div>
               <p className="mt-1.5 text-[15px] leading-relaxed text-[#475569]">
-                Hãy vào <strong className="font-mono text-[#C2410C]">/studio</strong> và chạy 1 Case (VD: C2 Micro-Drama) để dừng tại Flow Bridge hoặc Human Gate 1/2/3.
+                Mở <strong className="font-mono text-[#C2410C]">AI Tạo Phim (/autopilot)</strong> để tạo kịch bản &amp; đẩy thẳng sang đây trong 1 chạm, hoặc chạy từ <strong className="font-mono text-[#0F172A]">/studio</strong>.
               </p>
-              <button
-                type="button"
-                onClick={() => navigateTo('/studio')}
-                className="btn-primary mt-4 min-h-[42px] px-4 py-2 text-[15px]"
-              >
-                Mở Flow Studio
-              </button>
+              <div className="mt-4 flex flex-wrap justify-center gap-2.5">
+                <button
+                  type="button"
+                  onClick={() => navigateTo('/autopilot')}
+                  className="btn-primary min-h-[42px] px-4 py-2 text-[14.5px]"
+                >
+                  <Sparkles className="h-4 w-4" />
+                  <span>Mở AI Tạo Phim</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => navigateTo('/studio')}
+                  className="btn-secondary min-h-[42px] px-4 py-2 text-[14.5px]"
+                >
+                  Mở Flow Studio
+                </button>
+              </div>
             </div>
           ) : (
             <div className="space-y-3">
               {queue.map((item) => {
                 const key = `${item.runId}:${item.nodeId}`;
                 const active = activeItem && `${activeItem.runId}:${activeItem.nodeId}` === key;
+                const clipsCount = item.shots.filter((s) => s.takes.length > 0).length;
                 return (
                   <button
                     key={key}
                     type="button"
-                    onClick={() => setSelectedRunKey(key)}
-                    className={`w-full rounded-[12px] border p-4 text-left transition-all ${
+                    onClick={() => {
+                      appliedQueryRunIdRef.current = queryRunId ?? item.runId;
+                      setSelectedRunKey(key);
+                    }}
+                    className={`w-full cursor-pointer rounded-[12px] border p-4 text-left transition-all ${
                       active
                         ? 'border-[#FF5A1F] bg-[#FFF7ED]/95 shadow-[inset_3px_0_0_#FF5A1F] ring-1 ring-[#FF5A1F]/20'
                         : 'border-[#E2E8F0] bg-white/80 hover:border-[#FDBA74] hover:bg-white'
@@ -1066,8 +956,8 @@ export function BridgeQaPage(): React.ReactElement {
                             n8n Wait
                           </span>
                         )}
-                        <span className="font-mono text-[13px] text-[#475569] tabular-nums">
-                          {item.runId.slice(0, 8)}
+                        <span className="font-mono text-[13px] font-bold text-[#047857] tabular-nums">
+                          {clipsCount}/{item.shots.length} clip
                         </span>
                       </div>
                     </div>
@@ -1076,10 +966,6 @@ export function BridgeQaPage(): React.ReactElement {
                     </div>
                     <div className="mt-1 flex flex-wrap items-center gap-1.5 text-[14px] text-[#475569]">
                       <span className="truncate">{item.episodeTitle ?? `Node: ${item.nodeId}`}</span>
-                      <span>·</span>
-                      <span className="font-mono font-semibold text-[#0F172A] tabular-nums">
-                        {item.shots.length} shots
-                      </span>
                       {item.flowMode && (
                         <span className="rounded-[5px] border border-[#E2E8F0] bg-[#F8FAFC] px-2 py-0.5 text-[13px] font-semibold text-[#C2410C]">
                           {FLOW_MODE_LABELS[item.flowMode] ?? item.flowMode}
@@ -1130,11 +1016,11 @@ export function BridgeQaPage(): React.ReactElement {
           </div>
         </section>
 
-        {/* Right Column: Flow Companion Panel + Take Ingest + Last Frame + Honest 5-Axis Auditor */}
+        {/* Right Column: Flow Companion Panel + Editable Shots + Real Ingredient Thumbnails + Split QA */}
         <div className="space-y-6 xl:col-span-8">
           {activeItem ? (
             <>
-              {/* Flow Companion Pack & Shotlist */}
+              {/* Flow Companion Pack, Progress Strip & Editable Shotlist */}
               <section className="glass-card space-y-5 p-6">
                 <div className="flex flex-wrap items-center justify-between gap-4 border-b border-[#E2E8F0] pb-4">
                   <div>
@@ -1146,24 +1032,41 @@ export function BridgeQaPage(): React.ReactElement {
                         {activeItem.workflowName}
                       </h2>
                     </div>
-                    <p className="mt-1.5 text-[15px] leading-relaxed text-[#475569]">
-                      An toàn ToS 100%: Không auto-click DOM hay móc cookie Google Flow — tải Pack, dán Prompt hoặc tạo clip mẫu FFmpeg local.
-                    </p>
+                    {/* Shot Progress Counter */}
+                    <div className="mt-2 flex flex-wrap items-center gap-2.5 text-[14.5px]">
+                      <span
+                        className={`rounded-[6px] border px-2.5 py-0.5 font-mono text-[13.5px] font-bold tabular-nums ${
+                          shotStats.missingClips === 0 && shotStats.total > 0
+                            ? 'border-[#A7F3D0] bg-[#ECFDF5] text-[#047857]'
+                            : 'border-[#FED7AA] bg-[#FFF7ED] text-[#C2410C]'
+                        }`}
+                      >
+                        {shotStats.withClip}/{shotStats.total} shots đã có clip
+                      </span>
+                      <span className="rounded-[6px] border border-[#BAE6FD] bg-[#F0F9FF] px-2.5 py-0.5 font-mono text-[13.5px] font-bold text-[#0369A1] tabular-nums">
+                        {shotStats.approved}/{shotStats.total} shots đã duyệt
+                      </span>
+                      {shotStats.missingClips > 0 && (
+                        <span className="text-[14px] font-semibold text-[#C2410C]">
+                          · Còn thiếu {shotStats.missingClips} clip từ Google Flow
+                        </span>
+                      )}
+                    </div>
                   </div>
                   <div className="flex flex-wrap items-center gap-2.5">
                     <button
                       type="button"
                       onClick={() => void handleDownloadPack()}
-                      className="btn-primary min-h-[42px] shrink-0 whitespace-nowrap px-4 py-2 text-[14.5px]"
+                      className="btn-secondary min-h-[42px] shrink-0 whitespace-nowrap px-4 py-2 text-[14.5px]"
                     >
-                      <Download className="h-4 w-4" />
+                      <Download className="h-4 w-4 text-[#EA580C]" />
                       <span>Tải FlowProductionPack.zip</span>
                     </button>
                     <a
                       href="https://flow.google/"
                       target="_blank"
                       rel="noreferrer"
-                      className="btn-secondary min-h-[42px] shrink-0 whitespace-nowrap px-4 py-2 text-[14.5px]"
+                      className="btn-primary min-h-[42px] shrink-0 whitespace-nowrap px-4 py-2 text-[14.5px]"
                     >
                       <span>Mở Google Flow</span>
                       <ExternalLink className="h-4 w-4" />
@@ -1171,89 +1074,459 @@ export function BridgeQaPage(): React.ReactElement {
                   </div>
                 </div>
 
-                {/* Per-Shot Selector & 1-Click Copy Prompt */}
-                {activeItem.shots.length > 0 && (
-                  <div className="space-y-4">
+                {/* Per-Shot Selector Tabs + Add Shot Button */}
+                <div className="space-y-4">
+                  <div className="flex flex-wrap items-center justify-between gap-2.5">
                     <div className="flex flex-wrap gap-2">
                       {activeItem.shots.map((shot) => {
                         const sel = shot.id === activeShot?.id;
+                        const isApproved =
+                          shot.status === 'approved' ||
+                          shot.takes.some((t) => t.status === 'approved');
+                        const hasClip = shot.takes.length > 0;
                         return (
                           <button
                             key={shot.id}
                             type="button"
-                            onClick={() => setSelectedShotId(shot.id)}
-                            className={`min-h-[40px] rounded-[8px] border px-3.5 py-2 font-mono text-sm font-bold tabular-nums transition-colors ${
+                            onClick={() => {
+                              setSelectedShotId(shot.id);
+                              setEditingShotId(null);
+                            }}
+                            className={`inline-flex min-h-[40px] cursor-pointer items-center gap-2 rounded-[8px] border px-3.5 py-2 font-mono text-sm font-bold tabular-nums transition-colors ${
                               sel
                                 ? 'border-[#EA580C] bg-[#FF5A1F] text-white shadow-sm'
-                                : 'border-[#E2E8F0] bg-white/85 text-[#0F172A] hover:border-[#FDBA74] hover:bg-[#FFF7ED] hover:text-[#C2410C]'
+                                : isApproved
+                                  ? 'border-[#A7F3D0] bg-[#ECFDF5] text-[#047857] hover:border-[#10B981]'
+                                  : 'border-[#E2E8F0] bg-white/85 text-[#0F172A] hover:border-[#FDBA74] hover:bg-[#FFF7ED] hover:text-[#C2410C]'
                             }`}
                           >
-                            {shot.shotCode} ({shot.takes.length} take)
+                            {isApproved && (
+                              <CheckCircle2
+                                className={`h-4 w-4 ${sel ? 'text-white' : 'text-[#10B981]'}`}
+                              />
+                            )}
+                            <span>{shot.shotCode}</span>
+                            <span
+                              className={`rounded-[5px] px-1.5 py-0.5 text-[13px] ${
+                                sel
+                                  ? 'bg-white/20 text-white'
+                                  : hasClip
+                                    ? 'bg-[#FFF7ED] text-[#C2410C]'
+                                    : 'bg-[#F1F5F9] text-[#64748B]'
+                              }`}
+                            >
+                              {shot.takes.length} clip
+                            </span>
                           </button>
                         );
                       })}
                     </div>
 
-                    {activeShot && (
-                      <div className="rounded-[12px] border border-[#E2E8F0] bg-white/90 p-5">
-                        <div className="flex flex-wrap items-center justify-between gap-3">
-                          <div className="flex flex-wrap items-center gap-2 font-mono text-[13.5px] tabular-nums">
-                            <span className="text-base font-bold text-[#C2410C]">{activeShot.shotCode}</span>
-                            <span className="rounded-[6px] border border-[#E2E8F0] bg-[#F8FAFC] px-2.5 py-1 font-semibold text-[#0F172A]">
-                              {activeShot.modelId}
-                            </span>
-                            <span className="rounded-[6px] border border-[#E2E8F0] bg-[#F8FAFC] px-2.5 py-1 font-semibold text-[#0F172A]">
-                              {activeShot.aspectRatio} · {activeShot.resolution} · {activeShot.durationSec}s
-                            </span>
-                            <span className="rounded-[6px] border border-[#E2E8F0] bg-[#F8FAFC] px-2.5 py-1 text-[#475569]">
-                              cam: {activeShot.cameraMovement}
-                            </span>
-                          </div>
-                          <button
-                            type="button"
-                            onClick={async () => {
-                              await navigator.clipboard.writeText(activeShot.promptDna.compiledPrompt);
-                              setCopiedShotId(activeShot.id);
-                              pushToast({ tone: 'success', title: `Đã copy Prompt của ${activeShot.shotCode}` });
-                              window.setTimeout(() => setCopiedShotId(null), 1600);
-                            }}
-                            className="btn-primary min-h-[40px] shrink-0 whitespace-nowrap px-3.5 py-2 text-[14px]"
-                          >
-                            {copiedShotId === activeShot.id ? (
-                              <Check className="h-4 w-4" />
-                            ) : (
-                              <Copy className="h-4 w-4" />
-                            )}
-                            <span>{copiedShotId === activeShot.id ? 'Đã Copy' : '1-Click Copy Prompt'}</span>
-                          </button>
-                        </div>
-
-                        <p className="mt-3.5 rounded-[10px] border border-[#E2E8F0] bg-[#F8FAFC] p-4 font-mono text-[14px] leading-relaxed text-[#0F172A]">
-                          {activeShot.promptDna.compiledPrompt}
-                        </p>
-
-                        {/* Ingredient Reference Checklist */}
-                        <div className="mt-3 flex flex-wrap items-center gap-2 text-[14px]">
-                          <span className="font-semibold text-[#475569]">Ingredients đính kèm:</span>
-                          {activeShot.referenceAssetIds.length === 0 ? (
-                            <span className="text-[#475569]">Không có ảnh ref</span>
-                          ) : (
-                            activeShot.referenceAssetIds.map((refId) => (
-                              <span
-                                key={refId}
-                                className="rounded-[6px] border border-[#FED7AA] bg-[#FFF7ED] px-2.5 py-0.5 font-mono text-[13px] font-bold text-[#C2410C]"
-                              >
-                                ✓ {refId}
-                              </span>
-                            ))
-                          )}
-                        </div>
-                      </div>
+                    {activeItem.episodeId && (
+                      <button
+                        type="button"
+                        onClick={() => setShowAddShotForm((v) => !v)}
+                        className="btn-secondary min-h-[40px] shrink-0 px-3.5 py-1.5 text-[14px]"
+                      >
+                        <Plus className="h-4 w-4 text-[#EA580C]" />
+                        <span>Thêm Shot</span>
+                      </button>
                     )}
                   </div>
-                )}
 
-                {/* Take Ingest Zone: Local FFmpeg Sample Clip + Manual MP4 Drag-Drop */}
+                  {/* Inline Add Shot Form */}
+                  {showAddShotForm && activeItem.episodeId && (
+                    <form
+                      onSubmit={handleCreateShot}
+                      className="space-y-3 rounded-[12px] border border-[#FED7AA] bg-white/95 p-4 shadow-xs"
+                    >
+                      <div className="flex items-center justify-between">
+                        <span className="font-display text-base font-bold text-[#0F172A]">
+                          Thêm Shot mới vào tập này
+                        </span>
+                        <button
+                          type="button"
+                          onClick={() => setShowAddShotForm(false)}
+                          className="cursor-pointer rounded-[6px] p-1 text-[#64748B] hover:bg-[#F1F5F9]"
+                        >
+                          <X className="h-4 w-4" />
+                        </button>
+                      </div>
+                      <div className="grid grid-cols-1 gap-3 sm:grid-cols-4">
+                        <input
+                          type="text"
+                          value={newShotCode}
+                          onChange={(e) => setNewShotCode(e.target.value)}
+                          placeholder={`Mã (VD: SH${String(activeItem.shots.length + 1).padStart(2, '0')})`}
+                          className="input-control min-h-[40px] font-mono text-[14px]"
+                        />
+                        <select
+                          value={newShotMode}
+                          onChange={(e) => setNewShotMode(e.target.value as ShotOperationMode)}
+                          className="input-control min-h-[40px] text-[14px]"
+                        >
+                          {SHOT_OP_MODE_OPTIONS.map((o) => (
+                            <option key={o.value} value={o.value}>
+                              {o.label}
+                            </option>
+                          ))}
+                        </select>
+                        <select
+                          value={newShotCamera}
+                          onChange={(e) => setNewShotCamera(e.target.value as CameraMovement)}
+                          className="input-control min-h-[40px] text-[14px]"
+                        >
+                          {CAMERA_OPTIONS.map((o) => (
+                            <option key={o.value} value={o.value}>
+                              {o.label}
+                            </option>
+                          ))}
+                        </select>
+                        <input
+                          type="number"
+                          min={2}
+                          max={15}
+                          value={newShotDuration}
+                          onChange={(e) => setNewShotDuration(Number(e.target.value) || 6)}
+                          placeholder="Giây"
+                          className="input-control min-h-[40px] font-mono text-[14px]"
+                        />
+                      </div>
+                      <textarea
+                        rows={3}
+                        required
+                        value={newShotPrompt}
+                        onChange={(e) => setNewShotPrompt(e.target.value)}
+                        placeholder="Nhập Prompt tiếng Anh sạch gửi Google Flow..."
+                        className="input-control w-full font-mono text-[14px]"
+                      />
+                      <div className="flex justify-end gap-2">
+                        <button
+                          type="button"
+                          onClick={() => setShowAddShotForm(false)}
+                          className="btn-secondary min-h-[38px] px-3.5 py-1.5 text-[14px]"
+                        >
+                          Hủy
+                        </button>
+                        <button
+                          type="submit"
+                          disabled={addingShot}
+                          className="btn-primary min-h-[38px] px-4 py-1.5 text-[14px]"
+                        >
+                          {addingShot ? 'Đang thêm...' : 'Lưu Shot mới'}
+                        </button>
+                      </div>
+                    </form>
+                  )}
+
+                  {/* Active Shot Detail & Inline Editor */}
+                  {activeShot && (
+                    <div className="space-y-4 rounded-[12px] border border-[#E2E8F0] bg-white/92 p-5">
+                      {editingShotId === activeShot.id ? (
+                        /* Inline Shot Editor */
+                        <div className="space-y-4">
+                          <div className="flex items-center justify-between border-b border-[#E2E8F0] pb-3">
+                            <span className="font-display text-base font-bold text-[#C2410C]">
+                              Chỉnh sửa Shot {activeShot.shotCode} (đồng bộ thẳng sang Chrome Extension)
+                            </span>
+                            <button
+                              type="button"
+                              onClick={() => setEditingShotId(null)}
+                              className="cursor-pointer rounded-[6px] p-1 text-[#64748B] hover:bg-[#F1F5F9]"
+                            >
+                              <X className="h-4 w-4" />
+                            </button>
+                          </div>
+
+                          <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
+                            <div>
+                              <label className="mb-1 block text-[13.5px] font-semibold text-[#475569]">
+                                Chế độ Google Flow
+                              </label>
+                              <select
+                                value={editFlowMode}
+                                onChange={(e) => setEditFlowMode(e.target.value as ShotOperationMode)}
+                                className="input-control min-h-[40px] w-full text-[14px]"
+                              >
+                                {SHOT_OP_MODE_OPTIONS.map((o) => (
+                                  <option key={o.value} value={o.value}>
+                                    {o.label}
+                                  </option>
+                                ))}
+                              </select>
+                            </div>
+                            <div>
+                              <label className="mb-1 block text-[13.5px] font-semibold text-[#475569]">
+                                Góc máy (Camera)
+                              </label>
+                              <select
+                                value={editCamera}
+                                onChange={(e) => setEditCamera(e.target.value as CameraMovement)}
+                                className="input-control min-h-[40px] w-full text-[14px]"
+                              >
+                                {CAMERA_OPTIONS.map((o) => (
+                                  <option key={o.value} value={o.value}>
+                                    {o.label}
+                                  </option>
+                                ))}
+                              </select>
+                            </div>
+                            <div>
+                              <label className="mb-1 block text-[13.5px] font-semibold text-[#475569]">
+                                Thời lượng (giây)
+                              </label>
+                              <input
+                                type="number"
+                                min={2}
+                                max={15}
+                                value={editDuration}
+                                onChange={(e) => setEditDuration(Number(e.target.value) || 6)}
+                                className="input-control min-h-[40px] w-full font-mono text-[14px] tabular-nums"
+                              />
+                            </div>
+                          </div>
+
+                          <div>
+                            <div className="mb-1.5 flex flex-wrap items-center justify-between gap-2">
+                              <label className="text-[14px] font-semibold text-[#0F172A]">
+                                Prompt tiếng Anh gửi Google Flow
+                              </label>
+                              {editPromptLeaks.length === 0 ? (
+                                <span className="chip-success font-mono">
+                                  <ShieldCheck className="h-3.5 w-3.5" />
+                                  <span>Sạch · 0 lỗi từ khóa code</span>
+                                </span>
+                              ) : (
+                                <button
+                                  type="button"
+                                  onClick={() => setEditPrompt(sanitizeFlowPrompt(editPrompt))}
+                                  className="chip-warning cursor-pointer font-mono hover:bg-[#FEF3C7]"
+                                >
+                                  <AlertTriangle className="h-3.5 w-3.5" />
+                                  <span>Lọc {editPromptLeaks.length} từ khóa code</span>
+                                </button>
+                              )}
+                            </div>
+                            <textarea
+                              rows={4}
+                              value={editPrompt}
+                              onChange={(e) => setEditPrompt(e.target.value)}
+                              className="input-control w-full font-mono text-[14px] leading-relaxed"
+                            />
+                          </div>
+
+                          {(activeItem.ingredients ?? []).length > 0 && (
+                            <div className="space-y-2">
+                              <div className="text-[13.5px] font-semibold text-[#475569]">
+                                Chọn ảnh Ingredients đính kèm Shot này:
+                              </div>
+                              <div className="flex flex-wrap gap-2">
+                                {(activeItem.ingredients ?? []).map((ing) => {
+                                  const selected = editRefIds.includes(ing.id);
+                                  const thumbUrl = resolveArtifactUrl(ing.previewUrl);
+                                  return (
+                                    <button
+                                      key={ing.id}
+                                      type="button"
+                                      onClick={() =>
+                                        setEditRefIds((prev) =>
+                                          prev.includes(ing.id)
+                                            ? prev.filter((id) => id !== ing.id)
+                                            : [...prev, ing.id].slice(0, 6),
+                                        )
+                                      }
+                                      className={`inline-flex min-h-[38px] cursor-pointer items-center gap-2 rounded-[8px] border px-2.5 py-1 text-[13.5px] font-semibold ${
+                                        selected
+                                          ? 'border-[#FF5A1F] bg-[#FFF7ED] text-[#C2410C]'
+                                          : 'border-[#E2E8F0] bg-white text-[#475569]'
+                                      }`}
+                                    >
+                                      {thumbUrl && (
+                                        <img
+                                          src={thumbUrl}
+                                          alt={ing.name}
+                                          className="h-6 w-6 rounded-[4px] object-cover"
+                                        />
+                                      )}
+                                      <span>{ing.name}</span>
+                                      {selected && <Check className="h-3.5 w-3.5" />}
+                                    </button>
+                                  );
+                                })}
+                              </div>
+                            </div>
+                          )}
+
+                          <div className="flex justify-end gap-2.5 border-t border-[#E2E8F0] pt-3">
+                            <button
+                              type="button"
+                              onClick={() => setEditingShotId(null)}
+                              className="btn-secondary min-h-[40px] px-4 py-1.5 text-[14px]"
+                            >
+                              Hủy
+                            </button>
+                            <button
+                              type="button"
+                              disabled={savingShot}
+                              onClick={() => void handleSaveShot()}
+                              className="btn-primary min-h-[40px] px-4 py-1.5 text-[14px]"
+                            >
+                              <Save className="h-4 w-4" />
+                              <span>{savingShot ? 'Đang lưu...' : 'Lưu Shot'}</span>
+                            </button>
+                          </div>
+                        </div>
+                      ) : (
+                        /* Read Mode with Edit / Delete / Copy + Real Ingredient Thumbnails */
+                        <>
+                          <div className="flex flex-wrap items-center justify-between gap-3">
+                            <div className="flex flex-wrap items-center gap-2 font-mono text-[13.5px] tabular-nums">
+                              <span className="text-base font-bold text-[#C2410C]">
+                                {activeShot.shotCode}
+                              </span>
+                              <span className="rounded-[6px] border border-[#E2E8F0] bg-[#F8FAFC] px-2.5 py-1 font-semibold text-[#0F172A]">
+                                {activeShot.aspectRatio} · {activeShot.resolution} · {activeShot.durationSec}s
+                              </span>
+                              <span className="rounded-[6px] border border-[#FED7AA] bg-[#FFF7ED] px-2.5 py-1 font-sans text-[13px] font-semibold text-[#C2410C]">
+                                {cameraMovementToPhrase(activeShot.cameraMovement)}
+                              </span>
+                              {findPromptJargonLeaks(activeShot.promptDna.compiledPrompt).length === 0 && (
+                                <span className="chip-success font-mono">
+                                  <ShieldCheck className="h-3.5 w-3.5" />
+                                  <span>Prompt sạch</span>
+                                </span>
+                              )}
+                            </div>
+                            <div className="flex flex-wrap items-center gap-2">
+                              <button
+                                type="button"
+                                onClick={() => startEditShot(activeShot)}
+                                className="btn-secondary min-h-[38px] px-3 py-1.5 text-[14px]"
+                              >
+                                <Pencil className="h-4 w-4 text-[#EA580C]" />
+                                <span>Sửa Shot</span>
+                              </button>
+                              <button
+                                type="button"
+                                disabled={deletingShotId === activeShot.id}
+                                onClick={() => void handleDeleteShot(activeShot)}
+                                title="Xóa Shot này"
+                                className="inline-flex min-h-[38px] cursor-pointer items-center justify-center rounded-[8px] border border-[#FECACA] bg-[#FEF2F2] px-2.5 py-1.5 text-[#DC2626] transition-colors hover:bg-[#FEE2E2] disabled:opacity-50"
+                              >
+                                <Trash2 className="h-4 w-4" />
+                              </button>
+                              <button
+                                type="button"
+                                onClick={async () => {
+                                  await navigator.clipboard.writeText(
+                                    activeShot.promptDna.compiledPrompt,
+                                  );
+                                  setCopiedShotId(activeShot.id);
+                                  pushToast({
+                                    tone: 'success',
+                                    title: `Đã copy Prompt của ${activeShot.shotCode}`,
+                                  });
+                                  window.setTimeout(() => setCopiedShotId(null), 1600);
+                                }}
+                                className="btn-primary min-h-[38px] shrink-0 whitespace-nowrap px-3.5 py-1.5 text-[14px]"
+                              >
+                                {copiedShotId === activeShot.id ? (
+                                  <Check className="h-4 w-4" />
+                                ) : (
+                                  <Copy className="h-4 w-4" />
+                                )}
+                                <span>
+                                  {copiedShotId === activeShot.id ? 'Đã Copy' : 'Copy Prompt'}
+                                </span>
+                              </button>
+                            </div>
+                          </div>
+
+                          <p className="rounded-[10px] border border-[#E2E8F0] bg-[#F8FAFC] p-4 font-mono text-[14px] leading-relaxed text-[#0F172A]">
+                            {activeShot.promptDna.compiledPrompt}
+                          </p>
+
+                          {/* REAL Ingredient Thumbnails + Vietnamese Names (Replaces raw ✓ asset_linh_char!) */}
+                          <div className="space-y-2.5 border-t border-[#E2E8F0] pt-3.5">
+                            <div className="flex flex-wrap items-center justify-between gap-2 text-[14px]">
+                              <span className="font-bold text-[#0F172A]">
+                                Ảnh Nhân Vật &amp; Bối Cảnh đính kèm Shot này (Ingredients):
+                              </span>
+                              <button
+                                type="button"
+                                onClick={() => navigateTo('/bible')}
+                                className="cursor-pointer text-[13.5px] font-semibold text-[#C2410C] hover:underline"
+                              >
+                                Quản lý / Tải thêm ảnh ở Visual Bible →
+                              </button>
+                            </div>
+
+                            {activeShot.referenceAssetIds.length === 0 &&
+                            (activeItem.ingredients ?? []).length === 0 ? (
+                              <div className="rounded-[8px] border border-dashed border-[#CBD5E1] bg-[#F8FAFC] px-3.5 py-2.5 text-[14px] text-[#475569]">
+                                Shot này chưa gắn ảnh tham chiếu. Bấm <strong>Sửa Shot</strong> để chọn hoặc tải ảnh nhân vật trong <strong>Visual Bible</strong>.
+                              </div>
+                            ) : (
+                              <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2 lg:grid-cols-3">
+                                {(activeShot.referenceAssetIds.length > 0
+                                  ? activeShot.referenceAssetIds.map(
+                                      (refId) =>
+                                        ingredientsById.get(refId) ?? {
+                                          id: refId,
+                                          name: refId,
+                                          assetType: 'character',
+                                          roleTag: 'Tài sản',
+                                          previewUrl: '',
+                                          promptToken: '',
+                                        },
+                                    )
+                                  : (activeItem.ingredients ?? []).slice(0, 6)
+                                ).map((ing) => {
+                                  const thumbUrl = resolveArtifactUrl(ing.previewUrl);
+                                  const typeLabel =
+                                    ASSET_TYPE_SHORT_VI[ing.assetType] ?? ing.assetType;
+                                  return (
+                                    <div
+                                      key={ing.id}
+                                      className="flex items-center gap-3 rounded-[10px] border border-[#FED7AA] bg-[#FFF7ED]/70 p-2.5"
+                                    >
+                                      {thumbUrl ? (
+                                        <img
+                                          src={thumbUrl}
+                                          alt={ing.name}
+                                          className="h-12 w-12 shrink-0 rounded-[8px] border border-[#FED7AA] bg-white object-cover"
+                                        />
+                                      ) : (
+                                        <div className="flex h-12 w-12 shrink-0 items-center justify-center rounded-[8px] border border-dashed border-[#FDBA74] bg-white text-[#EA580C]">
+                                          <ImageIcon className="h-5 w-5" />
+                                        </div>
+                                      )}
+                                      <div className="min-w-0 flex-1">
+                                        <div className="truncate text-[14px] font-bold text-[#0F172A]">
+                                          {ing.name}
+                                        </div>
+                                        <div className="mt-0.5 flex items-center gap-1.5 text-[13px] text-[#475569]">
+                                          <span className="rounded-[5px] border border-[#FED7AA] bg-white px-1.5 py-0.5 font-mono text-[13px] font-semibold text-[#C2410C]">
+                                            {typeLabel}
+                                          </span>
+                                          {!thumbUrl && (
+                                            <span className="truncate text-[#C2410C]">Chưa có ảnh</span>
+                                          )}
+                                        </div>
+                                      </div>
+                                    </div>
+                                  );
+                                })}
+                              </div>
+                            )}
+                          </div>
+                        </>
+                      )}
+                    </div>
+                  )}
+                </div>
+
+                {/* Take Ingest Zone: REAL Google Flow MP4 Upload is PRIMARY; FFmpeg sample is subtle secondary ghost */}
                 <div
                   onDragOver={(e) => {
                     e.preventDefault();
@@ -1272,39 +1545,27 @@ export function BridgeQaPage(): React.ReactElement {
                       : 'border-[#CBD5E1] bg-white/85'
                   }`}
                 >
-                  <div>
+                  <div className="min-w-0 flex-1">
                     <div className="text-[15.5px] font-bold text-[#0F172A]">
-                      Nạp Take Video (Kéo-thả MP4 tải từ Google Flow hoặc tạo clip mẫu FFmpeg local)
+                      Nạp Clip MP4 tải từ Google Flow cho {activeShot?.shotCode ?? 'Shot hiện tại'}
                     </div>
                     <p className="mt-1 text-[14.5px] leading-relaxed text-[#475569]">
-                      Ngay khi nhận MP4, server tự chạy{' '}
+                      Chrome Extension tự động bắt clip khi bạn tải về từ Google Flow — hoặc kéo-thả / chọn file{' '}
+                      <code className="font-mono font-semibold text-[#0F172A]">.mp4</code> trực tiếp tại đây để tự chạy{' '}
                       <code className="rounded-[6px] border border-[#FED7AA] bg-[#FFF7ED] px-1.5 py-0.5 font-mono text-[13.5px] font-semibold text-[#C2410C]">
                         ffprobe
                       </code>{' '}
                       &amp; trích{' '}
                       <code className="rounded-[6px] border border-[#A7F3D0] bg-[#ECFDF5] px-1.5 py-0.5 font-mono text-[13.5px] font-semibold text-[#047857]">
                         last_frame.png
-                      </code>{' '}
-                      để khóa Match-Cut cho shot kế tiếp.
+                      </code>
+                      .
                     </p>
                   </div>
                   <div className="flex flex-wrap items-center gap-2.5">
-                    <button
-                      type="button"
-                      disabled={generatingSample}
-                      onClick={() => void handleGenerateSampleTake()}
-                      className="btn-primary min-h-[44px] shrink-0 whitespace-nowrap px-4 py-2.5 text-[14.5px]"
-                    >
-                      <Play className="h-4 w-4 fill-current" />
-                      <span>
-                        {generatingSample
-                          ? 'FFmpeg đang render...'
-                          : 'Tạo clip mẫu bằng FFmpeg local'}
-                      </span>
-                    </button>
-                    <label className="btn-secondary min-h-[44px] shrink-0 cursor-pointer whitespace-nowrap px-4 py-2.5 text-[14.5px]">
+                    <label className="btn-primary min-h-[44px] shrink-0 cursor-pointer whitespace-nowrap px-4 py-2.5 text-[14.5px]">
                       <Upload className="h-4 w-4" />
-                      <span>{uploadingTake ? 'Đang tải lên...' : 'Chọn file MP4'}</span>
+                      <span>{uploadingTake ? 'Đang tải lên...' : 'Chọn file MP4 từ Google Flow'}</span>
                       <input
                         type="file"
                         accept="video/mp4,video/*"
@@ -1316,17 +1577,31 @@ export function BridgeQaPage(): React.ReactElement {
                         }}
                       />
                     </label>
+                    <button
+                      type="button"
+                      disabled={generatingSample}
+                      onClick={() => void handleGenerateSampleTake()}
+                      title="Chỉ dùng để kiểm thử luồng hậu kỳ FFmpeg cục bộ khi chưa có clip Google Flow"
+                      className="btn-ghost min-h-[42px] shrink-0 whitespace-nowrap border border-[#E2E8F0] px-3.5 py-2 text-[13.5px] text-[#475569]"
+                    >
+                      <Play className="h-3.5 w-3.5" />
+                      <span>
+                        {generatingSample
+                          ? 'Đang tạo mẫu...'
+                          : 'Test thử bằng clip FFmpeg'}
+                      </span>
+                    </button>
                   </div>
                 </div>
               </section>
 
-              {/* Preview + Honest Continuity Drift Auditor + Approve/Resume / Re-roll */}
+              {/* Preview + Honest Continuity Drift Auditor + SEPARATE "Duyệt Shot này" vs "Hoàn tất & Ghép MasterVideo" */}
               <section className="glass-card space-y-5 p-6">
                 <div className="flex flex-wrap items-center justify-between gap-3 border-b border-[#E2E8F0] pb-4">
                   <div className="flex items-center gap-2.5">
                     <Sliders className="h-5 w-5 text-[#EA580C]" />
                     <h3 className="font-display text-xl font-bold tracking-[-0.02em] text-[#0F172A]">
-                      Kiểm Định Liên Tục 5 Trục Trung Thực &amp; Quyết Định Đạo Diễn
+                      Kiểm Định Liên Tục 5 Trục &amp; Duyệt Từng Shot
                     </h3>
                   </div>
                   <span
@@ -1338,11 +1613,11 @@ export function BridgeQaPage(): React.ReactElement {
                   >
                     {health?.tracks.geminiApiConfigured
                       ? 'LIVE · GEMINI VISION'
-                      : 'DRY-RUN · FFPROBE THẬT + ĐẠO DIỄN TỰ CHẤM'}
+                      : 'FFPROBE THẬT + ĐẠO DIỄN TỰ CHẤM'}
                   </span>
                 </div>
 
-                {/* Real Take Video + Real last_frame.png + ffprobe metadata */}
+                {/* Real Take Video + Real last_frame.png (Prefers videoUrl/lastFrameUrl!) */}
                 {latestTake ? (
                   <div className="grid grid-cols-1 gap-5 md:grid-cols-2">
                     <div className="space-y-3 rounded-[12px] border border-[#E2E8F0] bg-white/90 p-4">
@@ -1356,8 +1631,8 @@ export function BridgeQaPage(): React.ReactElement {
                         </span>
                       </div>
                       <video
-                        key={latestTake.filePath}
-                        src={resolveArtifactUrl(latestTake.filePath)}
+                        key={latestVideoSrc}
+                        src={latestVideoSrc}
                         controls
                         className="h-56 w-full rounded-[12px] border border-[#E2E8F0] bg-[#0F172A] object-contain"
                       />
@@ -1370,7 +1645,7 @@ export function BridgeQaPage(): React.ReactElement {
                           className="inline-flex min-h-[38px] cursor-pointer items-center gap-1.5 rounded-[8px] border border-[#FED7AA] bg-[#FFF7ED] px-3 py-1.5 text-[13.5px] font-semibold text-[#C2410C] transition-colors hover:border-[#FF5A1F] hover:bg-[#FFEDD5] disabled:opacity-50"
                         >
                           <Undo2 className="h-4 w-4" />
-                          <span>{undoingTake ? 'Đang hoàn tác...' : 'Hoàn tác (Undo Ingest)'}</span>
+                          <span>{undoingTake ? 'Đang hoàn tác...' : 'Hoàn tác (Undo)'}</span>
                         </button>
                         {activeItem.shots.length > 1 && (
                           <div className="flex items-center gap-1.5">
@@ -1409,12 +1684,14 @@ export function BridgeQaPage(): React.ReactElement {
                           <ImageIcon className="h-4 w-4" />
                           last_frame.png (FFmpeg trích thật)
                         </span>
-                        <span className="font-mono text-sm font-semibold text-[#475569]">Match-Cut Anchor</span>
+                        <span className="font-mono text-sm font-semibold text-[#475569]">
+                          Match-Cut Anchor
+                        </span>
                       </div>
-                      {latestTake.lastFramePath ? (
+                      {latestLastFrameSrc ? (
                         <div className="overflow-hidden rounded-[12px] border border-[#E2E8F0] bg-[#F8FAFC]">
                           <img
-                            src={resolveArtifactUrl(latestTake.lastFramePath)}
+                            src={latestLastFrameSrc}
                             alt="Last Frame extracted by FFmpeg"
                             className="h-56 w-full object-contain"
                           />
@@ -1428,72 +1705,64 @@ export function BridgeQaPage(): React.ReactElement {
                   </div>
                 ) : (
                   <div className="rounded-[12px] border border-[#FED7AA] bg-[#FFF7ED]/95 p-4 text-[15px] leading-relaxed text-[#C2410C]">
-                    Chưa có Take video nào cho shot này. Bấm <strong>&ldquo;Tạo clip mẫu bằng FFmpeg local&rdquo;</strong> ở trên (hoặc upload MP4) để sinh video &amp;{' '}
-                    <code className="rounded-[6px] border border-[#FED7AA] bg-white px-1.5 py-0.5 font-mono text-[13.5px] font-semibold text-[#C2410C]">
-                      last_frame.png
+                    Chưa có clip video nào cho <strong>{activeShot?.shotCode ?? 'shot này'}</strong>. Hãy tạo clip trên{' '}
+                    <a
+                      href="https://flow.google/"
+                      target="_blank"
+                      rel="noreferrer"
+                      className="font-bold underline"
+                    >
+                      Google Flow
+                    </a>{' '}
+                    (Chrome Side-Panel sẽ tự bắt khi bạn tải xuống) hoặc kéo-thả tệp{' '}
+                    <code className="rounded-[6px] border border-[#FED7AA] bg-white px-1.5 py-0.5 font-mono text-[13.5px] font-semibold">
+                      .mp4
                     </code>{' '}
-                    thật, hoặc duyệt thẳng Gate nếu đây là Human Gate 1/3.
+                    vào khung tải lên phía trên.
                   </div>
                 )}
 
-                {/* Honest Notice + ffprobe real metrics */}
-                <div className="rounded-[12px] border border-[#BAE6FD] bg-[#F0F9FF]/85 p-4">
-                  <div className="flex items-start gap-3">
-                    <AlertTriangle className="mt-0.5 h-5 w-5 shrink-0 text-[#EA580C]" />
-                    <div className="text-[14.5px] leading-relaxed text-[#475569]">
-                      <strong className="text-[#0F172A]">Cam kết trung thực kỹ thuật:</strong> Ở chế độ Dry-Run (khi chưa nhập{' '}
-                      <code className="rounded-[6px] border border-[#FED7AA] bg-white px-1.5 py-0.5 font-mono text-[13.5px] font-semibold text-[#C2410C]">
-                        GEMINI_API_KEY
-                      </code>
-                      ), hệ thống tuyệt đối <strong className="text-[#0F172A]">không tự bịa điểm Vision AI giả</strong>. Thay vào đó, server đọc thông số kỹ thuật thật qua{' '}
-                      <code className="rounded-[6px] border border-[#FED7AA] bg-white px-1.5 py-0.5 font-mono text-[13.5px] font-semibold text-[#C2410C]">
-                        ffprobe
-                      </code>{' '}
-                      và để Đạo diễn tự kéo 5 thanh trượt dưới đây (khi bật Live Key sẽ gọi Gemini Vision chấm 5 trục).
+                {/* ffprobe Real Metrics Strip (if available) */}
+                {latestTake?.auditReport?.ffprobeMetrics && (
+                  <div className="grid grid-cols-2 gap-3 rounded-[12px] border border-[#BAE6FD] bg-[#F0F9FF]/75 p-4 font-mono tabular-nums sm:grid-cols-5">
+                    <div className="rounded-[10px] border border-[#E2E8F0] bg-white p-3">
+                      <span className="block text-[13px] font-semibold text-[#475569]">ĐỘ PHÂN GIẢI</span>
+                      <span className="mt-1 block text-[15px] font-bold text-[#047857]">
+                        {latestTake.auditReport.ffprobeMetrics.width}×{latestTake.auditReport.ffprobeMetrics.height}
+                      </span>
+                    </div>
+                    <div className="rounded-[10px] border border-[#E2E8F0] bg-white p-3">
+                      <span className="block text-[13px] font-semibold text-[#475569]">THỜI LƯỢNG</span>
+                      <span className="mt-1 block text-[15px] font-bold text-[#0369A1]">
+                        {latestTake.auditReport.ffprobeMetrics.durationSec.toFixed(2)}s
+                      </span>
+                    </div>
+                    <div className="rounded-[10px] border border-[#E2E8F0] bg-white p-3">
+                      <span className="block text-[13px] font-semibold text-[#475569]">FPS / CODEC</span>
+                      <span className="mt-1 block text-[15px] font-bold text-[#0F172A]">
+                        {latestTake.auditReport.ffprobeMetrics.fps.toFixed(1)} · {latestTake.auditReport.ffprobeMetrics.codec}
+                      </span>
+                    </div>
+                    <div className="rounded-[10px] border border-[#E2E8F0] bg-white p-3">
+                      <span className="block text-[13px] font-semibold text-[#475569]">AUDIO TRACK</span>
+                      <span
+                        className={`mt-1 block text-[15px] font-bold ${
+                          latestTake.auditReport.ffprobeMetrics.hasAudio
+                            ? 'text-[#047857]'
+                            : 'text-[#C2410C]'
+                        }`}
+                      >
+                        {latestTake.auditReport.ffprobeMetrics.hasAudio ? 'Có âm thanh' : 'Im lặng'}
+                      </span>
+                    </div>
+                    <div className="rounded-[10px] border border-[#E2E8F0] bg-white p-3">
+                      <span className="block text-[13px] font-semibold text-[#475569]">DUNG LƯỢNG</span>
+                      <span className="mt-1 block text-[15px] font-bold text-[#0F172A]">
+                        {(latestTake.auditReport.ffprobeMetrics.fileSizeBytes / 1024).toFixed(1)} KB
+                      </span>
                     </div>
                   </div>
-
-                  {latestTake?.auditReport?.ffprobeMetrics && (
-                    <div className="mt-4 grid grid-cols-2 gap-3 border-t border-[#BAE6FD] pt-4 font-mono tabular-nums sm:grid-cols-5">
-                      <div className="rounded-[10px] border border-[#E2E8F0] bg-white p-3">
-                        <span className="block text-[13px] font-semibold text-[#475569]">ĐỘ PHÂN GIẢI</span>
-                        <span className="mt-1 block text-[15px] font-bold text-[#047857]">
-                          {latestTake.auditReport.ffprobeMetrics.width}×{latestTake.auditReport.ffprobeMetrics.height}
-                        </span>
-                      </div>
-                      <div className="rounded-[10px] border border-[#E2E8F0] bg-white p-3">
-                        <span className="block text-[13px] font-semibold text-[#475569]">THỜI LƯỢNG</span>
-                        <span className="mt-1 block text-[15px] font-bold text-[#0369A1]">
-                          {latestTake.auditReport.ffprobeMetrics.durationSec.toFixed(2)}s
-                        </span>
-                      </div>
-                      <div className="rounded-[10px] border border-[#E2E8F0] bg-white p-3">
-                        <span className="block text-[13px] font-semibold text-[#475569]">FPS / CODEC</span>
-                        <span className="mt-1 block text-[15px] font-bold text-[#0F172A]">
-                          {latestTake.auditReport.ffprobeMetrics.fps.toFixed(1)} · {latestTake.auditReport.ffprobeMetrics.codec}
-                        </span>
-                      </div>
-                      <div className="rounded-[10px] border border-[#E2E8F0] bg-white p-3">
-                        <span className="block text-[13px] font-semibold text-[#475569]">AUDIO TRACK</span>
-                        <span
-                          className={`mt-1 block text-[15px] font-bold ${
-                            latestTake.auditReport.ffprobeMetrics.hasAudio
-                              ? 'text-[#047857]'
-                              : 'text-[#C2410C]'
-                          }`}
-                        >
-                          {latestTake.auditReport.ffprobeMetrics.hasAudio ? 'Có âm thanh' : 'Im lặng'}
-                        </span>
-                      </div>
-                      <div className="rounded-[10px] border border-[#E2E8F0] bg-white p-3">
-                        <span className="block text-[13px] font-semibold text-[#475569]">DUNG LƯỢNG</span>
-                        <span className="mt-1 block text-[15px] font-bold text-[#0F172A]">
-                          {(latestTake.auditReport.ffprobeMetrics.fileSizeBytes / 1024).toFixed(1)} KB
-                        </span>
-                      </div>
-                    </div>
-                  )}
-                </div>
+                )}
 
                 {/* 5-Axis Director Rubric Sliders */}
                 <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
@@ -1531,7 +1800,7 @@ export function BridgeQaPage(): React.ReactElement {
                         rows={2}
                         value={directorNotes}
                         onChange={(e) => setDirectorNotes(e.target.value)}
-                        placeholder="VD: Khớp ánh sáng neon tốt, duyệt ghép Master..."
+                        placeholder="VD: Khớp khuôn mặt và ánh sáng tốt, duyệt ghép Master..."
                         className="input-control mt-2 w-full px-3.5 py-2.5 text-[15px]"
                       />
                     </div>
@@ -1555,8 +1824,30 @@ export function BridgeQaPage(): React.ReactElement {
                   </div>
                 </div>
 
-                {/* Director Checklist & Final Approve / Re-roll Actions */}
-                <div className="flex flex-wrap items-center justify-between gap-4 border-t border-[#E2E8F0] pt-5">
+                {/* Progress Warning if missing clips before Master assembly */}
+                {confirmIncompleteMaster && shotStats.missingClips > 0 && (
+                  <div className="flex flex-wrap items-center justify-between gap-3 rounded-[12px] border border-[#FECACA] bg-[#FEF2F2] p-4 text-[14.5px] text-[#B91C1C]">
+                    <div className="flex items-start gap-2.5">
+                      <AlertTriangle className="mt-0.5 h-5 w-5 shrink-0 text-[#DC2626]" />
+                      <div>
+                        <strong>
+                          Cảnh báo: Mới có {shotStats.withClip}/{shotStats.total} shot có clip video!
+                        </strong>{' '}
+                        Các shot chưa có clip sẽ bị thiếu hoặc dùng khung tạm khi ghép MasterVideo. Bạn có chắc chắn muốn ghép ngay không?
+                      </div>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => setConfirmIncompleteMaster(false)}
+                      className="btn-secondary min-h-[38px] px-3 py-1 text-[13.5px]"
+                    >
+                      Quay lại nạp thêm clip
+                    </button>
+                  </div>
+                )}
+
+                {/* Director Checklist & SEPARATE Approve Shot vs Finish & Assemble MasterVideo */}
+                <div className="space-y-4 border-t border-[#E2E8F0] pt-5">
                   <div className="flex flex-wrap gap-4 text-[15px] text-[#0F172A]">
                     {[
                       { id: 'ffprobe_verified', label: 'Đạt thông số kỹ thuật' },
@@ -1575,30 +1866,63 @@ export function BridgeQaPage(): React.ReactElement {
                     ))}
                   </div>
 
-                  <div className="flex flex-wrap items-center gap-3">
-                    {latestTake && (
-                      <button
-                        type="button"
-                        disabled={rerolling}
-                        onClick={() => void handleTriggerReroll()}
-                        className="inline-flex min-h-[44px] shrink-0 items-center gap-2 whitespace-nowrap rounded-[8px] border border-[#FECACA] bg-[#FEF2F2] px-4 py-2.5 text-[15px] font-semibold text-[#B91C1C] transition-colors hover:bg-[#FEE2E2] disabled:cursor-not-allowed disabled:opacity-50"
-                      >
-                        <RotateCcw className="h-4 w-4" />
-                        <span>
-                          {rerolling
-                            ? 'Đang tạo Re-roll...'
-                            : `Trigger Re-roll (v${latestTake.takeNumber + 1})`}
-                        </span>
-                      </button>
-                    )}
+                  <div className="flex flex-wrap items-center justify-between gap-3">
+                    {/* Per-Shot Decision Buttons */}
+                    <div className="flex flex-wrap items-center gap-2.5">
+                      {latestTake && (
+                        <>
+                          <button
+                            type="button"
+                            disabled={rerolling}
+                            onClick={() => void handleTriggerReroll()}
+                            className="inline-flex min-h-[44px] shrink-0 cursor-pointer items-center gap-2 whitespace-nowrap rounded-[8px] border border-[#FECACA] bg-[#FEF2F2] px-4 py-2 text-[14.5px] font-semibold text-[#B91C1C] transition-colors hover:bg-[#FEE2E2] disabled:cursor-not-allowed disabled:opacity-50"
+                          >
+                            <RotateCcw className="h-4 w-4" />
+                            <span>
+                              {rerolling
+                                ? 'Đang tạo Re-roll...'
+                                : `Yêu cầu Re-roll (v${latestTake.takeNumber + 1})`}
+                            </span>
+                          </button>
+
+                          <button
+                            type="button"
+                            disabled={approvingShot || latestTake.status === 'approved'}
+                            onClick={() => void handleApproveCurrentShot()}
+                            className="inline-flex min-h-[44px] shrink-0 cursor-pointer items-center gap-2 whitespace-nowrap rounded-[8px] border border-[#A7F3D0] bg-[#ECFDF5] px-4 py-2 text-[14.5px] font-bold text-[#047857] transition-colors hover:bg-[#D1FAE5] disabled:cursor-not-allowed disabled:opacity-60"
+                          >
+                            <Check className="h-4 w-4" />
+                            <span>
+                              {latestTake.status === 'approved'
+                                ? `Đã duyệt ${activeShot?.shotCode ?? 'Shot'}`
+                                : approvingShot
+                                  ? 'Đang duyệt Shot...'
+                                  : `Duyệt Shot này (${activeShot?.shotCode ?? ''})`}
+                            </span>
+                          </button>
+                        </>
+                      )}
+                    </div>
+
+                    {/* Final Run Resume & MasterVideo Assembly Button */}
                     <button
                       type="button"
                       disabled={resuming}
-                      onClick={() => void handleApproveAndResume()}
-                      className="btn-primary min-h-[44px] shrink-0 whitespace-nowrap px-5 py-2.5 text-[15px]"
+                      onClick={() => void handleFinishAndAssembleMaster()}
+                      className="btn-primary min-h-[46px] shrink-0 whitespace-nowrap px-5 py-2.5 text-[15px]"
                     >
                       <CheckCircle2 className="h-5 w-5" />
-                      <span>{resuming ? 'Đang nối tiếp DAG...' : 'Approve & Resume DAG'}</span>
+                      <span>
+                        {activeItem.nodeType === 'human_approval_gate'
+                          ? resuming
+                            ? 'Đang phê duyệt Gate...'
+                            : 'Phê Duyệt Gate & Hoàn Tất'
+                          : resuming
+                            ? 'Đang ghép MasterVideo...'
+                            : confirmIncompleteMaster
+                              ? 'Vẫn Hoàn Tất & Ghép Master Ngay'
+                              : `Hoàn Tất & Ghép MasterVideo (${shotStats.withClip}/${shotStats.total})`}
+                      </span>
                     </button>
                   </div>
                 </div>
@@ -1611,6 +1935,343 @@ export function BridgeQaPage(): React.ReactElement {
           )}
         </div>
       </div>
+
+      {/* Collapsible Google Flow Takeout / Folder / Multi-Clip Importer Hub (3 Real Import Modes) */}
+      <section className="glass-card p-6">
+        <button
+          type="button"
+          onClick={() => setShowImporter((v) => !v)}
+          className="flex w-full cursor-pointer flex-wrap items-center justify-between gap-4 text-left"
+        >
+          <div className="flex items-start gap-3">
+            <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-[10px] border border-[#FED7AA] bg-[#FFF7ED] text-[#C2410C]">
+              <FolderInput className="h-5 w-5" />
+            </div>
+            <div>
+              <h2 className="font-display text-xl font-bold tracking-[-0.02em] text-[#0F172A]">
+                Nhập Dự Án / Video có sẵn từ Google Flow (3 chế độ: Takeout ZIP · Thư mục · Quét cục bộ)
+              </h2>
+              <p className="mt-0.5 text-[14.5px] text-[#475569]">
+                Dùng khi bạn đã render sẵn clip từ trước trên Google Flow và muốn nhập hàng loạt vào thư viện để ghép hoặc tái chế Case C5.
+              </p>
+            </div>
+          </div>
+          <span className="btn-secondary min-h-[40px] shrink-0 px-3.5 py-1.5 text-[14px]">
+            {showImporter ? (
+              <>
+                <span>Thu gọn</span>
+                <ChevronUp className="h-4 w-4" />
+              </>
+            ) : (
+              <>
+                <span>Mở trình nhập dự án Flow</span>
+                <ChevronDown className="h-4 w-4" />
+              </>
+            )}
+          </span>
+        </button>
+
+        {showImporter && (
+          <div className="mt-5 space-y-5 border-t border-[#E2E8F0] pt-5">
+            {/* 3 Mode Switcher Pills */}
+            <div className="flex flex-wrap items-center gap-1.5 rounded-[10px] border border-[#E2E8F0] bg-[#F1F5F9]/85 p-1">
+              {(
+                [
+                  { id: 'takeout_zip' as ImporterTab, label: '1. Google Takeout .zip', icon: Archive },
+                  { id: 'folder_upload' as ImporterTab, label: '2. Thư mục clip máy', icon: FolderOpen },
+                  { id: 'local_folder' as ImporterTab, label: '3. Quét thư mục cấp phép', icon: FolderSearch },
+                ] as const
+              ).map((t) => {
+                const TabIcon = t.icon;
+                const active = importerTab === t.id;
+                return (
+                  <button
+                    key={t.id}
+                    type="button"
+                    onClick={() => setImporterTab(t.id)}
+                    className={`inline-flex min-h-[38px] cursor-pointer items-center gap-2 rounded-[8px] px-3.5 py-1.5 text-sm font-semibold transition-all ${
+                      active
+                        ? 'bg-[#FF5A1F] text-white shadow-xs'
+                        : 'text-[#475569] hover:bg-white hover:text-[#0F172A]'
+                    }`}
+                  >
+                    <TabIcon className="h-4 w-4 shrink-0" />
+                    <span>{t.label}</span>
+                  </button>
+                );
+              })}
+            </div>
+
+            <div className="grid grid-cols-1 gap-5 xl:grid-cols-12">
+              {/* Target Series / Episode Destination (4 cols) */}
+              <div className="space-y-3.5 rounded-[12px] border border-[#E2E8F0] bg-white/85 p-4 xl:col-span-4">
+                <div className="text-[15px] font-bold text-[#0F172A]">Đích nhập vào thư viện</div>
+                <div>
+                  <label className="mb-1.5 block text-sm font-semibold text-[#475569]">
+                    Series đích
+                  </label>
+                  <select
+                    value={selectedImportSeries?.id ?? ''}
+                    onChange={(e) => {
+                      setImportSeriesId(e.target.value);
+                      setImportEpisodeId('');
+                    }}
+                    className="input-control w-full text-sm"
+                  >
+                    {allSeries.length === 0 ? (
+                      <option value="">Tự chọn Series mặc định</option>
+                    ) : (
+                      allSeries.map((s) => (
+                        <option key={s.id} value={s.id}>
+                          {s.channelName} · {s.title}
+                        </option>
+                      ))
+                    )}
+                  </select>
+                </div>
+
+                <div>
+                  <label className="mb-1.5 block text-sm font-semibold text-[#475569]">
+                    Tập đích (hoặc tạo tập mới)
+                  </label>
+                  <select
+                    value={importEpisodeId}
+                    onChange={(e) => setImportEpisodeId(e.target.value)}
+                    className="input-control w-full text-sm"
+                  >
+                    <option value="">+ Tạo Tập mới tự động từ đợt nhập này</option>
+                    {(selectedImportSeries?.episodes ?? []).map((ep) => (
+                      <option key={ep.id} value={ep.id}>
+                        Tập {ep.episodeNumber}: {ep.title}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+
+                {!importEpisodeId && (
+                  <div>
+                    <label className="mb-1.5 block text-sm font-semibold text-[#475569]">
+                      Tên Tập mới (tùy chọn)
+                    </label>
+                    <input
+                      type="text"
+                      value={importNewEpisodeTitle}
+                      onChange={(e) => setImportNewEpisodeTitle(e.target.value)}
+                      placeholder="VD: Google Flow Import — Tập 3"
+                      className="input-control w-full text-sm"
+                    />
+                  </div>
+                )}
+              </div>
+
+              {/* Active Importer Mode Panel (8 cols) */}
+              <div className="xl:col-span-8">
+                {importerTab === 'takeout_zip' && (
+                  <div
+                    onDragOver={(e) => {
+                      e.preventDefault();
+                      setZipDragOver(true);
+                    }}
+                    onDragLeave={() => setZipDragOver(false)}
+                    onDrop={(e) => {
+                      e.preventDefault();
+                      setZipDragOver(false);
+                      const f = e.dataTransfer.files?.[0];
+                      if (f) void handleImportTakeoutZipFile(f);
+                    }}
+                    className={`flex h-full flex-col justify-between gap-4 rounded-[12px] border-2 border-dashed p-5 transition-colors ${
+                      zipDragOver
+                        ? 'border-[#FF5A1F] bg-[#FFF7ED]'
+                        : 'border-[#CBD5E1] bg-white/85'
+                    }`}
+                  >
+                    <div className="space-y-2">
+                      <div className="flex flex-wrap items-center gap-2">
+                        <span className="text-[15.5px] font-bold text-[#0F172A]">
+                          Tải lên gói nén Google Takeout (.zip)
+                        </span>
+                        <span className="rounded-[6px] border border-[#FED7AA] bg-[#FFF7ED] px-2.5 py-0.5 font-mono text-[13px] font-bold text-[#C2410C]">
+                          TỐI ĐA 250 MB
+                        </span>
+                      </div>
+                      <p className="text-[14.5px] leading-relaxed text-[#475569]">
+                        Hỗ trợ chuẩn xuất <code className="font-mono font-semibold text-[#0F172A]">Takeout/Google Flow/</code> (kèm <code className="font-mono">projects.json</code>, <code className="font-mono">scenes.json</code>, sidecar metadata &amp; ảnh Bible).
+                      </p>
+                    </div>
+                    <div className="flex flex-wrap items-center justify-between gap-3">
+                      <span className="font-mono text-[13px] text-[#64748B]">
+                        POST /api/bridge/import/takeout-zip
+                      </span>
+                      <label className="btn-primary min-h-[44px] cursor-pointer px-4 py-2.5 text-[14.5px]">
+                        <Upload className="h-4 w-4" />
+                        <span>{importing ? 'Đang giải nén & FFmpeg...' : 'Chọn tệp Takeout .zip'}</span>
+                        <input
+                          type="file"
+                          accept=".zip,application/zip"
+                          disabled={importing}
+                          className="hidden"
+                          onChange={(e) => {
+                            const f = e.target.files?.[0];
+                            if (f) void handleImportTakeoutZipFile(f);
+                            e.target.value = '';
+                          }}
+                        />
+                      </label>
+                    </div>
+                  </div>
+                )}
+
+                {importerTab === 'folder_upload' && (
+                  <div className="flex h-full flex-col justify-between gap-4 rounded-[12px] border border-[#E2E8F0] bg-white/85 p-5">
+                    <div className="space-y-2.5">
+                      <div className="text-[15.5px] font-bold text-[#0F172A]">
+                        Chọn nguyên thư mục clip Google Flow từ máy tính
+                      </div>
+                      <div className="flex flex-wrap items-center gap-2.5 pt-1">
+                        <label className="btn-secondary min-h-[42px] cursor-pointer px-4 py-2 text-[14.5px]">
+                          <FolderOpen className="h-4 w-4 text-[#EA580C]" />
+                          <span>Chọn Thư mục (webkitdirectory)</span>
+                          <input
+                            type="file"
+                            multiple
+                            {...FOLDER_PICKER_ATTRS}
+                            disabled={importing}
+                            className="hidden"
+                            onChange={(e) => {
+                              const list = Array.from(e.target.files ?? []);
+                              if (list.length > 0) setSelectedClipFiles(list);
+                              e.target.value = '';
+                            }}
+                          />
+                        </label>
+                        <label className="btn-secondary min-h-[42px] cursor-pointer px-4 py-2 text-[14.5px]">
+                          <Upload className="h-4 w-4 text-[#0EA5E9]" />
+                          <span>Hoặc chọn nhiều file .mp4 / .json</span>
+                          <input
+                            type="file"
+                            multiple
+                            accept="video/mp4,video/webm,video/quicktime,image/*,.json"
+                            disabled={importing}
+                            className="hidden"
+                            onChange={(e) => {
+                              const list = Array.from(e.target.files ?? []);
+                              if (list.length > 0) setSelectedClipFiles(list);
+                              e.target.value = '';
+                            }}
+                          />
+                        </label>
+                      </div>
+
+                      {selectedClipFiles.length > 0 && (
+                        <div className="rounded-[9px] border border-[#A7F3D0] bg-[#ECFDF5] px-3.5 py-2.5 text-[13.5px] text-[#047857]">
+                          <div className="flex items-center justify-between gap-2 font-bold">
+                            <span>Đã chọn {selectedClipFiles.length} tệp sẵn sàng nhập</span>
+                            <button
+                              type="button"
+                              onClick={() => setSelectedClipFiles([])}
+                              className="cursor-pointer text-[#DC2626] hover:underline"
+                            >
+                              Xóa danh sách
+                            </button>
+                          </div>
+                        </div>
+                      )}
+                    </div>
+
+                    <div className="flex justify-end border-t border-[#E2E8F0] pt-3">
+                      <button
+                        type="button"
+                        disabled={importing || selectedClipFiles.length === 0}
+                        onClick={() => void handleImportSelectedClips()}
+                        className="btn-primary min-h-[44px] px-4 py-2.5 text-[14.5px]"
+                      >
+                        <FolderInput className="h-4 w-4" />
+                        <span>
+                          {importing
+                            ? 'Đang tải lên & FFmpeg...'
+                            : `Nhập ${selectedClipFiles.length} tệp vào FlowForge`}
+                        </span>
+                      </button>
+                    </div>
+                  </div>
+                )}
+
+                {importerTab === 'local_folder' && (
+                  <div className="flex h-full flex-col justify-between gap-4 rounded-[12px] border border-[#E2E8F0] bg-white/85 p-5">
+                    <div className="space-y-3">
+                      <div className="text-[15.5px] font-bold text-[#0F172A]">
+                        Quét thư mục cục bộ đã cấp phép (Zero-Upload)
+                      </div>
+                      <div className="flex flex-wrap items-center gap-2">
+                        {[
+                          { label: 'data/flow-inbox', value: inbox?.watchFolderPath ?? 'data/flow-inbox' },
+                          { label: 'data/imports', value: 'data/imports' },
+                          {
+                            label: `Downloads (${allowedDownloadsDir.split(/[\\/]/).pop() || 'Downloads'})`,
+                            value: allowedDownloadsDir,
+                          },
+                        ].map((preset) => (
+                          <button
+                            key={preset.label}
+                            type="button"
+                            onClick={() => setLocalFolderPath(preset.value)}
+                            className={`cursor-pointer rounded-[7px] border px-2.5 py-1 font-mono text-[13px] font-semibold transition-colors ${
+                              localFolderPath === preset.value
+                                ? 'border-[#FF5A1F] bg-[#FFF7ED] text-[#C2410C]'
+                                : 'border-[#E2E8F0] bg-white text-[#475569] hover:border-[#FDBA74] hover:text-[#C2410C]'
+                            }`}
+                          >
+                            {preset.label}
+                          </button>
+                        ))}
+                      </div>
+                      <input
+                        type="text"
+                        value={localFolderPath}
+                        onChange={(e) => setLocalFolderPath(e.target.value)}
+                        placeholder="data/flow-inbox hoặc C:\\Users\\...\\Downloads"
+                        className="input-control w-full font-mono text-sm"
+                      />
+                    </div>
+
+                    <div className="flex justify-end border-t border-[#E2E8F0] pt-3">
+                      <button
+                        type="button"
+                        disabled={importing || !localFolderPath.trim()}
+                        onClick={() => void handleImportLocalFolder()}
+                        className="btn-primary min-h-[44px] px-4 py-2.5 text-[14.5px]"
+                      >
+                        <FolderSearch className="h-4 w-4" />
+                        <span>{importing ? 'Đang quét & tách frame...' : 'Quét & Nhập bằng FFmpeg'}</span>
+                      </button>
+                    </div>
+                  </div>
+                )}
+              </div>
+            </div>
+
+            {importResult && (
+              <div className="space-y-4 rounded-[12px] border border-[#A7F3D0] bg-[#ECFDF5]/70 p-4">
+                <div className="flex flex-wrap items-center justify-between gap-3">
+                  <div className="flex flex-wrap items-center gap-2.5">
+                    <CheckCircle2 className="h-5 w-5 text-[#10B981]" />
+                    <span className="font-display text-base font-bold text-[#0F172A]">
+                      Đã nhập thành công {importResult.totalClipsImported} clip vào &ldquo;{importResult.episodeTitle}&rdquo;
+                    </span>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => setImportResult(null)}
+                    className="btn-ghost min-h-[36px] px-2.5 py-1 text-[13.5px]"
+                  >
+                    Ẩn
+                  </button>
+                </div>
+              </div>
+            )}
+          </div>
+        )}
+      </section>
     </div>
   );
 }

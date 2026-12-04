@@ -1,8 +1,13 @@
 import React, { Suspense, lazy } from 'react';
 import { AppShell } from '@/components/layout/AppShell';
 import { useRoute } from '@/lib/router';
-import { CasesPage } from '@/pages/CasesPage';
 
+const AutopilotPage = lazy(() =>
+  import('@/pages/AutopilotPage').then((m) => ({ default: m.AutopilotPage })),
+);
+const CasesPage = lazy(() =>
+  import('@/pages/CasesPage').then((m) => ({ default: m.CasesPage })),
+);
 const StudioPage = lazy(() =>
   import('@/pages/StudioPage').then((m) => ({ default: m.StudioPage })),
 );
@@ -38,6 +43,8 @@ export function App(): React.ReactElement {
 
   const renderPage = (): React.ReactElement => {
     switch (route.path) {
+      case '/autopilot':
+        return <AutopilotPage />;
       case '/cases':
         return <CasesPage />;
       case '/studio':
@@ -53,7 +60,7 @@ export function App(): React.ReactElement {
       case '/settings':
         return <SettingsPage />;
       default:
-        return <CasesPage />;
+        return <AutopilotPage />;
     }
   };
 

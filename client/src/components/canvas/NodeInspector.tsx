@@ -89,12 +89,9 @@ export function NodeInspector({
   const [valHasLastFrame, setValHasLastFrame] = useState(false);
   const [valExtendSteps, setValExtendSteps] = useState(0);
   const [valProductLocked, setValProductLocked] = useState(workflowCaseId === 'C3');
-  const [valSubject, setValSubject] = useState(
-    'Nhân vật Linh mặc áo khoác mưa viền LED xanh ngọc cầm chip K-09',
-  );
-  const [valAction, setValAction] = useState(
-    'Quay người nhanh trong con hẻm mưa đêm khi đèn rọi drone quét qua mặt nước',
-  );
+  const [valSubject, setValSubject] = useState('');
+  const [valAction, setValAction] = useState('');
+  const [valEnvironment, setValEnvironment] = useState('');
   const [valRawOverride, setValRawOverride] = useState('');
   const [valResult, setValResult] = useState<PromptValidateRepairResponse | null>(null);
   const [validating, setValidating] = useState(false);
@@ -156,11 +153,11 @@ export function NodeInspector({
         extendStepCount: valExtendSteps,
         sourceAspectRatio: valOpMode === 'extend_video' ? valAspect : undefined,
         productPlateLocked: valProductLocked,
-        subject: valSubject,
-        action: valAction,
-        environment: 'Neo-Saigon 2099 neon rain alley',
-        lighting: 'Teal neon rim light and warm amber lanterns',
-        styleToken: '35mm anamorphic film look',
+        subject: valSubject.trim() || 'Lead character from Visual Bible',
+        action: valAction.trim() || 'turning toward the camera with expressive emotion',
+        environment: valEnvironment.trim() || 'cinematic architectural setting matching Visual Bible',
+        lighting: 'Balanced dramatic key light with soft natural shadows',
+        styleToken: '35mm cinematic realism, crisp shallow depth of field',
         rawPromptOverride: valRawOverride.trim() || undefined,
         autoRepairSafety: true,
       });
@@ -864,7 +861,7 @@ export function NodeInspector({
                   setValProductLocked(true);
                   setValCamera('orbit_360_rapid');
                   setValRawOverride(
-                    'Xoay 360 quanh lon cà phê với chữ trên bao bì ghi PHIN LANH, nổ tung máu lửa trên bàn',
+                    'Xoay 360 quanh sản phẩm với chữ trên bao bì ghi BRAND DEMO, nổ tung máu lửa trên bàn',
                   );
                 }}
                 className="cursor-pointer rounded-[6px] border border-[#FED7AA] bg-[#FFF7ED] px-2.5 py-1.5 text-[13px] font-semibold text-[#C2410C] transition-colors hover:bg-[#FFEDD5]"
@@ -1037,19 +1034,28 @@ export function NodeInspector({
 
             <div>
               <label className="mb-1 block text-[13.5px] font-semibold text-[#475569]">
-                Chủ thể &amp; Hành động
+                Chủ thể, Hành động &amp; Bối cảnh
               </label>
               <input
                 type="text"
                 value={valSubject}
                 onChange={(e) => setValSubject(e.target.value)}
+                placeholder="Chủ thể (VD: Nhân vật chính hoặc sản phẩm từ Visual Bible)..."
                 className="input-control mb-2 w-full text-sm"
               />
               <textarea
                 rows={2}
                 value={valAction}
                 onChange={(e) => setValAction(e.target.value)}
-                className="input-control min-h-[72px] w-full text-sm"
+                placeholder="Hành động chính trong cảnh quay..."
+                className="input-control mb-2 min-h-[72px] w-full text-sm"
+              />
+              <input
+                type="text"
+                value={valEnvironment}
+                onChange={(e) => setValEnvironment(e.target.value)}
+                placeholder="Bối cảnh (VD: Phòng họp kính nhìn ra thành phố lúc hoàng hôn)..."
+                className="input-control w-full text-sm"
               />
             </div>
 

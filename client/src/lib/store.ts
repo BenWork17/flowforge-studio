@@ -120,11 +120,20 @@ export const useStudioStore = create<StudioState>((set, get) => ({
   refreshChannels: async () => {
     try {
       const channels = await api.getChannelsTree();
-      set((s) => ({
-        channels,
-        activeChannelId: s.activeChannelId ?? channels[0]?.id ?? null,
-        activeSeriesId: s.activeSeriesId ?? channels[0]?.series[0]?.id ?? null,
-      }));
+      set((s) => {
+        const chExists = s.activeChannelId && channels.some((c) => c.id === s.activeChannelId);
+        const nextChannelId = chExists ? s.activeChannelId : (channels[0]?.id ?? null);
+        const activeCh = channels.find((c) => c.id === nextChannelId);
+        const serExists =
+          s.activeSeriesId &&
+          channels.some((c) => c.series.some((ser) => ser.id === s.activeSeriesId));
+        const nextSeriesId = serExists ? s.activeSeriesId : (activeCh?.series[0]?.id ?? null);
+        return {
+          channels,
+          activeChannelId: nextChannelId,
+          activeSeriesId: nextSeriesId,
+        };
+      });
     } catch {
       // ignore during offline startup
     }
@@ -133,10 +142,13 @@ export const useStudioStore = create<StudioState>((set, get) => ({
   refreshWorkflows: async () => {
     try {
       const workflows = await api.getWorkflows();
-      set((s) => ({
-        workflows,
-        activeWorkflowId: s.activeWorkflowId ?? workflows[0]?.id ?? null,
-      }));
+      set((s) => {
+        const wfExists = s.activeWorkflowId && workflows.some((w) => w.id === s.activeWorkflowId);
+        return {
+          workflows,
+          activeWorkflowId: wfExists ? s.activeWorkflowId : (workflows[0]?.id ?? null),
+        };
+      });
     } catch {
       // ignore during offline startup
     }

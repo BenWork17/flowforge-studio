@@ -17,6 +17,7 @@ import {
   Send,
   Settings,
   ShieldAlert,
+  Sparkles,
   X,
 } from 'lucide-react';
 import { type AppRoutePath, navigateTo, useRoute } from '@/lib/router';
@@ -32,6 +33,13 @@ interface NavItem {
 }
 
 const NAV_ITEMS: NavItem[] = [
+  {
+    path: '/autopilot',
+    label: 'AI Tạo Phim',
+    shortDesc: 'AI lên trọn bộ kịch bản, nhân vật & đẩy Flow',
+    icon: Sparkles,
+    group: 'workflow',
+  },
   {
     path: '/cases',
     label: 'Case Blueprints',
@@ -84,6 +92,10 @@ const NAV_ITEMS: NavItem[] = [
 ];
 
 const ROUTE_TITLES: Record<AppRoutePath, { title: string; subtitle: string }> = {
+  '/autopilot': {
+    title: 'AI Tạo Phim · AI Làm Dùm Từ Ý Tưởng → Google Flow',
+    subtitle: 'Chọn thông số cơ bản → AI lên trọn bộ Nhân vật, Kịch bản, Prompt sạch → Can thiệp sửa từng cảnh → Đẩy thẳng Google Flow',
+  },
   '/cases': {
     title: 'Thư Viện 6 Pure Expert Case Blueprints',
     subtitle: 'Google Flow-First Credits, Smart Advisor & mô phỏng kinh tế Re-roll cho C1–C6',
@@ -184,7 +196,7 @@ export function AppShell({ children }: AppShellProps): React.ReactElement {
         >
           <button
             type="button"
-            onClick={() => navigateTo('/cases')}
+            onClick={() => navigateTo('/autopilot')}
             className="flex min-w-0 cursor-pointer items-center gap-3 text-left"
           >
             <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-[10px] bg-gradient-to-b from-[#FF5A1F] to-[#EA580C] text-white shadow-[0_3px_10px_rgba(255,90,31,0.34)]">

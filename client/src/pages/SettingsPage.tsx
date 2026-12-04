@@ -18,6 +18,7 @@ import {
   Save,
   ShieldCheck,
   Sliders,
+  Trash2,
   Unlink,
   Webhook,
 } from 'lucide-react';
@@ -41,6 +42,8 @@ export function SettingsPage(): React.ReactElement {
   const [savingDownloadsDir, setSavingDownloadsDir] = useState(false);
   const [resetting, setResetting] = useState(false);
   const [confirmReset, setConfirmReset] = useState(false);
+  const [clearingDemo, setClearingDemo] = useState(false);
+  const [confirmClearDemo, setConfirmClearDemo] = useState(false);
 
   // Chrome MV3 Side-Panel Extension Pairing & Downloads Allowlist state
   const [revealedToken, setRevealedToken] = useState<string | null>(null);
@@ -278,6 +281,31 @@ export function SettingsPage(): React.ReactElement {
       });
     } finally {
       setResetting(false);
+    }
+  };
+
+  const handleClearDemo = async (): Promise<void> => {
+    setClearingDemo(true);
+    try {
+      const res = await api.clearDemoData();
+      await bootstrap();
+      await loadData();
+      setConfirmClearDemo(false);
+      pushToast({
+        tone: 'success',
+        title: 'Đã dọn sạch dữ liệu mẫu (Workspace trống)',
+        description:
+          res.message ||
+          `Đã xóa ${res.deletedChannels} kênh mẫu & ${res.deletedWorkflows} workflow mẫu. Giữ nguyên dự án của bạn và API key.`,
+      });
+    } catch (err) {
+      pushToast({
+        tone: 'error',
+        title: 'Dọn dữ liệu mẫu thất bại',
+        description: err instanceof Error ? err.message : 'Không thể gọi /api/settings/clear-demo.',
+      });
+    } finally {
+      setClearingDemo(false);
     }
   };
 
@@ -720,7 +748,11 @@ export function SettingsPage(): React.ReactElement {
                     <span className="font-mono font-semibold text-[#0F172A] tabular-nums">$0.209/s</span>)
                   </li>
                   <li>
-                    Mở khóa chế độ Live cho Vision Continuity QA (<span className="font-mono font-semibold text-[#0F172A]">/bridge</span>) và phân tích YouTube URL (<span className="font-mono font-semibold text-[#0F172A]">#14</span>)
+                    <code className="rounded-[6px] border border-[#FED7AA] bg-white px-2 py-0.5 font-mono text-[13.5px] font-semibold text-[#C2410C]">
+                      gemini-3.8-flash
+                    </code>{' '}
+                    (fallback <code className="font-mono text-[13px]">gemini-3.5-flash-lite</code>) cho{' '}
+                    <strong>AI Tạo Phim (/autopilot)</strong>, viết kịch bản, Vision Continuity QA (<span className="font-mono font-semibold text-[#0F172A]">/bridge</span>) và phân tích YouTube URL (<span className="font-mono font-semibold text-[#0F172A]">#14</span>)
                   </li>
                 </ul>
               </div>
@@ -992,9 +1024,58 @@ export function SettingsPage(): React.ReactElement {
         </div>
       </form>
 
-      {/* Danger Zone: Reset & Reseed */}
-      <section className="glass-card border-[#FECACA] p-6">
-        <div className="flex flex-wrap items-center justify-between gap-4">
+      {/* Workspace Data Management: Clean Demo Workspace vs Reset & Reseed */}
+      <section className="grid grid-cols-1 gap-6 xl:grid-cols-2">
+        {/* Clean Workspace (Remove Demo Clutter Permanently, Keep User Projects & Keys) */}
+        <div className="glass-card flex flex-col justify-between gap-4 border-[#FED7AA] p-6">
+          <div>
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <h3 className="font-display text-xl font-bold text-[#C2410C]">
+                Dọn sạch dữ liệu mẫu (Workspace trống)
+              </h3>
+              {settings?.demoCleared && (
+                <span className="chip-success font-mono">ĐÃ DỌN SẠCH</span>
+              )}
+            </div>
+            <p className="mt-1.5 text-[15px] leading-relaxed text-[#475569]">
+              Xóa các kênh mẫu (&ldquo;Sài Gòn 2099&rdquo;, &ldquo;Sử Việt Điện Ảnh&rdquo;) và workflow demo để bắt đầu sạch sẽ với dự án riêng của bạn. <strong>Giữ nguyên toàn bộ dự án bạn đã tạo và các API key</strong>; không tự khôi phục lại khi khởi động lại server.
+            </p>
+          </div>
+          <div className="flex flex-wrap items-center justify-end gap-2.5">
+            {!confirmClearDemo ? (
+              <button
+                type="button"
+                onClick={() => setConfirmClearDemo(true)}
+                className="btn-secondary min-h-[44px] shrink-0 whitespace-nowrap border-[#FED7AA] bg-[#FFF7ED] px-4 py-2.5 text-[15px] text-[#C2410C]"
+              >
+                <Trash2 className="h-4 w-4 text-[#EA580C]" />
+                <span>Dọn sạch dữ liệu mẫu (Workspace trống)</span>
+              </button>
+            ) : (
+              <>
+                <button
+                  type="button"
+                  onClick={() => setConfirmClearDemo(false)}
+                  className="btn-secondary min-h-[44px] px-4 py-2.5 text-[15px]"
+                >
+                  Hủy
+                </button>
+                <button
+                  type="button"
+                  disabled={clearingDemo}
+                  onClick={() => void handleClearDemo()}
+                  className="btn-primary min-h-[44px] shrink-0 whitespace-nowrap px-4 py-2.5 text-[15px]"
+                >
+                  <Trash2 className="h-4 w-4" />
+                  <span>{clearingDemo ? 'Đang dọn dữ liệu mẫu...' : 'Xác nhận dọn dữ liệu mẫu'}</span>
+                </button>
+              </>
+            )}
+          </div>
+        </div>
+
+        {/* Danger Zone: Reset & Reseed */}
+        <div className="glass-card flex flex-col justify-between gap-4 border-[#FECACA] p-6">
           <div>
             <h3 className="font-display text-xl font-bold text-[#DC2626]">
               Khôi phục dữ liệu mẫu Demo (Reset &amp; Reseed SQLite)
@@ -1003,35 +1084,37 @@ export function SettingsPage(): React.ReactElement {
               Xóa toàn bộ các phiên chạy thử và nạp lại 6 Case Blueprints, 2 kênh mẫu (&ldquo;Sài Gòn 2099&rdquo; &amp; &ldquo;Sử Việt Điện Ảnh&rdquo;), Visual Bible và 3 Workflow chuẩn. Giữ nguyên API key cục bộ.
             </p>
           </div>
-          {!confirmReset ? (
-            <button
-              type="button"
-              onClick={() => setConfirmReset(true)}
-              className="inline-flex min-h-[44px] shrink-0 items-center gap-2 whitespace-nowrap rounded-[8px] border border-[#FECACA] bg-[#FEF2F2] px-4 py-2.5 text-[15px] font-semibold text-[#B91C1C] transition-colors hover:bg-[#FEE2E2]"
-            >
-              <RotateCcw className="h-4 w-4" />
-              <span>Đặt lại &amp; Nạp dữ liệu mẫu</span>
-            </button>
-          ) : (
-            <div className="flex items-center gap-2.5">
+          <div className="flex flex-wrap items-center justify-end gap-2.5">
+            {!confirmReset ? (
               <button
                 type="button"
-                onClick={() => setConfirmReset(false)}
-                className="btn-secondary min-h-[44px] px-4 py-2.5 text-[15px]"
+                onClick={() => setConfirmReset(true)}
+                className="inline-flex min-h-[44px] shrink-0 cursor-pointer items-center gap-2 whitespace-nowrap rounded-[8px] border border-[#FECACA] bg-[#FEF2F2] px-4 py-2.5 text-[15px] font-semibold text-[#B91C1C] transition-colors hover:bg-[#FEE2E2]"
               >
-                Hủy
+                <RotateCcw className="h-4 w-4" />
+                <span>Đặt lại &amp; Nạp dữ liệu mẫu</span>
               </button>
-              <button
-                type="button"
-                disabled={resetting}
-                onClick={() => void handleResetSeed()}
-                className="btn-destructive inline-flex min-h-[44px] shrink-0 items-center gap-2 whitespace-nowrap px-4 py-2.5 text-[15px] font-semibold"
-              >
-                <RotateCcw className={`h-4 w-4 ${resetting ? 'animate-spin' : ''}`} />
-                <span>{resetting ? 'Đang khôi phục...' : 'Xác nhận Reset Database'}</span>
-              </button>
-            </div>
-          )}
+            ) : (
+              <>
+                <button
+                  type="button"
+                  onClick={() => setConfirmReset(false)}
+                  className="btn-secondary min-h-[44px] px-4 py-2.5 text-[15px]"
+                >
+                  Hủy
+                </button>
+                <button
+                  type="button"
+                  disabled={resetting}
+                  onClick={() => void handleResetSeed()}
+                  className="btn-destructive inline-flex min-h-[44px] shrink-0 items-center gap-2 whitespace-nowrap px-4 py-2.5 text-[15px] font-semibold"
+                >
+                  <RotateCcw className={`h-4 w-4 ${resetting ? 'animate-spin' : ''}`} />
+                  <span>{resetting ? 'Đang khôi phục...' : 'Xác nhận Reset Database'}</span>
+                </button>
+              </>
+            )}
+          </div>
         </div>
       </section>
     </div>

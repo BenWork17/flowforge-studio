@@ -212,14 +212,28 @@ export function CasesPage(): React.ReactElement {
     }),
   );
 
-  // Per-case Upstream Module #14 toggle & instantiation state
+  // Per-case Upstream Module #14 toggle & explicit Channel / Series / Episode binding (never hijacks channels[0]!)
   const [attachUpstreamMap, setAttachUpstreamMap] = useState<Record<string, boolean>>({});
   const [instantiatingId, setInstantiatingId] = useState<CaseId | null>(null);
   const [targetChannelId, setTargetChannelId] = useState<string>('');
+  const [targetSeriesId, setTargetSeriesId] = useState<string>('');
+  const [targetEpisodeId, setTargetEpisodeId] = useState<string>('');
 
+  const selectedTargetChannel = useMemo(
+    () => channels.find((c) => c.id === targetChannelId) ?? null,
+    [channels, targetChannelId],
+  );
+  const selectedTargetSeries = useMemo(
+    () => selectedTargetChannel?.series.find((s) => s.id === targetSeriesId) ?? null,
+    [selectedTargetChannel, targetSeriesId],
+  );
+
+  // Clear stale selection if channel/series was deleted
   useEffect(() => {
-    if (!targetChannelId && channels[0]?.id) {
-      setTargetChannelId(channels[0].id);
+    if (targetChannelId && !channels.some((c) => c.id === targetChannelId)) {
+      setTargetChannelId('');
+      setTargetSeriesId('');
+      setTargetEpisodeId('');
     }
   }, [channels, targetChannelId]);
 
@@ -285,15 +299,21 @@ export function CasesPage(): React.ReactElement {
       for (const f of bp.launchFields) {
         defaultParams[f.key] = f.defaultValue;
       }
-      const selectedChannel = channels.find((c) => c.id === targetChannelId) ?? channels[0];
-      const defaultSeries = selectedChannel?.series[0];
-      const defaultEpisode = defaultSeries?.episodes[defaultSeries.episodes.length - 1];
+      const selectedChannel = targetChannelId
+        ? channels.find((c) => c.id === targetChannelId)
+        : undefined;
+      const selectedSeries = targetSeriesId
+        ? selectedChannel?.series.find((s) => s.id === targetSeriesId)
+        : selectedChannel?.series[0];
+      const selectedEpisode = targetEpisodeId
+        ? selectedSeries?.episodes.find((e) => e.id === targetEpisodeId)
+        : selectedSeries?.episodes[selectedSeries.episodes.length - 1];
 
       const wf = await api.instantiateCase(bp.id, {
         name: `${bp.id} · ${bp.name.split('/')[0]?.trim() ?? bp.id}${attachUpstreamRefModule ? ' (+Ref #14)' : ''}`,
         channelId: selectedChannel?.id,
-        seriesId: defaultSeries?.id,
-        episodeId: defaultEpisode?.id,
+        seriesId: selectedSeries?.id,
+        episodeId: selectedEpisode?.id,
         attachUpstreamRefModule,
         launchParams: defaultParams,
       });
@@ -879,22 +899,74 @@ export function CasesPage(): React.ReactElement {
               riêng.
             </p>
           </div>
-          {channels.length > 0 && (
-            <div className="flex flex-wrap items-center gap-3 text-[15px]">
-              <span className="font-semibold text-[#0F172A]">Gắn kênh mặc định khi khởi tạo:</span>
+          <div className="flex flex-wrap items-center gap-2.5 text-[14.5px]">
+            <select
+              value={targetChannelId}
+              onChange={(e) => {
+                const chId = e.target.value;
+                setTargetChannelId(chId);
+                const ch = channels.find((c) => c.id === chId);
+                const firstSer = ch?.series[0];
+                setTargetSeriesId(firstSer?.id ?? '');
+                setTargetEpisodeId(firstSer?.episodes[firstSer.episodes.length - 1]?.id ?? '');
+              }}
+              aria-label="Chọn kênh gắn khi khởi tạo"
+              className="input-control min-h-[42px] px-3 py-2 text-[14px] font-medium text-[#0F172A]"
+            >
+              <option value="">Không gắn kênh sẵn (Độc lập / Tự tạo bằng AI)</option>
+              {channels.map((ch) => (
+                <option key={ch.id} value={ch.id}>
+                  Kênh: {ch.name} ({ch.defaultAspectRatio})
+                </option>
+              ))}
+            </select>
+
+            {selectedTargetChannel && (
               <select
-                value={targetChannelId}
-                onChange={(e) => setTargetChannelId(e.target.value)}
-                className="input-control min-h-[42px] px-3.5 py-2 text-[14.5px] font-medium text-[#0F172A]"
+                value={targetSeriesId}
+                onChange={(e) => {
+                  const sId = e.target.value;
+                  setTargetSeriesId(sId);
+                  const ser = selectedTargetChannel.series.find((s) => s.id === sId);
+                  setTargetEpisodeId(ser?.episodes[ser.episodes.length - 1]?.id ?? '');
+                }}
+                aria-label="Chọn Series gắn khi khởi tạo"
+                className="input-control min-h-[42px] px-3 py-2 text-[14px] font-medium text-[#0F172A]"
               >
-                {channels.map((ch) => (
-                  <option key={ch.id} value={ch.id}>
-                    {ch.name} ({ch.defaultAspectRatio})
+                <option value="">-- Chọn Series --</option>
+                {selectedTargetChannel.series.map((ser) => (
+                  <option key={ser.id} value={ser.id}>
+                    Series: {ser.title}
                   </option>
                 ))}
               </select>
-            </div>
-          )}
+            )}
+
+            {selectedTargetSeries && selectedTargetSeries.episodes.length > 0 && (
+              <select
+                value={targetEpisodeId}
+                onChange={(e) => setTargetEpisodeId(e.target.value)}
+                aria-label="Chọn Tập gắn khi khởi tạo"
+                className="input-control min-h-[42px] px-3 py-2 text-[14px] font-medium text-[#0F172A]"
+              >
+                <option value="">-- Tập mới nhất --</option>
+                {selectedTargetSeries.episodes.map((ep) => (
+                  <option key={ep.id} value={ep.id}>
+                    Tập {ep.episodeNumber}: {ep.title}
+                  </option>
+                ))}
+              </select>
+            )}
+
+            <button
+              type="button"
+              onClick={() => navigateTo('/autopilot')}
+              className="btn-secondary min-h-[42px] shrink-0 whitespace-nowrap border-[#FED7AA] bg-[#FFF7ED] px-3.5 py-2 text-[14px] text-[#C2410C]"
+            >
+              <Sparkles className="h-4 w-4 text-[#EA580C]" />
+              <span>Tự tạo bằng AI Autopilot</span>
+            </button>
+          </div>
         </div>
 
         <div className="grid grid-cols-1 gap-6 md:grid-cols-2 xl:grid-cols-3">
@@ -1023,25 +1095,36 @@ export function CasesPage(): React.ReactElement {
                       </div>
                     )}
 
-                    <div className="flex items-center gap-2.5">
+                    <div className="flex flex-wrap items-center gap-2">
                       <button
                         type="button"
                         disabled={instantiatingId === bp.id}
                         onClick={() => void handleInstantiate(bp)}
-                        className="btn-primary min-h-[44px] flex-1 shrink-0 whitespace-nowrap px-4 py-2.5 text-[15px]"
+                        className="btn-primary min-h-[44px] flex-1 shrink-0 whitespace-nowrap px-4 py-2.5 text-[14.5px]"
                       >
                         <Play className="h-4 w-4 shrink-0 fill-current" />
                         <span>
                           {instantiatingId === bp.id
                             ? 'Đang khởi tạo...'
-                            : 'Khởi tạo Flow theo Case này'}
+                            : 'Khởi tạo Flow'}
                         </span>
                       </button>
+                      {(['C1', 'C2', 'C3', 'C6'] as CaseId[]).includes(bp.id) && (
+                        <button
+                          type="button"
+                          onClick={() => navigateTo('/autopilot', { caseId: bp.id })}
+                          title={`Mở AI Tạo Phim với preset Case ${bp.id}`}
+                          className="btn-secondary min-h-[44px] shrink-0 whitespace-nowrap border-[#FED7AA] bg-[#FFF7ED] px-3 py-2 text-[14px] text-[#C2410C]"
+                        >
+                          <Sparkles className="h-4 w-4 text-[#EA580C]" />
+                          <span>AI Tạo Phim</span>
+                        </button>
+                      )}
                       <button
                         type="button"
                         onClick={() => setEconReq((r) => ({ ...r, caseId: bp.id }))}
                         title="Nạp Case này vào bảng tính kinh tế"
-                        className="btn-secondary min-h-[44px] shrink-0 px-3.5 py-2.5"
+                        className="btn-secondary min-h-[44px] shrink-0 px-3 py-2.5"
                       >
                         <Calculator className="h-4 w-4" />
                       </button>

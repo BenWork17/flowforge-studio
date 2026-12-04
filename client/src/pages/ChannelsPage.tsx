@@ -6,19 +6,23 @@ import {
   CheckCircle2,
   GitCompare,
   Layers,
+  Pencil,
   Plus,
   Save,
   ShieldAlert,
   ShieldCheck,
   Sparkles,
+  Trash2,
   TrendingUp,
   Tv,
+  X,
   Zap,
 } from 'lucide-react';
 import type {
   AspectRatio,
   AudioMode,
   CaseId,
+  ChannelTreeNode,
   ComplianceAuditResult,
   Episode,
   EpisodeStateDiffResponse,
@@ -26,6 +30,7 @@ import type {
   PlatformType,
 } from '@shared/index';
 import { api } from '@/lib/api';
+import { navigateTo } from '@/lib/router';
 import { useStudioStore } from '@/lib/store';
 
 export function ChannelsPage(): React.ReactElement {
@@ -38,10 +43,26 @@ export function ChannelsPage(): React.ReactElement {
   const [selectedEpisodeId, setSelectedEpisodeId] = useState<string>('');
 
   // Editable episode draft
+  const [editTitle, setEditTitle] = useState('');
+  const [editSynopsis, setEditSynopsis] = useState('');
   const [editHook, setEditHook] = useState('');
   const [editScript, setEditScript] = useState('');
   const [editThumb, setEditThumb] = useState('');
   const [savingEpisode, setSavingEpisode] = useState(false);
+
+  // Inline Edit & Delete states for Channel / Series / Episode
+  const [editingChannelId, setEditingChannelId] = useState<string | null>(null);
+  const [editChName, setEditChName] = useState('');
+  const [editChNiche, setEditChNiche] = useState('');
+  const [editChCase, setEditChCase] = useState<CaseId>('C2');
+  const [editChAspect, setEditChAspect] = useState<AspectRatio>('9:16');
+
+  const [editingSeriesId, setEditingSeriesId] = useState<string | null>(null);
+  const [editSerTitle, setEditSerTitle] = useState('');
+  const [editSerPremise, setEditSerPremise] = useState('');
+  const [editSerAudio, setEditSerAudio] = useState<AudioMode>('voiceover_first');
+
+  const [confirmDeleteKey, setConfirmDeleteKey] = useState<string | null>(null);
 
   // State Graph Diff
   const [stateDiff, setStateDiff] = useState<EpisodeStateDiffResponse | null>(null);
@@ -77,15 +98,22 @@ export function ChannelsPage(): React.ReactElement {
   }, [refreshChannels]);
 
   useEffect(() => {
-    if (channels.length === 0) return;
+    if (channels.length === 0) {
+      if (selectedChannelId) setSelectedChannelId('');
+      if (selectedSeriesId) setSelectedSeriesId('');
+      if (selectedEpisodeId) setSelectedEpisodeId('');
+      return;
+    }
     const ch = channels.find((c) => c.id === selectedChannelId) ?? channels[0]!;
     if (ch.id !== selectedChannelId) setSelectedChannelId(ch.id);
 
-    const ser = ch.series.find((s) => s.id === selectedSeriesId) ?? ch.series[0];
-    if (ser && ser.id !== selectedSeriesId) setSelectedSeriesId(ser.id);
+    const ser = ch.series.find((s) => s.id === selectedSeriesId) ?? ch.series[0] ?? null;
+    const nextSerId = ser?.id ?? '';
+    if (nextSerId !== selectedSeriesId) setSelectedSeriesId(nextSerId);
 
-    const ep = ser?.episodes.find((e) => e.id === selectedEpisodeId) ?? ser?.episodes[0];
-    if (ep && ep.id !== selectedEpisodeId) setSelectedEpisodeId(ep.id);
+    const ep = ser?.episodes.find((e) => e.id === selectedEpisodeId) ?? ser?.episodes[0] ?? null;
+    const nextEpId = ep?.id ?? '';
+    if (nextEpId !== selectedEpisodeId) setSelectedEpisodeId(nextEpId);
   }, [channels, selectedChannelId, selectedSeriesId, selectedEpisodeId]);
 
   const activeChannel = useMemo(
@@ -103,7 +131,19 @@ export function ChannelsPage(): React.ReactElement {
 
   // Sync editor fields + load State Graph Diff on episode change
   useEffect(() => {
-    if (!activeEpisode) return;
+    if (!activeEpisode) {
+      setEditTitle('');
+      setEditSynopsis('');
+      setEditHook('');
+      setEditScript('');
+      setEditThumb('');
+      setHookDiag(null);
+      setStateDiff(null);
+      setComplianceResult(null);
+      return;
+    }
+    setEditTitle(activeEpisode.title);
+    setEditSynopsis(activeEpisode.synopsis);
     setEditHook(activeEpisode.hookText);
     setEditScript(activeEpisode.scriptText);
     setEditThumb(activeEpisode.thumbnailTitle);
@@ -121,6 +161,8 @@ export function ChannelsPage(): React.ReactElement {
     setSavingEpisode(true);
     try {
       await api.updateEpisode(activeEpisode.id, {
+        title: editTitle.trim() || activeEpisode.title,
+        synopsis: editSynopsis,
         hookText: editHook,
         scriptText: editScript,
         thumbnailTitle: editThumb,
@@ -135,6 +177,101 @@ export function ChannelsPage(): React.ReactElement {
       });
     } finally {
       setSavingEpisode(false);
+    }
+  };
+
+  const startEditChannel = (ch: ChannelTreeNode): void => {
+    setEditingChannelId(ch.id);
+    setEditChName(ch.name);
+    setEditChNiche(ch.niche);
+    setEditChCase(ch.defaultCaseId);
+    setEditChAspect(ch.defaultAspectRatio);
+    setConfirmDeleteKey(null);
+  };
+
+  const handleSaveChannel = async (channelId: string): Promise<void> => {
+    if (!editChName.trim()) return;
+    try {
+      await api.updateChannel(channelId, {
+        name: editChName.trim(),
+        niche: editChNiche.trim() || 'general',
+        defaultCaseId: editChCase,
+        defaultAspectRatio: editChAspect,
+      });
+      setEditingChannelId(null);
+      await refreshChannels();
+      pushToast({ tone: 'success', title: 'Đã cập nhật thông tin Kênh' });
+    } catch (err) {
+      pushToast({ tone: 'error', title: 'Sửa kênh thất bại', description: err instanceof Error ? err.message : '' });
+    }
+  };
+
+  const handleDeleteChannel = async (channelId: string): Promise<void> => {
+    try {
+      await api.deleteChannel(channelId);
+      setConfirmDeleteKey(null);
+      if (selectedChannelId === channelId) {
+        setSelectedChannelId('');
+        setSelectedSeriesId('');
+        setSelectedEpisodeId('');
+      }
+      await refreshChannels();
+      pushToast({ tone: 'info', title: 'Đã xóa kênh khỏi thư viện' });
+    } catch (err) {
+      pushToast({ tone: 'error', title: 'Xóa kênh thất bại', description: err instanceof Error ? err.message : '' });
+    }
+  };
+
+  const startEditSeries = (ser: ChannelTreeNode['series'][number]): void => {
+    setEditingSeriesId(ser.id);
+    setEditSerTitle(ser.title);
+    setEditSerPremise(ser.premise);
+    setEditSerAudio(ser.audioMode);
+    setConfirmDeleteKey(null);
+  };
+
+  const handleSaveSeries = async (seriesId: string): Promise<void> => {
+    if (!editSerTitle.trim()) return;
+    try {
+      await api.updateSeries(seriesId, {
+        title: editSerTitle.trim(),
+        premise: editSerPremise.trim(),
+        audioMode: editSerAudio,
+      });
+      setEditingSeriesId(null);
+      await refreshChannels();
+      pushToast({ tone: 'success', title: 'Đã cập nhật Series' });
+    } catch (err) {
+      pushToast({ tone: 'error', title: 'Sửa Series thất bại', description: err instanceof Error ? err.message : '' });
+    }
+  };
+
+  const handleDeleteSeries = async (seriesId: string): Promise<void> => {
+    try {
+      await api.deleteSeries(seriesId);
+      setConfirmDeleteKey(null);
+      if (selectedSeriesId === seriesId) {
+        setSelectedSeriesId('');
+        setSelectedEpisodeId('');
+      }
+      await refreshChannels();
+      pushToast({ tone: 'info', title: 'Đã xóa Series' });
+    } catch (err) {
+      pushToast({ tone: 'error', title: 'Xóa Series thất bại', description: err instanceof Error ? err.message : '' });
+    }
+  };
+
+  const handleDeleteEpisode = async (episodeId: string): Promise<void> => {
+    try {
+      await api.deleteEpisode(episodeId);
+      setConfirmDeleteKey(null);
+      if (selectedEpisodeId === episodeId) {
+        setSelectedEpisodeId('');
+      }
+      await refreshChannels();
+      pushToast({ tone: 'info', title: 'Đã xóa tập phim' });
+    } catch (err) {
+      pushToast({ tone: 'error', title: 'Xóa tập thất bại', description: err instanceof Error ? err.message : '' });
     }
   };
 
@@ -577,109 +714,380 @@ export function ChannelsPage(): React.ReactElement {
 
           {/* Channel / Series / Episode Matrix */}
           <div className="space-y-4">
-            {channels.map((ch) => {
-              const chActive = ch.id === activeChannel?.id;
-              return (
-                <div
-                  key={ch.id}
-                  className={`rounded-[12px] border p-4 transition-all ${
-                    chActive
-                      ? 'border-[#FF5A1F] bg-white/95 shadow-sm ring-1 ring-[#FF5A1F]/20'
-                      : 'border-[#E2E8F0] bg-white/70 hover:border-[#FDBA74] hover:bg-white/95'
-                  }`}
-                >
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setSelectedChannelId(ch.id);
-                      if (ch.series[0]) {
-                        setSelectedSeriesId(ch.series[0].id);
-                        if (ch.series[0].episodes[0]) {
-                          setSelectedEpisodeId(ch.series[0].episodes[0].id);
-                        }
-                      }
-                    }}
-                    className="flex w-full items-start justify-between gap-3 text-left"
-                  >
-                    <div>
-                      <div className="font-display text-[1.125rem] font-bold text-[#0F172A]">{ch.name}</div>
-                      <div className="mt-0.5 text-[14px] text-[#475569]">{ch.niche}</div>
-                    </div>
-                    <span className="shrink-0 rounded-[6px] border border-[#FED7AA] bg-[#FFF7ED] px-2.5 py-1 font-mono text-[13px] font-bold text-[#C2410C]">
-                      {ch.defaultCaseId} · {ch.defaultAspectRatio}
-                    </span>
-                  </button>
-
-                  {ch.series.map((ser) => (
-                    <div key={ser.id} className="mt-3.5 space-y-2 border-t border-[#E2E8F0] pt-3">
-                      <button
-                        type="button"
-                        onClick={() => {
-                          setSelectedChannelId(ch.id);
-                          setSelectedSeriesId(ser.id);
-                          if (ser.episodes[0]) setSelectedEpisodeId(ser.episodes[0].id);
-                        }}
-                        className="flex w-full items-center justify-between text-left text-[15px] font-bold text-[#C2410C] hover:text-[#EA580C]"
-                      >
-                        <span className="flex items-center gap-2">
-                          <Layers className="h-4 w-4 shrink-0" />
-                          <span>{ser.title}</span>
-                        </span>
-                        <span className="font-mono text-[13px] font-semibold text-[#475569] tabular-nums">
-                          {ser.episodes.length} tập
-                        </span>
-                      </button>
-
-                      <div className="space-y-1 pl-1">
-                        {ser.episodes.map((ep) => {
-                          const epActive = ep.id === activeEpisode?.id;
-                          return (
-                            <button
-                              key={ep.id}
-                              type="button"
-                              onClick={() => {
-                                setSelectedChannelId(ch.id);
-                                setSelectedSeriesId(ser.id);
-                                setSelectedEpisodeId(ep.id);
-                              }}
-                              className={`flex min-h-[44px] w-full items-center justify-between gap-2.5 rounded-[8px] border px-3 py-2 text-left text-[14.5px] transition-colors ${
-                                epActive
-                                  ? 'border-[#FED7AA] bg-[#FFF7ED] font-bold text-[#0F172A] shadow-[inset_3px_0_0_#FF5A1F]'
-                                  : 'border-transparent bg-transparent text-[#475569] hover:bg-[#FFF7ED]/70 hover:text-[#0F172A]'
-                              }`}
-                            >
-                              <span className="truncate">
-                                <span className="mr-2 font-mono text-[13px] font-bold text-[#C2410C] tabular-nums">
-                                  E{String(ep.episodeNumber).padStart(2, '0')}
-                                </span>
-                                {ep.title}
-                              </span>
-                              <span
-                                className={`shrink-0 rounded-[6px] border px-2 py-0.5 font-mono text-[13px] font-semibold ${
-                                  ep.stateOut
-                                    ? 'border-[#A7F3D0] bg-[#ECFDF5] text-[#047857]'
-                                    : 'border-[#E2E8F0] bg-[#F8FAFC] text-[#475569]'
-                                }`}
-                              >
-                                {ep.stateOut ? 'State✓' : ep.status}
-                              </span>
-                            </button>
-                          );
-                        })}
-                      </div>
-                    </div>
-                  ))}
+            {channels.length === 0 ? (
+              <div className="rounded-[12px] border border-dashed border-[#CBD5E1] bg-white/80 p-6 text-center">
+                <div className="font-display text-lg font-bold text-[#0F172A]">
+                  Workspace đang trống (0 kênh)
                 </div>
-              );
-            })}
+                <p className="mt-1.5 text-[14.5px] leading-relaxed text-[#475569]">
+                  Bấm <strong>+ Kênh</strong> ở trên để tạo thủ công hoặc mở <strong>AI Tạo Phim</strong> để AI tự tạo trọn bộ Kênh, Series, Visual Bible và Tập 1.
+                </p>
+                <button
+                  type="button"
+                  onClick={() => navigateTo('/autopilot')}
+                  className="btn-primary mt-4 min-h-[42px] px-4 py-2 text-[14.5px]"
+                >
+                  <Sparkles className="h-4 w-4" />
+                  <span>Mở AI Tạo Phim</span>
+                </button>
+              </div>
+            ) : (
+              channels.map((ch) => {
+                const chActive = ch.id === activeChannel?.id;
+                const isEditingCh = editingChannelId === ch.id;
+                const chDelKey = `ch:${ch.id}`;
+
+                return (
+                  <div
+                    key={ch.id}
+                    className={`rounded-[12px] border p-4 transition-all ${
+                      chActive
+                        ? 'border-[#FF5A1F] bg-white/95 shadow-sm ring-1 ring-[#FF5A1F]/20'
+                        : 'border-[#E2E8F0] bg-white/70 hover:border-[#FDBA74] hover:bg-white/95'
+                    }`}
+                  >
+                    {isEditingCh ? (
+                      <div className="space-y-2.5 rounded-[10px] border border-[#FED7AA] bg-[#FFF7ED]/50 p-3">
+                        <div className="flex items-center justify-between">
+                          <span className="text-sm font-bold text-[#C2410C]">Sửa thông tin Kênh</span>
+                          <button
+                            type="button"
+                            onClick={() => setEditingChannelId(null)}
+                            className="cursor-pointer rounded p-1 text-[#64748B] hover:bg-white"
+                          >
+                            <X className="h-4 w-4" />
+                          </button>
+                        </div>
+                        <input
+                          type="text"
+                          value={editChName}
+                          onChange={(e) => setEditChName(e.target.value)}
+                          className="input-control min-h-[38px] w-full text-[14.5px] font-bold"
+                          placeholder="Tên kênh"
+                        />
+                        <input
+                          type="text"
+                          value={editChNiche}
+                          onChange={(e) => setEditChNiche(e.target.value)}
+                          className="input-control min-h-[38px] w-full text-[14px]"
+                          placeholder="Ngách nội dung"
+                        />
+                        <div className="grid grid-cols-2 gap-2">
+                          <select
+                            value={editChCase}
+                            onChange={(e) => setEditChCase(e.target.value as CaseId)}
+                            className="input-control min-h-[38px] px-2 font-mono text-[13.5px]"
+                          >
+                            {(['C1', 'C2', 'C3', 'C4', 'C5', 'C6'] as CaseId[]).map((c) => (
+                              <option key={c} value={c}>
+                                {c}
+                              </option>
+                            ))}
+                          </select>
+                          <select
+                            value={editChAspect}
+                            onChange={(e) => setEditChAspect(e.target.value as AspectRatio)}
+                            className="input-control min-h-[38px] px-2 font-mono text-[13.5px]"
+                          >
+                            <option value="9:16">9:16</option>
+                            <option value="16:9">16:9</option>
+                          </select>
+                        </div>
+                        <div className="flex justify-end gap-2">
+                          <button
+                            type="button"
+                            onClick={() => setEditingChannelId(null)}
+                            className="btn-secondary min-h-[36px] px-3 py-1 text-[13.5px]"
+                          >
+                            Hủy
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => void handleSaveChannel(ch.id)}
+                            className="btn-primary min-h-[36px] px-3.5 py-1 text-[13.5px]"
+                          >
+                            Lưu
+                          </button>
+                        </div>
+                      </div>
+                    ) : (
+                      <div className="flex items-start justify-between gap-2">
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setSelectedChannelId(ch.id);
+                            if (ch.series[0]) {
+                              setSelectedSeriesId(ch.series[0].id);
+                              setSelectedEpisodeId(ch.series[0].episodes[0]?.id ?? '');
+                            } else {
+                              setSelectedSeriesId('');
+                              setSelectedEpisodeId('');
+                            }
+                          }}
+                          className="min-w-0 flex-1 cursor-pointer text-left"
+                        >
+                          <div className="truncate font-display text-[1.125rem] font-bold text-[#0F172A]">
+                            {ch.name}
+                          </div>
+                          <div className="mt-0.5 flex flex-wrap items-center gap-2 text-[14px] text-[#475569]">
+                            <span className="truncate">{ch.niche}</span>
+                            <span className="rounded-[5px] border border-[#FED7AA] bg-[#FFF7ED] px-2 py-0.5 font-mono text-[13px] font-bold text-[#C2410C]">
+                              {ch.defaultCaseId} · {ch.defaultAspectRatio}
+                            </span>
+                          </div>
+                        </button>
+
+                        <div className="flex shrink-0 items-center gap-1">
+                          <button
+                            type="button"
+                            onClick={() => startEditChannel(ch)}
+                            title="Sửa kênh"
+                            className="cursor-pointer rounded-[7px] p-1.5 text-[#64748B] transition-colors hover:bg-[#FFF7ED] hover:text-[#C2410C]"
+                          >
+                            <Pencil className="h-4 w-4" />
+                          </button>
+                          {confirmDeleteKey === chDelKey ? (
+                            <div className="flex items-center gap-1">
+                              <button
+                                type="button"
+                                onClick={() => void handleDeleteChannel(ch.id)}
+                                className="cursor-pointer rounded-[6px] bg-[#DC2626] px-2 py-1 text-[13px] font-bold text-white"
+                              >
+                                Xóa
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => setConfirmDeleteKey(null)}
+                                className="cursor-pointer rounded-[6px] border border-[#E2E8F0] bg-white px-2 py-1 text-[13px]"
+                              >
+                                Hủy
+                              </button>
+                            </div>
+                          ) : (
+                            <button
+                              type="button"
+                              onClick={() => setConfirmDeleteKey(chDelKey)}
+                              title="Xóa kênh"
+                              className="cursor-pointer rounded-[7px] p-1.5 text-[#64748B] transition-colors hover:bg-[#FEF2F2] hover:text-[#DC2626]"
+                            >
+                              <Trash2 className="h-4 w-4" />
+                            </button>
+                          )}
+                        </div>
+                      </div>
+                    )}
+
+                    {ch.series.length === 0 && (
+                      <div className="mt-3 rounded-[8px] border border-dashed border-[#CBD5E1] bg-[#F8FAFC] px-3 py-2 text-[13.5px] text-[#64748B]">
+                        Kênh này chưa có Series — bấm <strong>+ Series</strong> ở trên để tạo.
+                      </div>
+                    )}
+
+                    {ch.series.map((ser) => {
+                      const isEditingSer = editingSeriesId === ser.id;
+                      const serDelKey = `ser:${ser.id}`;
+                      return (
+                        <div key={ser.id} className="mt-3.5 space-y-2 border-t border-[#E2E8F0] pt-3">
+                          {isEditingSer ? (
+                            <div className="space-y-2 rounded-[10px] border border-[#FED7AA] bg-[#FFF7ED]/50 p-3">
+                              <input
+                                type="text"
+                                value={editSerTitle}
+                                onChange={(e) => setEditSerTitle(e.target.value)}
+                                className="input-control min-h-[36px] w-full text-[14px] font-bold"
+                                placeholder="Tên Series"
+                              />
+                              <textarea
+                                rows={2}
+                                value={editSerPremise}
+                                onChange={(e) => setEditSerPremise(e.target.value)}
+                                className="input-control w-full text-[13.5px]"
+                                placeholder="Tiền đề cốt truyện..."
+                              />
+                              <select
+                                value={editSerAudio}
+                                onChange={(e) => setEditSerAudio(e.target.value as AudioMode)}
+                                className="input-control min-h-[36px] w-full font-mono text-[13px]"
+                              >
+                                <option value="voiceover_first">voiceover_first</option>
+                                <option value="native_dialogue_hero">native_dialogue_hero</option>
+                                <option value="lyria_bpm_grid">lyria_bpm_grid</option>
+                                <option value="silent_broll_music">silent_broll_music</option>
+                              </select>
+                              <div className="flex justify-end gap-1.5">
+                                <button
+                                  type="button"
+                                  onClick={() => setEditingSeriesId(null)}
+                                  className="btn-secondary min-h-[34px] px-2.5 py-1 text-[13px]"
+                                >
+                                  Hủy
+                                </button>
+                                <button
+                                  type="button"
+                                  onClick={() => void handleSaveSeries(ser.id)}
+                                  className="btn-primary min-h-[34px] px-3 py-1 text-[13px]"
+                                >
+                                  Lưu
+                                </button>
+                              </div>
+                            </div>
+                          ) : (
+                            <div className="flex items-center justify-between gap-2">
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  setSelectedChannelId(ch.id);
+                                  setSelectedSeriesId(ser.id);
+                                  setSelectedEpisodeId(ser.episodes[0]?.id ?? '');
+                                }}
+                                className="flex min-w-0 flex-1 cursor-pointer items-center gap-2 text-left text-[15px] font-bold text-[#C2410C] hover:text-[#EA580C]"
+                              >
+                                <Layers className="h-4 w-4 shrink-0" />
+                                <span className="truncate">{ser.title}</span>
+                                <span className="shrink-0 font-mono text-[13px] font-semibold text-[#475569] tabular-nums">
+                                  ({ser.episodes.length} tập)
+                                </span>
+                              </button>
+                              <div className="flex shrink-0 items-center gap-1">
+                                <button
+                                  type="button"
+                                  onClick={() =>
+                                    navigateTo('/autopilot', {
+                                      mode: 'next_episode',
+                                      seriesId: ser.id,
+                                    })
+                                  }
+                                  title="Dùng AI viết tiếp Tập N+1 cho Series này"
+                                  className="cursor-pointer rounded-[6px] border border-[#FED7AA] bg-[#FFF7ED] px-2 py-1 text-[13px] font-bold text-[#C2410C] transition-colors hover:bg-[#FFEDD5]"
+                                >
+                                  +AI Tập {ser.episodes.length + 1}
+                                </button>
+                                <button
+                                  type="button"
+                                  onClick={() => startEditSeries(ser)}
+                                  title="Sửa Series"
+                                  className="cursor-pointer rounded-[6px] p-1 text-[#64748B] hover:bg-[#FFF7ED] hover:text-[#C2410C]"
+                                >
+                                  <Pencil className="h-3.5 w-3.5" />
+                                </button>
+                                {confirmDeleteKey === serDelKey ? (
+                                  <button
+                                    type="button"
+                                    onClick={() => void handleDeleteSeries(ser.id)}
+                                    className="cursor-pointer rounded-[6px] bg-[#DC2626] px-2 py-0.5 text-[13px] font-bold text-white"
+                                  >
+                                    Xóa?
+                                  </button>
+                                ) : (
+                                  <button
+                                    type="button"
+                                    onClick={() => setConfirmDeleteKey(serDelKey)}
+                                    title="Xóa Series"
+                                    className="cursor-pointer rounded-[6px] p-1 text-[#64748B] hover:bg-[#FEF2F2] hover:text-[#DC2626]"
+                                  >
+                                    <Trash2 className="h-3.5 w-3.5" />
+                                  </button>
+                                )}
+                              </div>
+                            </div>
+                          )}
+
+                          <div className="space-y-1 pl-1">
+                            {ser.episodes.map((ep) => {
+                              const epActive = ep.id === activeEpisode?.id;
+                              const epDelKey = `ep:${ep.id}`;
+                              return (
+                                <div
+                                  key={ep.id}
+                                  className={`flex min-h-[44px] items-center justify-between gap-2 rounded-[8px] border px-2.5 py-1.5 text-[14.5px] transition-colors ${
+                                    epActive
+                                      ? 'border-[#FED7AA] bg-[#FFF7ED] font-bold text-[#0F172A] shadow-[inset_3px_0_0_#FF5A1F]'
+                                      : 'border-transparent bg-transparent text-[#475569] hover:bg-[#FFF7ED]/70 hover:text-[#0F172A]'
+                                  }`}
+                                >
+                                  <button
+                                    type="button"
+                                    onClick={() => {
+                                      setSelectedChannelId(ch.id);
+                                      setSelectedSeriesId(ser.id);
+                                      setSelectedEpisodeId(ep.id);
+                                    }}
+                                    className="flex min-w-0 flex-1 cursor-pointer items-center justify-between gap-2 text-left"
+                                  >
+                                    <span className="truncate">
+                                      <span className="mr-2 font-mono text-[13px] font-bold text-[#C2410C] tabular-nums">
+                                        E{String(ep.episodeNumber).padStart(2, '0')}
+                                      </span>
+                                      {ep.title}
+                                    </span>
+                                    <span
+                                      className={`shrink-0 rounded-[6px] border px-2 py-0.5 font-mono text-[13px] font-semibold ${
+                                        ep.stateOut
+                                          ? 'border-[#A7F3D0] bg-[#ECFDF5] text-[#047857]'
+                                          : 'border-[#E2E8F0] bg-[#F8FAFC] text-[#475569]'
+                                      }`}
+                                    >
+                                      {ep.stateOut ? 'State✓' : ep.status}
+                                    </span>
+                                  </button>
+                                  {confirmDeleteKey === epDelKey ? (
+                                    <button
+                                      type="button"
+                                      onClick={() => void handleDeleteEpisode(ep.id)}
+                                      className="shrink-0 cursor-pointer rounded-[6px] bg-[#DC2626] px-2 py-0.5 text-[13px] font-bold text-white"
+                                    >
+                                      Xóa
+                                    </button>
+                                  ) : (
+                                    <button
+                                      type="button"
+                                      onClick={() => setConfirmDeleteKey(epDelKey)}
+                                      title="Xóa tập này"
+                                      className="shrink-0 cursor-pointer rounded-[6px] p-1 text-[#64748B] hover:bg-[#FEF2F2] hover:text-[#DC2626]"
+                                    >
+                                      <Trash2 className="h-3.5 w-3.5" />
+                                    </button>
+                                  )}
+                                </div>
+                              );
+                            })}
+                          </div>
+                        </div>
+                      );
+                    })}
+                  </div>
+                );
+              })
+            )}
           </div>
         </aside>
 
         {/* Right: Episode Editor + Hook Doctor & State Graph Diff side-by-side */}
         <div className="space-y-6 xl:col-span-8">
           {!activeEpisode ? (
-            <div className="glass-card p-10 text-center text-[15px] text-[#475569]">
-              Chọn 1 tập ở cột bên trái để xem Sổ cái State Graph và chạy 3-Second Hook Doctor.
+            <div className="glass-card space-y-4 p-10 text-center text-[15px] text-[#475569]">
+              <div>
+                {activeSeries
+                  ? `Series "${activeSeries.title}" chưa có tập nào. Hãy tạo Tập 1 bằng AI hoặc bấm "+ Tập mới" bên trái.`
+                  : activeChannel
+                    ? `Kênh "${activeChannel.name}" chưa có Series nào. Bấm "+ Series" ở cột trái hoặc dùng AI Tạo Phim.`
+                    : 'Chọn 1 tập ở cột bên trái để xem Sổ cái State Graph và chạy 3-Second Hook Doctor.'}
+              </div>
+              {activeSeries && (
+                <button
+                  type="button"
+                  onClick={() =>
+                    navigateTo('/autopilot', {
+                      mode: 'next_episode',
+                      seriesId: activeSeries.id,
+                    })
+                  }
+                  className="btn-primary min-h-[42px] px-5 py-2 text-[14.5px]"
+                >
+                  <Sparkles className="h-4 w-4" />
+                  <span>AI Viết Tiếp Tập 1 Cho Series Này</span>
+                </button>
+              )}
             </div>
           ) : (
             <>
@@ -703,6 +1111,21 @@ export function ChannelsPage(): React.ReactElement {
                     </p>
                   </div>
                   <div className="flex flex-wrap items-center gap-2.5">
+                    {activeSeries && (
+                      <button
+                        type="button"
+                        onClick={() =>
+                          navigateTo('/autopilot', {
+                            mode: 'next_episode',
+                            seriesId: activeSeries.id,
+                          })
+                        }
+                        className="btn-secondary min-h-[42px] shrink-0 whitespace-nowrap border-[#FED7AA] bg-[#FFF7ED] px-4 py-2 text-[14.5px] text-[#C2410C]"
+                      >
+                        <Sparkles className="h-4 w-4 text-[#EA580C]" />
+                        <span>AI Viết Tiếp Tập {activeSeries.episodes.length + 1}</span>
+                      </button>
+                    )}
                     <button
                       type="button"
                       disabled={auditingCompliance}
@@ -721,6 +1144,33 @@ export function ChannelsPage(): React.ReactElement {
                       <Save className="h-4 w-4" />
                       <span>{savingEpisode ? 'Đang lưu...' : 'Lưu tập'}</span>
                     </button>
+                  </div>
+                </div>
+
+                {/* Editable Episode Title & Synopsis */}
+                <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
+                  <div>
+                    <label className="mb-1.5 block text-[15px] font-semibold text-[#0F172A]">
+                      Tiêu đề Tập {activeEpisode.episodeNumber}
+                    </label>
+                    <input
+                      type="text"
+                      value={editTitle}
+                      onChange={(e) => setEditTitle(e.target.value)}
+                      className="input-control min-h-[44px] w-full px-4 py-2.5 text-[15px] font-semibold"
+                    />
+                  </div>
+                  <div>
+                    <label className="mb-1.5 block text-[15px] font-semibold text-[#0F172A]">
+                      Tóm tắt / Cliffhanger (Synopsis)
+                    </label>
+                    <input
+                      type="text"
+                      value={editSynopsis}
+                      onChange={(e) => setEditSynopsis(e.target.value)}
+                      placeholder="Tóm tắt ngắn diễn biến chính hoặc câu chốt mở tập sau..."
+                      className="input-control min-h-[44px] w-full px-4 py-2.5 text-[15px]"
+                    />
                   </div>
                 </div>
 

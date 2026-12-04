@@ -13,6 +13,7 @@ import {
   ShieldAlert,
   ShieldCheck,
   Sparkles,
+  Trash2,
   TrendingUp,
 } from 'lucide-react';
 import type {
@@ -45,13 +46,14 @@ export function DistributionPage(): React.ReactElement {
   const [auditResult, setAuditResult] = useState<ComplianceAuditResult | null>(null);
   const [auditing, setAuditing] = useState(false);
   const [publishingId, setPublishingId] = useState<string | null>(null);
+  const [deletingJobId, setDeletingJobId] = useState<string | null>(null);
 
   // Create Distribution Job quick form
   const [showCreateJob, setShowCreateJob] = useState(false);
   const [newPlatform, setNewPlatform] = useState<PlatformType>('tiktok');
   const [newEpisodeId, setNewEpisodeId] = useState('');
   const [newTitle, setNewTitle] = useState('');
-  const [newThumbText, setNewThumbText] = useState('PHIN LẠNH 250ML');
+  const [newThumbText, setNewThumbText] = useState('');
   const [newLanguage, setNewLanguage] = useState('vi-VN');
   const [newIsAd, setNewIsAd] = useState(false);
   const [newBrandToggle, setNewBrandToggle] = useState(false);
@@ -119,6 +121,7 @@ export function DistributionPage(): React.ReactElement {
     if (!newEpisodeId && allEpisodes[0]?.id) {
       setNewEpisodeId(allEpisodes[0].id);
       setNewTitle(allEpisodes[0].title);
+      setNewThumbText(allEpisodes[0].thumbnailTitle || '');
     }
   }, [allEpisodes, newEpisodeId]);
 
@@ -248,6 +251,24 @@ export function DistributionPage(): React.ReactElement {
         title: 'Tải PublishKit.zip thất bại',
         description: err instanceof Error ? err.message : '',
       });
+    }
+  };
+
+  const handleDeleteJob = async (jobId: string): Promise<void> => {
+    setDeletingJobId(jobId);
+    try {
+      await api.deleteDistributionJob(jobId);
+      if (selectedJobId === jobId) setSelectedJobId('');
+      await loadOverview();
+      pushToast({ tone: 'info', title: 'Đã xóa lệnh phân phối khỏi hàng đợi' });
+    } catch (err) {
+      pushToast({
+        tone: 'error',
+        title: 'Xóa lệnh phân phối thất bại',
+        description: err instanceof Error ? err.message : '',
+      });
+    } finally {
+      setDeletingJobId(null);
     }
   };
 
@@ -390,6 +411,15 @@ export function DistributionPage(): React.ReactElement {
                     <span>
                       {publishingId === activeJob.id ? 'Đang gửi...' : 'Phát hành / Đẩy Draft'}
                     </span>
+                  </button>
+                  <button
+                    type="button"
+                    disabled={deletingJobId === activeJob.id}
+                    onClick={() => void handleDeleteJob(activeJob.id)}
+                    title="Xóa lệnh phân phối này"
+                    className="inline-flex min-h-[42px] shrink-0 cursor-pointer items-center justify-center rounded-[8px] border border-[#FECACA] bg-[#FEF2F2] px-3 py-2 text-[#DC2626] transition-colors hover:bg-[#FEE2E2] disabled:opacity-50"
+                  >
+                    <Trash2 className="h-4 w-4" />
                   </button>
                 </div>
               </div>
@@ -585,7 +615,10 @@ export function DistributionPage(): React.ReactElement {
                   onChange={(e) => {
                     setNewEpisodeId(e.target.value);
                     const ep = allEpisodes.find((x) => x.id === e.target.value);
-                    if (ep) setNewTitle(ep.title);
+                    if (ep) {
+                      setNewTitle(ep.title);
+                      setNewThumbText(ep.thumbnailTitle || '');
+                    }
                   }}
                   className="input-control min-h-[42px] w-full px-3.5 py-2 text-[15px]"
                 >
@@ -690,10 +723,8 @@ export function DistributionPage(): React.ReactElement {
                   const active = job.id === activeJob?.id;
                   const isYt = job.platform === 'youtube_long' || job.platform === 'youtube_shorts';
                   return (
-                    <button
+                    <div
                       key={job.id}
-                      type="button"
-                      onClick={() => setSelectedJobId(job.id)}
                       className={`w-full rounded-[12px] border p-4 text-left transition-all ${
                         active
                           ? 'border-[#FF5A1F] bg-[#FFF7ED]/95 shadow-[inset_3px_0_0_#FF5A1F] ring-1 ring-[#FF5A1F]/20'
@@ -701,45 +732,66 @@ export function DistributionPage(): React.ReactElement {
                       }`}
                     >
                       <div className="flex items-center justify-between gap-2">
-                        <span className="font-mono text-sm font-bold text-[#C2410C]">
-                          {PLATFORM_LABELS[job.platform]}
-                        </span>
-                        <span
-                          className={`rounded-[6px] border px-2.5 py-0.5 font-mono text-[13px] font-bold ${
-                            job.status === 'published'
-                              ? 'border-[#A7F3D0] bg-[#ECFDF5] text-[#047857]'
-                              : job.status === 'blocked_compliance'
-                                ? 'border-[#FECACA] bg-[#FEF2F2] text-[#B91C1C]'
-                                : 'border-[#FED7AA] bg-[#FFF7ED] text-[#C2410C]'
-                          }`}
+                        <button
+                          type="button"
+                          onClick={() => setSelectedJobId(job.id)}
+                          className="cursor-pointer font-mono text-sm font-bold text-[#C2410C] hover:underline"
                         >
-                          {job.status}
-                        </span>
-                      </div>
-                      <div className="mt-2 line-clamp-2 font-display text-[1.0625rem] font-bold text-[#0F172A]">
-                        {job.title}
-                      </div>
-                      <div className="mt-2.5 flex flex-wrap gap-1.5 font-mono text-[13px]">
-                        {isYt && (
-                          <span className="rounded-[6px] border border-[#A7F3D0] bg-[#ECFDF5] px-2 py-0.5 font-semibold text-[#047857]">
-                            privacy: {job.privacyStatus}
+                          {PLATFORM_LABELS[job.platform]}
+                        </button>
+                        <div className="flex items-center gap-1.5">
+                          <span
+                            className={`rounded-[6px] border px-2.5 py-0.5 font-mono text-[13px] font-bold ${
+                              job.status === 'published'
+                                ? 'border-[#A7F3D0] bg-[#ECFDF5] text-[#047857]'
+                                : job.status === 'blocked_compliance'
+                                  ? 'border-[#FECACA] bg-[#FEF2F2] text-[#B91C1C]'
+                                  : 'border-[#FED7AA] bg-[#FFF7ED] text-[#C2410C]'
+                            }`}
+                          >
+                            {job.status}
                           </span>
-                        )}
-                        {job.commercialDisclosure.containsSyntheticMedia && (
-                          <span className="rounded-[6px] border border-[#BAE6FD] bg-[#F0F9FF] px-2 py-0.5 font-semibold text-[#0369A1]">
-                            synthetic_media
-                          </span>
-                        )}
-                        {job.commercialDisclosure.isAigc && (
-                          <span className="rounded-[6px] border border-[#FED7AA] bg-[#FFF7ED] px-2 py-0.5 font-semibold text-[#C2410C]">
-                            is_aigc
-                          </span>
-                        )}
-                        <span className="rounded-[6px] border border-[#E2E8F0] bg-[#F8FAFC] px-2 py-0.5 font-medium text-[#475569]">
-                          {job.languageCode}
-                        </span>
+                          <button
+                            type="button"
+                            disabled={deletingJobId === job.id}
+                            onClick={() => void handleDeleteJob(job.id)}
+                            title="Xóa lệnh phân phối"
+                            className="cursor-pointer rounded-[6px] p-1 text-[#64748B] transition-colors hover:bg-[#FEF2F2] hover:text-[#DC2626] disabled:opacity-50"
+                          >
+                            <Trash2 className="h-4 w-4" />
+                          </button>
+                        </div>
                       </div>
-                    </button>
+                      <button
+                        type="button"
+                        onClick={() => setSelectedJobId(job.id)}
+                        className="mt-2 block w-full cursor-pointer text-left"
+                      >
+                        <div className="line-clamp-2 font-display text-[1.0625rem] font-bold text-[#0F172A]">
+                          {job.title}
+                        </div>
+                        <div className="mt-2.5 flex flex-wrap gap-1.5 font-mono text-[13px]">
+                          {isYt && (
+                            <span className="rounded-[6px] border border-[#A7F3D0] bg-[#ECFDF5] px-2 py-0.5 font-semibold text-[#047857]">
+                              privacy: {job.privacyStatus}
+                            </span>
+                          )}
+                          {job.commercialDisclosure.containsSyntheticMedia && (
+                            <span className="rounded-[6px] border border-[#BAE6FD] bg-[#F0F9FF] px-2 py-0.5 font-semibold text-[#0369A1]">
+                              synthetic_media
+                            </span>
+                          )}
+                          {job.commercialDisclosure.isAigc && (
+                            <span className="rounded-[6px] border border-[#FED7AA] bg-[#FFF7ED] px-2 py-0.5 font-semibold text-[#C2410C]">
+                              is_aigc
+                            </span>
+                          )}
+                          <span className="rounded-[6px] border border-[#E2E8F0] bg-[#F8FAFC] px-2 py-0.5 font-medium text-[#475569]">
+                            {job.languageCode}
+                          </span>
+                        </div>
+                      </button>
+                    </div>
                   );
                 })}
               </div>
