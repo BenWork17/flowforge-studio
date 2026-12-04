@@ -971,11 +971,17 @@ export async function executeFlowBridgeHandoff(
     }
   }
 
-  // Auto-create & attach a standalone draft episode if `episodeId` is null so `/bridge`
+  // Auto-create & attach a standalone draft episode if `episodeId` is null (or sync `eff.episodeId`
+  // onto `workflow_runs.episode_id` when run was started with explicit `episodeId: null`) so `/bridge`
   // NEVER returns HTTP 400 "No shot attached to this run"!
   let episodeId = eff.episodeId;
   if (!episodeId) {
     episodeId = ensureStandaloneDraftEpisode(ctx);
+  } else if (!ctx.run.episodeId) {
+    ctx.db
+      .prepare('UPDATE workflow_runs SET episode_id = ?, updated_at = ? WHERE id = ?')
+      .run(episodeId, new Date().toISOString(), ctx.run.id);
+    ctx.run.episodeId = episodeId;
   }
 
   // Ensure real shots exist for this episode without overwriting user/Autopilot shots!
