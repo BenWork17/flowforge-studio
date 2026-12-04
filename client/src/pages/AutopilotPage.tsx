@@ -1889,10 +1889,11 @@ export function AutopilotPage(): React.ReactElement {
                     key={`${shot.shotCode}-${idx}`}
                     className="space-y-4 rounded-[12px] border border-[#E2E8F0] bg-white/92 p-5 shadow-2xs transition-colors hover:border-[#FDBA74]"
                   >
-                    {/* Shot Header Controls */}
-                    <div className="flex flex-wrap items-center justify-between gap-3 border-b border-[#E2E8F0] pb-3.5">
-                      <div className="flex min-w-0 flex-1 flex-wrap items-center gap-2.5">
-                        <span className="rounded-[6px] border border-[#EA580C] bg-[#FF5A1F] px-2.5 py-1 font-mono text-[13.5px] font-bold text-white tabular-nums">
+                    {/* Shot Header Controls (Crisp 2-Row Layout — Zero Overlap at 1024px..1920px+) */}
+                    <div className="space-y-3 border-b border-[#E2E8F0] pb-4">
+                      {/* Row 1: Shot Code + Full-Width Title + Delete Button */}
+                      <div className="flex items-center gap-2.5">
+                        <span className="shrink-0 rounded-[6px] border border-[#EA580C] bg-[#FF5A1F] px-2.5 py-1.5 font-mono text-[13.5px] font-bold text-white tabular-nums">
                           {shot.shotCode}
                         </span>
                         <input
@@ -1900,52 +1901,65 @@ export function AutopilotPage(): React.ReactElement {
                           value={shot.title}
                           onChange={(e) => updateShot(idx, { title: e.target.value })}
                           placeholder="Tiêu đề cảnh..."
-                          className="input-control min-h-[38px] min-w-[200px] flex-1 text-[15px] font-bold"
+                          className="input-control min-h-[42px] min-w-0 flex-1 text-[15px] font-bold"
                         />
+                        <button
+                          type="button"
+                          onClick={() => handleRemoveShot(idx)}
+                          title="Xóa cảnh này"
+                          className="inline-flex h-[42px] w-[42px] shrink-0 cursor-pointer items-center justify-center rounded-[8px] border border-[#E2E8F0] bg-white text-[#475569] transition-colors hover:border-[#FECACA] hover:bg-[#FEF2F2] hover:text-[#DC2626]"
+                        >
+                          <Trash2 className="h-4 w-4" />
+                        </button>
                       </div>
 
-                      <div className="flex flex-wrap items-center gap-2">
-                        <select
-                          value={shot.flowMode}
-                          onChange={(e) =>
-                            updateShot(idx, { flowMode: e.target.value as ShotOperationMode })
-                          }
-                          aria-label="Chế độ Google Flow"
-                          className="input-control min-h-[38px] px-2.5 py-1 text-[13.5px] font-semibold text-[#C2410C]"
-                        >
-                          {(
-                            [
-                              'ingredients_to_video',
-                              'text_to_video',
-                              'first_last_frame',
-                              'extend_video',
-                              'flow_camera_controls',
-                            ] as ShotOperationMode[]
-                          ).map((fm) => (
-                            <option key={fm} value={fm}>
-                              {FLOW_OP_MODE_LABELS[fm]}
-                            </option>
-                          ))}
-                        </select>
+                      {/* Row 2: Flow Mode + Camera Movement + Duration (Aligned 12-Col Grid) */}
+                      <div className="grid grid-cols-1 gap-2.5 md:grid-cols-12">
+                        <div className="min-w-0 md:col-span-5">
+                          <select
+                            value={shot.flowMode}
+                            onChange={(e) =>
+                              updateShot(idx, { flowMode: e.target.value as ShotOperationMode })
+                            }
+                            aria-label="Chế độ Google Flow"
+                            className="input-control min-h-[42px] w-full px-3 py-1.5 text-[14px] font-semibold text-[#C2410C]"
+                          >
+                            {(
+                              [
+                                'ingredients_to_video',
+                                'text_to_video',
+                                'first_last_frame',
+                                'extend_video',
+                                'flow_camera_controls',
+                              ] as ShotOperationMode[]
+                            ).map((fm) => (
+                              <option key={fm} value={fm}>
+                                {FLOW_OP_MODE_LABELS[fm]}
+                              </option>
+                            ))}
+                          </select>
+                        </div>
 
-                        <select
-                          value={shot.cameraMovement}
-                          onChange={(e) =>
-                            updateShot(idx, {
-                              cameraMovement: e.target.value as CameraMovement,
-                            })
-                          }
-                          aria-label="Chuyển động máy quay"
-                          className="input-control min-h-[38px] px-2.5 py-1 text-[13.5px]"
-                        >
-                          {(Object.keys(CAMERA_LABELS) as CameraMovement[]).map((cam) => (
-                            <option key={cam} value={cam}>
-                              {CAMERA_LABELS[cam]}
-                            </option>
-                          ))}
-                        </select>
+                        <div className="min-w-0 md:col-span-5">
+                          <select
+                            value={shot.cameraMovement}
+                            onChange={(e) =>
+                              updateShot(idx, {
+                                cameraMovement: e.target.value as CameraMovement,
+                              })
+                            }
+                            aria-label="Chuyển động máy quay"
+                            className="input-control min-h-[42px] w-full px-3 py-1.5 text-[14px]"
+                          >
+                            {(Object.keys(CAMERA_LABELS) as CameraMovement[]).map((cam) => (
+                              <option key={cam} value={cam}>
+                                {CAMERA_LABELS[cam]}
+                              </option>
+                            ))}
+                          </select>
+                        </div>
 
-                        <div className="flex items-center gap-1.5 rounded-[8px] border border-[#E2E8F0] bg-[#F8FAFC] px-2.5 py-1 font-mono text-[13.5px]">
+                        <div className="flex min-h-[42px] items-center justify-between gap-2 rounded-[8px] border border-[#E2E8F0] bg-[#F8FAFC] px-3 py-1.5 font-mono text-[14px] md:col-span-2">
                           <input
                             type="number"
                             min={2}
@@ -1957,19 +1971,10 @@ export function AutopilotPage(): React.ReactElement {
                               })
                             }
                             aria-label="Thời lượng cảnh (giây)"
-                            className="w-12 bg-transparent text-center font-bold text-[#0F172A] outline-none tabular-nums"
+                            className="w-14 min-w-0 flex-1 bg-transparent text-center font-bold text-[#0F172A] outline-none tabular-nums"
                           />
-                          <span className="font-semibold text-[#64748B]">giây</span>
+                          <span className="shrink-0 font-semibold text-[#64748B]">giây</span>
                         </div>
-
-                        <button
-                          type="button"
-                          onClick={() => handleRemoveShot(idx)}
-                          title="Xóa cảnh này"
-                          className="cursor-pointer rounded-[8px] p-2 text-[#475569] transition-colors hover:bg-[#FEF2F2] hover:text-[#DC2626]"
-                        >
-                          <Trash2 className="h-4 w-4" />
-                        </button>
                       </div>
                     </div>
 
