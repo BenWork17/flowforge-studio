@@ -1,5 +1,5 @@
 import React, { useMemo, useState } from 'react';
-import { Calculator, Layers, Play, X } from 'lucide-react';
+import { Calculator, Layers, Play, Puzzle, X } from 'lucide-react';
 import {
   CASE_BLUEPRINTS,
   calculateSeriesEconomics,
@@ -7,6 +7,7 @@ import {
   type ExecutionMode,
   type WorkflowRecord,
 } from '@shared/index';
+import { useStudioStore } from '@/lib/store';
 
 interface RunCaseModalProps {
   workflow: WorkflowRecord;
@@ -45,8 +46,13 @@ export function RunCaseModal({
     [allSeries],
   );
 
+  const extensionStatus = useStudioStore((s) => s.extensionStatus);
+  const extConnected = Boolean(extensionStatus?.connected && !extensionStatus?.stale);
+
   const [launchKind, setLaunchKind] = useState<'single' | 'batch'>('single');
-  const [executionMode, setExecutionMode] = useState<ExecutionMode>('dry_run');
+  const [executionMode, setExecutionMode] = useState<ExecutionMode>(
+    blueprint.usesVideoGeneration ? 'hybrid_flow_bridge' : 'dry_run',
+  );
   const [episodeId, setEpisodeId] = useState<string>(
     workflow.episodeId ?? allEpisodes[0]?.id ?? '',
   );
@@ -181,19 +187,39 @@ export function RunCaseModal({
             </button>
           </div>
 
-          {/* Execution Mode */}
+          {/* Execution Mode — Google Flow-First Default */}
           <div>
-            <label className="mb-2 block text-sm font-bold text-[#0F172A]">Chế độ thực thi</label>
-            <div className="grid grid-cols-3 gap-2.5">
+            <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
+              <label className="text-sm font-bold text-[#0F172A]">Chế độ thực thi</label>
+              <span
+                className={`inline-flex items-center gap-1.5 rounded-[6px] border px-2.5 py-0.5 font-mono text-[13px] font-semibold ${
+                  extConnected
+                    ? 'border-[#A7F3D0] bg-[#ECFDF5] text-[#047857]'
+                    : 'border-[#FED7AA] bg-[#FFF7ED] text-[#C2410C]'
+                }`}
+              >
+                <Puzzle className="h-3.5 w-3.5" />
+                {extConnected ? 'Chrome Extension Đã ghép nối' : 'Extension chưa bật (vẫn dùng được /bridge)'}
+              </span>
+            </div>
+            <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-3">
               {(
                 [
-                  { id: 'dry_run', label: 'Dry-Run + FFmpeg', hint: 'Miễn phí · chạy thật local' },
                   {
                     id: 'hybrid_flow_bridge',
-                    label: 'Flow Bridge',
-                    hint: 'Tạm dừng duyệt /bridge',
+                    label: 'Google Flow (Mặc định)',
+                    hint: 'Extension + Bridge · Dùng Flow Credits',
                   },
-                  { id: 'live_api', label: 'Live Official API', hint: 'AI Studio / Vertex' },
+                  {
+                    id: 'dry_run',
+                    label: 'Dry-Run + Local FFmpeg',
+                    hint: 'Miễn phí $0 · Chạy clip mẫu local',
+                  },
+                  {
+                    id: 'live_api',
+                    label: 'Official API Fallback',
+                    hint: 'Tùy chọn · Sạch watermark VN',
+                  },
                 ] as const
               ).map((m) => (
                 <button
@@ -366,19 +392,35 @@ export function RunCaseModal({
             ))}
           </div>
 
-          {/* Live Cost Preview (JetBrains Mono for unit economics) */}
+          {/* Live Flow Credits & Unit-Economics Preview */}
           {bestPath && (
-            <div className="flex items-center justify-between gap-4 rounded-[10px] border border-[#A7F3D0] bg-[#ECFDF5] px-4 py-3.5">
-              <div className="flex items-center gap-3 text-[#047857]">
-                <Calculator className="h-5 w-5 shrink-0 text-[#10B981]" />
+            <div
+              className={`flex items-center justify-between gap-4 rounded-[10px] border px-4 py-3.5 ${
+                executionMode === 'hybrid_flow_bridge' && bestPath.flowCreditsPerEpisode > 0
+                  ? 'border-[#FED7AA] bg-[#FFF7ED]'
+                  : 'border-[#A7F3D0] bg-[#ECFDF5]'
+              }`}
+            >
+              <div
+                className={`flex items-center gap-3 ${
+                  executionMode === 'hybrid_flow_bridge' && bestPath.flowCreditsPerEpisode > 0
+                    ? 'text-[#C2410C]'
+                    : 'text-[#047857]'
+                }`}
+              >
+                <Calculator className="h-5 w-5 shrink-0" />
                 <div>
                   <div className="text-sm font-bold">
-                    Ước tính đường tối ưu (
-                    {executionMode === 'dry_run' ? 'Dry-Run = $0.00 thực chi' : bestPath.label})
+                    {executionMode === 'dry_run'
+                      ? 'Dry-Run Local FFmpeg ($0.00 thực chi · không tốn Flow Credits)'
+                      : executionMode === 'hybrid_flow_bridge' &&
+                          bestPath.flowCreditsPerEpisode > 0
+                        ? 'Ước tính Google Flow Credits (Extension + Bridge)'
+                        : `Ước tính API Fallback (${bestPath.label})`}
                   </div>
-                  <div className="mt-0.5 text-[13px] text-[#065F46]">
+                  <div className="mt-0.5 text-[13px] text-[#475569]">
                     Tiết kiệm{' '}
-                    <span className="font-mono font-bold tabular-nums">
+                    <span className="font-mono font-bold text-[#047857] tabular-nums">
                       {bestPath.savingsVsNaiveVeo4kPct.toFixed(0)}%
                     </span>{' '}
                     so với đốt Veo 4K (
@@ -386,16 +428,37 @@ export function RunCaseModal({
                       ${econPreview.naiveVeoStd4kPerEpisodeUsd.toFixed(2)}/tập
                     </span>
                     )
+                    {executionMode === 'hybrid_flow_bridge' && bestPath.flowCreditsPerEpisode > 0
+                      ? ' · Gói Pro 1,000 cr/tháng · Ultra 10k–25k cr'
+                      : ''}
                   </div>
                 </div>
               </div>
               <div className="shrink-0 text-right font-mono tabular-nums">
-                <div className="text-base font-bold text-[#047857]">
-                  ${bestPath.seriesTotalUsd.toFixed(2)}
-                </div>
-                <div className="text-[13px] text-[#475569]">
-                  ${bestPath.perEpisodeUsd.toFixed(2)} / tập
-                </div>
+                {executionMode === 'hybrid_flow_bridge' && bestPath.flowCreditsPerEpisode > 0 ? (
+                  <>
+                    <div className="text-base font-bold text-[#C2410C]">
+                      ~
+                      {bestPath.flowCreditsPerEpisode *
+                        (launchKind === 'batch' ? Math.max(1, selectedBatchEpIds.length) : 1)}{' '}
+                      cr
+                    </div>
+                    <div className="text-[13px] text-[#475569]">
+                      ~{bestPath.flowCreditsPerEpisode} cr / tập (~${bestPath.perEpisodeUsd.toFixed(2)})
+                    </div>
+                  </>
+                ) : (
+                  <>
+                    <div className="text-base font-bold text-[#047857]">
+                      {executionMode === 'dry_run'
+                        ? '$0.00'
+                        : `$${bestPath.seriesTotalUsd.toFixed(2)}`}
+                    </div>
+                    <div className="text-[13px] text-[#475569]">
+                      ${bestPath.perEpisodeUsd.toFixed(2)} / tập
+                    </div>
+                  </>
+                )}
               </div>
             </div>
           )}

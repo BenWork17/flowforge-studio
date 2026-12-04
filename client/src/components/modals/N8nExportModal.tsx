@@ -1,5 +1,15 @@
 import React, { useEffect, useState } from 'react';
-import { AlertTriangle, Check, Copy, Download, FileJson, Loader2, X } from 'lucide-react';
+import {
+  AlertTriangle,
+  ArrowRight,
+  Check,
+  Copy,
+  Download,
+  FileJson,
+  Loader2,
+  Webhook,
+  X,
+} from 'lucide-react';
 import type { WorkflowRecord } from '@shared/index';
 import { api, type N8nExportPayload } from '@/lib/api';
 import { useStudioStore } from '@/lib/store';
@@ -89,6 +99,38 @@ export function N8nExportModal({ workflow, onClose }: N8nExportModalProps): Reac
           >
             <X className="h-4 w-4" />
           </button>
+        </div>
+
+        {/* n8n Wait-Webhook <-> FlowForge Bridge Round-Trip Banner */}
+        <div className="border-b border-[#BAE6FD] bg-[#F0F9FF] px-6 py-4">
+          <div className="flex items-start gap-3">
+            <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-[8px] border border-[#BAE6FD] bg-white text-[#0369A1]">
+              <Webhook className="h-4 w-4" />
+            </div>
+            <div className="min-w-0 flex-1 space-y-2">
+              <div className="flex flex-wrap items-center gap-2">
+                <span className="text-sm font-bold text-[#0369A1]">
+                  Vòng lặp n8n Wait-Webhook ↔ FlowForge Chrome Extension Bridge
+                </span>
+                <code className="rounded-[5px] border border-[#BAE6FD] bg-white px-2 py-0.5 font-mono text-[13px] font-bold text-[#0369A1]">
+                  {'{{ $execution.resumeUrl }}'}
+                </code>
+              </div>
+              <div className="flex flex-wrap items-center gap-2 text-[13.5px] leading-snug text-[#0F172A]">
+                <span className="rounded-[6px] border border-[#E2E8F0] bg-white px-2.5 py-1 font-medium">
+                  1. n8n POST <code className="font-mono font-semibold text-[#C2410C]">/api/bridge/n8n/enqueue</code>
+                </span>
+                <ArrowRight className="h-4 w-4 shrink-0 text-[#0EA5E9]" />
+                <span className="rounded-[6px] border border-[#FED7AA] bg-[#FFF7ED] px-2.5 py-1 font-semibold text-[#C2410C]">
+                  2. Chrome Side-Panel điền &amp; bắt clip .mp4 từ Google Flow
+                </span>
+                <ArrowRight className="h-4 w-4 shrink-0 text-[#0EA5E9]" />
+                <span className="rounded-[6px] border border-[#A7F3D0] bg-[#ECFDF5] px-2.5 py-1 font-semibold text-[#047857]">
+                  3. FlowForge tự POST <code className="font-mono">resumeUrl</code> đánh thức n8n chạy tiếp
+                </span>
+              </div>
+            </div>
+          </div>
         </div>
 
         {/* Self-Hosted executeCommand Warning Badge */}

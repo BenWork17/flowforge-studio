@@ -562,10 +562,10 @@ export function CasesPage(): React.ReactElement {
               </div>
               <div>
                 <h2 className="font-display text-xl font-bold tracking-[-0.02em] text-[#0F172A] xl:text-[1.35rem]">
-                  Mô Phỏng Chi Phí Thực Tế (Bảng giá T12/2026)
+                  Mô Phỏng Google Flow Credits &amp; Chi Phí (T12/2026)
                 </h2>
                 <p className="text-[15px] leading-snug text-[#475569]">
-                  So sánh Google Flow Credits vs Omni Flash vs Vertex Veo 3.1 + 2 đường Pass-2 của C4
+                  Đường #1 mặc định: Google Flow Credits (Pro/Ultra) · đối chiếu Official API Fallback &amp; 2 đường Pass-2 của C4
                 </p>
               </div>
             </div>
@@ -652,6 +652,43 @@ export function CasesPage(): React.ReactElement {
             </div>
           </div>
 
+          {/* Google Flow Subscription Credits Reference Strip (T12/2026 VN) */}
+          <div className="mt-4 rounded-[10px] border border-[#FED7AA] bg-[#FFF7ED]/75 p-3.5">
+            <div className="mb-2 flex flex-wrap items-center justify-between gap-2 text-[13.5px]">
+              <span className="font-bold text-[#C2410C]">
+                Định mức Google Flow Credits (Mặc định qua Chrome Side-Panel Extension)
+              </span>
+              <span className="font-mono text-[13px] font-semibold text-[#475569]">
+                Veo Lite 5–10 cr/clip · Omni 360p 1 cr/s · Omni 720p 3 cr/s
+              </span>
+            </div>
+            <div className="grid grid-cols-2 gap-2 sm:grid-cols-5">
+              {PRICING_2026.googleFlowPlansVn.map((plan) => {
+                const highlight = plan.id === 'ai_pro' || plan.id === 'ai_ultra_5x';
+                return (
+                  <div
+                    key={plan.id}
+                    className={`rounded-[8px] border px-2.5 py-2 font-mono tabular-nums ${
+                      highlight
+                        ? 'border-[#FDBA74] bg-white shadow-2xs'
+                        : 'border-[#E2E8F0] bg-white/80'
+                    }`}
+                  >
+                    <div className="truncate font-sans text-[13px] font-bold text-[#0F172A]">
+                      {plan.name}
+                    </div>
+                    <div className="mt-0.5 text-[13.5px] font-bold text-[#C2410C]">
+                      {plan.credits.toLocaleString('en-US')} cr/{plan.period === 'day' ? 'ngày' : 'tháng'}
+                    </div>
+                    <div className="text-[13px] text-[#475569]">
+                      {plan.monthlyUsd === 0 ? 'Miễn phí' : `$${plan.monthlyUsd.toFixed(2)}/mo`}
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+          </div>
+
           {/* C4 Two-Path Pass-2 Explicit Comparison */}
           {econResult.c4Pass2Comparison && (
             <div className="mt-4 rounded-[12px] border border-[#BAE6FD] bg-[#F0F9FF]/85 p-4">
@@ -725,13 +762,13 @@ export function CasesPage(): React.ReactElement {
             </div>
           )}
 
-          {/* Path Comparison Table (Large 14px JetBrains Mono numerics) */}
+          {/* Path Comparison Table (Flow Credits #1 Primary + Official API Fallback) */}
           <div className="mt-4 overflow-x-auto rounded-[10px] border border-[#E2E8F0] bg-white/90">
             <table className="w-full text-left text-sm">
               <thead className="border-b border-[#E2E8F0] bg-[#F8FAFC] text-sm text-[#475569]">
                 <tr>
                   <th className="px-4 py-3 font-semibold">Đường sinh video ({selectedEconCase?.id})</th>
-                  <th className="px-4 py-3 text-right font-semibold">USD / tập</th>
+                  <th className="px-4 py-3 text-right font-semibold">Credits / USD (tập)</th>
                   <th className="px-4 py-3 text-right font-semibold">{econReq.episodeCount} tập</th>
                   <th className="px-4 py-3 text-right font-semibold">So với Veo 4K</th>
                   <th className="px-4 py-3 text-right font-semibold">Watermark VN</th>
@@ -740,20 +777,28 @@ export function CasesPage(): React.ReactElement {
               <tbody className="divide-y divide-[#E2E8F0]">
                 {econResult.paths.map((p) => {
                   const isBest = p.id === econResult.recommendedPathId;
+                  const isFlowPath = p.track === 'flow_ui_bridge' || p.flowCreditsPerEpisode > 0;
+                  const isApiFallback =
+                    p.track === 'gemini_omni_api' || p.track === 'vertex_veo_api';
                   return (
                     <tr
                       key={p.id}
                       className={
                         isBest
-                          ? 'bg-[#FFF7ED]/75 transition-colors hover:bg-[#FFF7ED]'
+                          ? 'bg-[#FFF7ED]/80 transition-colors hover:bg-[#FFF7ED]'
                           : 'bg-white/80 transition-colors hover:bg-[#F8FAFC]'
                       }
                     >
                       <td className="px-4 py-3">
                         <div className="flex flex-wrap items-center gap-2 text-[15px] font-semibold text-[#0F172A]">
                           {isBest && (
-                            <span className="rounded-[6px] border border-[#FED7AA] bg-[#FFF7ED] px-2 py-0.5 font-mono text-[13px] font-bold text-[#C2410C]">
-                              TỐI ƯU
+                            <span className="rounded-[6px] border border-[#EA580C] bg-[#FF5A1F] px-2 py-0.5 font-mono text-[13px] font-bold text-white">
+                              {isFlowPath ? '#1 FLOW-FIRST' : 'TỐI ƯU'}
+                            </span>
+                          )}
+                          {!isBest && isApiFallback && (
+                            <span className="rounded-[6px] border border-[#BAE6FD] bg-[#F0F9FF] px-2 py-0.5 font-mono text-[13px] font-bold text-[#0369A1]">
+                              API FALLBACK
                             </span>
                           )}
                           <span>{p.label}</span>
@@ -761,15 +806,32 @@ export function CasesPage(): React.ReactElement {
                         <div className="mt-0.5 text-[13.5px] leading-snug text-[#475569]">{p.notes}</div>
                       </td>
                       <td className="px-4 py-3 text-right font-mono text-sm font-bold text-[#0F172A] tabular-nums">
-                        ${p.perEpisodeUsd.toFixed(2)}
-                        {p.flowCreditsPerEpisode > 0 && (
-                          <div className="text-[13px] font-semibold text-[#C2410C]">
-                            ~{p.flowCreditsPerEpisode} cr
-                          </div>
+                        {p.flowCreditsPerEpisode > 0 ? (
+                          <>
+                            <div className="text-[15px] font-bold text-[#C2410C]">
+                              ~{p.flowCreditsPerEpisode} cr
+                            </div>
+                            <div className="text-[13px] font-medium text-[#475569]">
+                              ~${p.perEpisodeUsd.toFixed(2)} quy đổi
+                            </div>
+                          </>
+                        ) : (
+                          <span>${p.perEpisodeUsd.toFixed(2)}</span>
                         )}
                       </td>
                       <td className="px-4 py-3 text-right font-mono text-sm font-medium text-[#475569] tabular-nums">
-                        ${p.seriesTotalUsd.toFixed(2)}
+                        {p.flowCreditsPerEpisode > 0 ? (
+                          <>
+                            <div className="font-bold text-[#C2410C]">
+                              ~{(p.flowCreditsPerEpisode * econReq.episodeCount).toLocaleString('en-US')} cr
+                            </div>
+                            <div className="text-[13px] text-[#475569]">
+                              ~${p.seriesTotalUsd.toFixed(2)}
+                            </div>
+                          </>
+                        ) : (
+                          <span>${p.seriesTotalUsd.toFixed(2)}</span>
+                        )}
                       </td>
                       <td className="px-4 py-3 text-right font-mono text-sm font-bold text-[#047857] tabular-nums">
                         -{p.savingsVsNaiveVeo4kPct.toFixed(0)}%
@@ -869,8 +931,13 @@ export function CasesPage(): React.ReactElement {
                     </div>
                     <div className="flex shrink-0 flex-col items-end gap-1.5">
                       {isRecommended && (
-                        <span className="rounded-[6px] border border-[#FED7AA] bg-[#FFF7ED] px-2.5 py-0.5 font-mono text-[13px] font-bold text-[#C2410C]">
+                        <span className="rounded-[6px] border border-[#EA580C] bg-[#FF5A1F] px-2.5 py-0.5 font-mono text-[13px] font-bold text-white">
                           Advisor #1
+                        </span>
+                      )}
+                      {bp.recommendedTrack === 'flow_ui_bridge' && (
+                        <span className="rounded-[6px] border border-[#FED7AA] bg-[#FFF7ED] px-2.5 py-0.5 font-mono text-[13px] font-bold text-[#C2410C]">
+                          Google Flow-First
                         </span>
                       )}
                       {!bp.usesVideoGeneration && (

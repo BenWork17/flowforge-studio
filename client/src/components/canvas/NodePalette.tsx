@@ -22,7 +22,7 @@ const GROUP_META: Array<{ id: NodeGroup; label: string }> = [
   { id: 'creative', label: 'Kịch bản & Bible' },
   { id: 'visual', label: 'Keyframes & Prompt' },
   { id: 'audio', label: 'Âm thanh & Nhịp' },
-  { id: 'generation', label: 'Sinh Video (API / Flow)' },
+  { id: 'generation', label: 'Sinh Video (Google Flow / API Fallback)' },
   { id: 'qa_gate', label: 'QA & Human Gates' },
   { id: 'postprod', label: 'Hậu kỳ & Repurpose' },
   { id: 'distribution', label: 'Phân phối & State' },
@@ -165,7 +165,15 @@ export function NodePalette({
       {/* Node List Grouped */}
       <div className="flex-1 space-y-4 overflow-y-auto p-4">
         {GROUP_META.map((group) => {
-          const items = filteredNodes.filter((n) => n.group === group.id);
+          const items = filteredNodes
+            .filter((n) => n.group === group.id)
+            .sort((a, b) => {
+              if (group.id === 'generation') {
+                if (a.type === 'flow_bridge_handoff') return -1;
+                if (b.type === 'flow_bridge_handoff') return 1;
+              }
+              return a.number - b.number;
+            });
           if (items.length === 0) return null;
           const accent = WARM_GROUP_ACCENT[group.id] ?? WARM_GROUP_ACCENT.trigger;
           return (
@@ -182,7 +190,11 @@ export function NodePalette({
                     evt.dataTransfer.effectAllowed = 'move';
                   }}
                   onClick={() => onAddNode(node.type)}
-                  className="group flex cursor-grab items-start gap-2.5 rounded-[10px] border border-[#E2E8F0] bg-white/92 p-2.5 shadow-[0_1px_3px_rgba(15,23,42,0.04)] transition-all hover:border-[#FDBA74] hover:bg-[#FFF7ED]/70 hover:shadow-[0_4px_12px_-2px_rgba(255,90,31,0.14)] active:cursor-grabbing"
+                  className={`group flex cursor-grab items-start gap-2.5 rounded-[10px] border p-2.5 shadow-[0_1px_3px_rgba(15,23,42,0.04)] transition-all hover:border-[#FDBA74] hover:bg-[#FFF7ED]/70 hover:shadow-[0_4px_12px_-2px_rgba(255,90,31,0.14)] active:cursor-grabbing ${
+                    node.type === 'flow_bridge_handoff'
+                      ? 'border-[#FED7AA] bg-[#FFF7ED]/75'
+                      : 'border-[#E2E8F0] bg-white/92'
+                  }`}
                 >
                   <span
                     className="mt-1.5 h-2.5 w-2.5 shrink-0 rounded-full"
@@ -193,7 +205,17 @@ export function NodePalette({
                       <span className="truncate text-sm font-semibold text-[#0F172A]">
                         #{node.number} {node.label}
                       </span>
-                      <Plus className="h-4 w-4 shrink-0 text-[#EA580C] opacity-0 transition-opacity group-hover:opacity-100" />
+                      {node.type === 'flow_bridge_handoff' ? (
+                        <span className="shrink-0 rounded-[5px] border border-[#FED7AA] bg-white px-1.5 py-0.5 font-mono text-[12.5px] font-bold text-[#C2410C]">
+                          FLOW
+                        </span>
+                      ) : node.type === 'api_video_generator' ? (
+                        <span className="shrink-0 rounded-[5px] border border-[#BAE6FD] bg-[#F0F9FF] px-1.5 py-0.5 font-mono text-[12.5px] font-bold text-[#0369A1]">
+                          FALLBACK
+                        </span>
+                      ) : (
+                        <Plus className="h-4 w-4 shrink-0 text-[#EA580C] opacity-0 transition-opacity group-hover:opacity-100" />
+                      )}
                     </div>
                     <div className="mt-0.5 line-clamp-1 text-[13px] text-[#475569]">
                       {node.subtitle}

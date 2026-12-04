@@ -13,6 +13,7 @@ import {
   Layers,
   PanelLeftClose,
   PanelLeftOpen,
+  Puzzle,
   Send,
   Settings,
   ShieldAlert,
@@ -62,7 +63,7 @@ const NAV_ITEMS: NavItem[] = [
   {
     path: '/bridge',
     label: 'Flow Bridge & QA',
-    shortDesc: 'Hàng đợi paused_human & duyệt Take',
+    shortDesc: 'Extension, Nhập Flow & duyệt Take',
     icon: Clapperboard,
     group: 'delivery',
   },
@@ -75,8 +76,8 @@ const NAV_ITEMS: NavItem[] = [
   },
   {
     path: '/settings',
-    label: 'Cài Đặt & Chẩn Đoán',
-    shortDesc: 'AI Studio / Vertex & FFmpeg',
+    label: 'Cài Đặt & Extension',
+    shortDesc: 'Ghép nối Flow Ext, API Fallback & FFmpeg',
     icon: Settings,
     group: 'system',
   },
@@ -85,11 +86,11 @@ const NAV_ITEMS: NavItem[] = [
 const ROUTE_TITLES: Record<AppRoutePath, { title: string; subtitle: string }> = {
   '/cases': {
     title: 'Thư Viện 6 Pure Expert Case Blueprints',
-    subtitle: 'Smart Advisor, mô phỏng kinh tế Re-roll & khởi tạo DAG thuần khiết theo bài toán',
+    subtitle: 'Google Flow-First Credits, Smart Advisor & mô phỏng kinh tế Re-roll cho C1–C6',
   },
   '/studio': {
     title: 'FlowForge DAG Studio',
-    subtitle: 'Điều phối 15 node kiểu n8n, kiểm tra tiền bay Veo/FTC & luồng SSE trực tiếp',
+    subtitle: 'Điều phối 15 node kiểu n8n cho Google Flow, Wait-Webhook & luồng SSE trực tiếp',
   },
   '/channels': {
     title: 'Quản Trị Kênh, Series & Sổ Cái Cốt Truyện',
@@ -100,16 +101,16 @@ const ROUTE_TITLES: Record<AppRoutePath, { title: string; subtitle: string }> = 
     subtitle: 'Khóa nhân vật, Product Plate & cắt lưới 2x2 / 3x3 bằng FFmpeg local',
   },
   '/bridge': {
-    title: 'Google Flow Companion Bridge & Continuity QA',
-    subtitle: 'Hàng đợi tạm dừng an toàn ToS, trích last_frame.png & kiểm định 5 trục trung thực',
+    title: 'Google Flow Companion Hub & Continuity QA',
+    subtitle: 'Chrome Side-Panel Extension, Nhập Google Flow Takeout/Thư mục, last_frame.png & QA 5 trục',
   },
   '/distribution': {
     title: 'Hậu Kỳ Master, Phân Phối Đa Nền Tảng & Post-Mortem',
     subtitle: 'Phát MasterVideo.mp4, khóa YouTube private, FTC/AI disclosure & vòng lặp Tập N+1',
   },
   '/settings': {
-    title: 'Cài Đặt Credential & Chẩn Đoán Hệ Thống',
-    subtitle: 'Tách biệt AI Studio (Gemini Omni) và Vertex AI GA (Veo 3.1), kiểm tra FFmpeg & SQLite WAL',
+    title: 'Cài Đặt Chrome Extension & Chẩn Đoán Hệ Thống',
+    subtitle: 'Ghép nối Flow Side-Panel, thư mục Downloads cấp phép, API Fallback (AI Studio / Vertex) & FFmpeg',
   },
 };
 
@@ -123,29 +124,44 @@ export function AppShell({ children }: AppShellProps): React.ReactElement {
 
   const health = useStudioStore((s) => s.health);
   const settings = useStudioStore((s) => s.settings);
+  const extensionStatus = useStudioStore((s) => s.extensionStatus);
   const bridgeQueue = useStudioStore((s) => s.bridgeQueue);
   const toasts = useStudioStore((s) => s.toasts);
   const dismissToast = useStudioStore((s) => s.dismissToast);
   const bootstrap = useStudioStore((s) => s.bootstrap);
   const refreshBridgeQueue = useStudioStore((s) => s.refreshBridgeQueue);
   const refreshSystemStatus = useStudioStore((s) => s.refreshSystemStatus);
+  const refreshExtensionStatus = useStudioStore((s) => s.refreshExtensionStatus);
 
   useEffect(() => {
     void bootstrap();
     const timer = window.setInterval(() => {
       void refreshBridgeQueue();
       void refreshSystemStatus();
+      void refreshExtensionStatus();
     }, 15000);
     return () => window.clearInterval(timer);
-  }, [bootstrap, refreshBridgeQueue, refreshSystemStatus]);
+  }, [bootstrap, refreshBridgeQueue, refreshSystemStatus, refreshExtensionStatus]);
 
   const pausedCount = bridgeQueue.length;
-  const isLiveConfigured = Boolean(
-    health?.tracks.geminiApiConfigured ||
-      health?.tracks.vertexApiConfigured ||
-      settings?.geminiApiConfigured ||
-      settings?.vertexApiConfigured,
+  const geminiReady = Boolean(
+    health?.tracks.geminiApiConfigured || settings?.geminiApiConfigured,
   );
+  const vertexReady = Boolean(
+    health?.tracks.vertexApiConfigured || settings?.vertexApiConfigured,
+  );
+  const isLiveConfigured = geminiReady || vertexReady;
+  const extConnected = Boolean(extensionStatus?.connected && !extensionStatus?.stale);
+  const extArmed = Boolean(extConnected && extensionStatus?.armedState?.armed);
+  const armedShotLabel = extensionStatus?.armedState?.shotCode || 'Shot';
+  const apiFallbackSummary =
+    geminiReady && vertexReady
+      ? 'A + B Sẵn sàng'
+      : geminiReady
+        ? 'AI Studio (A)'
+        : vertexReady
+          ? 'Vertex Veo (B)'
+          : 'Tùy chọn';
   const meta = ROUTE_TITLES[route.path];
 
   return (
@@ -284,66 +300,88 @@ export function AppShell({ children }: AppShellProps): React.ReactElement {
           })}
         </nav>
 
-        {/* Bottom Environment Footnote */}
+        {/* Bottom Environment Footnote — Google Flow-First Engine Status */}
         <div className="border-t border-[#E2E8F0]/85 p-3">
           {!collapsed ? (
             <div className="sb-footer p-3.5 text-[13.5px]">
               <div className="flex items-center justify-between gap-2">
-                <span className="flex items-center gap-2 font-semibold text-[#475569]">
+                <span className="flex items-center gap-2 font-semibold text-[#0F172A]">
                   <span
                     className={`h-2.5 w-2.5 shrink-0 rounded-full ${
-                      isLiveConfigured
+                      extConnected
                         ? 'pulse-dot-green bg-[#10B981]'
                         : 'pulse-dot-orange bg-[#FF5A1F]'
                     }`}
                   />
-                  <span>Động cơ</span>
+                  <span>Google Flow</span>
                 </span>
                 <span
                   className={`font-mono-tech text-[13px] font-bold ${
-                    isLiveConfigured ? 'text-[#047857]' : 'text-[#C2410C]'
+                    extConnected ? 'text-[#047857]' : 'text-[#C2410C]'
                   }`}
                 >
-                  {isLiveConfigured ? 'LIVE + DRY' : 'DRY-RUN'}
+                  {isLiveConfigured ? 'FLOW + API' : 'FLOW-FIRST'}
                 </span>
               </div>
-              <div className="mt-2.5 space-y-1 border-t border-[#E2E8F0]/80 pt-2.5 text-[13.5px]">
-                <div className="flex items-center justify-between gap-2 text-[#475569]">
-                  <span>Track A (AI Studio)</span>
+              <div className="mt-2.5 space-y-1.5 border-t border-[#E2E8F0]/80 pt-2.5 text-[13.5px]">
+                <button
+                  type="button"
+                  onClick={() => navigateTo(extConnected ? '/bridge' : '/settings')}
+                  className="flex w-full cursor-pointer items-center justify-between gap-2 text-left text-[#475569] transition-colors hover:text-[#0F172A]"
+                >
+                  <span>Extension + Bridge</span>
                   <span
                     className={
-                      health?.tracks.geminiApiConfigured
+                      extConnected
                         ? 'font-semibold text-[#047857]'
+                        : 'font-semibold text-[#C2410C]'
+                    }
+                  >
+                    {extArmed
+                      ? `Armed: ${armedShotLabel}`
+                      : extConnected
+                        ? 'Đã ghép nối'
+                        : 'Chưa kết nối'}
+                  </span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => navigateTo('/settings')}
+                  className="flex w-full cursor-pointer items-center justify-between gap-2 text-left text-[#475569] transition-colors hover:text-[#0F172A]"
+                >
+                  <span>API Fallback</span>
+                  <span
+                    className={
+                      isLiveConfigured
+                        ? 'font-semibold text-[#0369A1]'
                         : 'font-medium text-[#64748B]'
                     }
                   >
-                    {health?.tracks.geminiApiConfigured ? 'Sẵn sàng' : 'Chưa nhập'}
+                    {apiFallbackSummary}
                   </span>
-                </div>
-                <div className="flex items-center justify-between gap-2 text-[#475569]">
-                  <span>Track B (Vertex Veo)</span>
-                  <span
-                    className={
-                      health?.tracks.vertexApiConfigured
-                        ? 'font-semibold text-[#047857]'
-                        : 'font-medium text-[#64748B]'
-                    }
-                  >
-                    {health?.tracks.vertexApiConfigured ? 'Sẵn sàng' : 'Chưa nhập'}
-                  </span>
-                </div>
+                </button>
               </div>
             </div>
           ) : (
             <div className="flex justify-center py-1">
-              <div
-                title={isLiveConfigured ? 'Live API đã cấu hình' : 'Dry-Run + Local FFmpeg'}
-                className={`h-3 w-3 rounded-full ${
-                  isLiveConfigured
-                    ? 'pulse-dot-green bg-[#10B981]'
-                    : 'pulse-dot-orange bg-[#FF5A1F]'
-                }`}
-              />
+              <button
+                type="button"
+                onClick={() => navigateTo(extConnected ? '/bridge' : '/settings')}
+                title={
+                  extConnected
+                    ? `Google Flow Extension · Đã ghép nối${extArmed ? ` (Armed: ${armedShotLabel})` : ''}`
+                    : 'Google Flow Extension · Chưa kết nối (bấm để ghép nối)'
+                }
+                className="cursor-pointer rounded-full p-1"
+              >
+                <div
+                  className={`h-3 w-3 rounded-full ${
+                    extConnected
+                      ? 'pulse-dot-green bg-[#10B981]'
+                      : 'pulse-dot-orange bg-[#FF5A1F]'
+                  }`}
+                />
+              </button>
             </div>
           )}
         </div>
@@ -363,18 +401,49 @@ export function AppShell({ children }: AppShellProps): React.ReactElement {
           </div>
 
           <div className="flex shrink-0 items-center gap-2.5">
-            {/* Dry-Run vs Live pill */}
+            {/* Live Chrome MV3 Flow Extension Status Pill */}
+            <button
+              type="button"
+              onClick={() => navigateTo(extConnected ? '/bridge' : '/settings')}
+              title={
+                extConnected
+                  ? `Chrome Extension ID: ${extensionStatus?.pairedExtensionId ?? 'đã ghép nối'} · Hoạt động lần cuối ${extensionStatus?.lastSeenAt ?? ''}`
+                  : 'Mở Cài đặt để lấy Pairing Token ghép nối Chrome Side-Panel Extension'
+              }
+              className={`inline-flex shrink-0 cursor-pointer items-center gap-2 whitespace-nowrap rounded-[8px] border px-3.5 py-2 text-sm font-semibold transition-all ${
+                extConnected
+                  ? 'border-[#A7F3D0] bg-[#ECFDF5] text-[#047857] hover:bg-[#D1FAE5]'
+                  : 'border-[#E2E8F0] bg-white/90 text-[#475569] hover:border-[#FDBA74] hover:bg-[#FFF7ED] hover:text-[#C2410C]'
+              }`}
+            >
+              <span
+                className={`h-2.5 w-2.5 shrink-0 rounded-full ${
+                  extConnected ? 'pulse-dot-green bg-[#10B981]' : 'bg-[#94A3B8]'
+                }`}
+              />
+              <Puzzle className="h-4 w-4 shrink-0" />
+              <span>
+                {extConnected ? 'Flow Extension · Đã ghép nối' : 'Flow Extension · Chưa kết nối'}
+              </span>
+              {extArmed && (
+                <span className="rounded-[5px] border border-[#FED7AA] bg-[#FFF7ED] px-2 py-0.5 font-mono text-[13px] font-bold text-[#C2410C]">
+                  Armed: {armedShotLabel}
+                </span>
+              )}
+            </button>
+
+            {/* Optional Official API Fallback pill */}
             <button
               type="button"
               onClick={() => navigateTo('/settings')}
-              className={`inline-flex shrink-0 cursor-pointer items-center gap-2 whitespace-nowrap rounded-[8px] border px-3.5 py-2 text-sm font-semibold transition-all ${
+              className={`hidden shrink-0 cursor-pointer items-center gap-2 whitespace-nowrap rounded-[8px] border px-3.5 py-2 text-sm font-semibold transition-all 2xl:inline-flex ${
                 isLiveConfigured
-                  ? 'border-[#A7F3D0] bg-[#ECFDF5] text-[#047857] hover:bg-[#D1FAE5]'
+                  ? 'border-[#BAE6FD] bg-[#F0F9FF] text-[#0369A1] hover:bg-[#E0F2FE]'
                   : 'border-[#FED7AA] bg-[#FFF7ED] text-[#C2410C] hover:border-[#FDBA74] hover:bg-[#FFEDD5]'
               }`}
             >
               <Activity className="h-4 w-4" />
-              <span>{isLiveConfigured ? 'Live API sẵn sàng' : 'Chế độ Dry-Run'}</span>
+              <span>{isLiveConfigured ? 'API Fallback sẵn sàng' : 'Flow-First + Dry-Run'}</span>
             </button>
 
             {/* FFmpeg Health Badge */}

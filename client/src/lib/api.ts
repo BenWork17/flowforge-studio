@@ -22,7 +22,11 @@ import type {
   EconomicsRequest,
   Episode,
   EpisodeStateDiffResponse,
+  ExtensionStatusResponse,
+  ExtensionTokenRevealResponse,
   ExtractReferenceDnaRequest,
+  FlowFolderImportRequest,
+  FlowImportResponse,
   HealthResponse,
   HookApplyRequest,
   HookDiagnoseRequest,
@@ -34,6 +38,8 @@ import type {
   PostMortemResponse,
   PromptValidateRepairRequest,
   PromptValidateRepairResponse,
+  ReassignTakeRequest,
+  ReassignTakeResponse,
   ReferenceShotDnaResponse,
   RenderTake,
   ResumeRunRequest,
@@ -45,6 +51,7 @@ import type {
   SliceGridResponse,
   StartBatchRunRequest,
   StartRunRequest,
+  UndoIngestResponse,
   UpdateSettingsRequest,
   VisualBible,
   WorkflowRecord,
@@ -230,6 +237,26 @@ export const api = {
       '/api/settings/reset-seed',
       { method: 'POST' },
     ),
+
+  revealExtensionToken: () =>
+    requestJson<ExtensionTokenRevealResponse>('/api/settings/extension-token/reveal', {
+      method: 'POST',
+    }),
+
+  rotateExtensionToken: () =>
+    requestJson<ExtensionTokenRevealResponse>('/api/settings/extension-token/rotate', {
+      method: 'POST',
+    }),
+
+  unpairExtension: () =>
+    requestJson<{
+      ok?: boolean;
+      unpaired?: boolean;
+      pairedExtensionId?: string | null;
+      extensionPairingTokenMasked?: string | null;
+    }>('/api/settings/extension-token/unpair', {
+      method: 'POST',
+    }),
 
   // ---------------- Cases & Economics ----------------
   getCases: async (): Promise<CasesCatalogResponse> => {
@@ -580,6 +607,61 @@ export const api = {
     requestJson<{ take: RenderTake; ok: boolean }>(`/api/bridge/takes/${takeId}/reroll`, {
       method: 'POST',
       body: JSON.stringify({ reason: reason ?? '' }),
+    }),
+
+  getExtensionStatus: () => requestJson<ExtensionStatusResponse>('/api/bridge/extension/status'),
+
+  undoTakeIngest: (takeId: string) =>
+    requestJson<UndoIngestResponse>(`/api/bridge/takes/${takeId}/undo-ingest`, {
+      method: 'POST',
+    }),
+
+  reassignTake: (takeId: string, payload: ReassignTakeRequest) =>
+    requestJson<ReassignTakeResponse>(`/api/bridge/takes/${takeId}/reassign`, {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    }),
+
+  importTakeoutZip: (
+    file: File,
+    opts?: { seriesId?: string; episodeId?: string; createNewEpisodeTitle?: string },
+  ) => {
+    const form = new FormData();
+    form.append('file', file);
+    if (opts?.seriesId) form.append('seriesId', opts.seriesId);
+    if (opts?.episodeId) form.append('episodeId', opts.episodeId);
+    if (opts?.createNewEpisodeTitle?.trim()) {
+      form.append('createNewEpisodeTitle', opts.createNewEpisodeTitle.trim());
+    }
+    return requestJson<FlowImportResponse>('/api/bridge/import/takeout-zip', {
+      method: 'POST',
+      body: form,
+    });
+  },
+
+  importUploadedClips: (
+    files: File[],
+    opts?: { seriesId?: string; episodeId?: string; createNewEpisodeTitle?: string },
+  ) => {
+    const form = new FormData();
+    for (const file of files) {
+      form.append('files', file, file.webkitRelativePath || file.name);
+    }
+    if (opts?.seriesId) form.append('seriesId', opts.seriesId);
+    if (opts?.episodeId) form.append('episodeId', opts.episodeId);
+    if (opts?.createNewEpisodeTitle?.trim()) {
+      form.append('createNewEpisodeTitle', opts.createNewEpisodeTitle.trim());
+    }
+    return requestJson<FlowImportResponse>('/api/bridge/import/upload-clips', {
+      method: 'POST',
+      body: form,
+    });
+  },
+
+  importLocalFolder: (payload: FlowFolderImportRequest) =>
+    requestJson<FlowImportResponse>('/api/bridge/import/folder', {
+      method: 'POST',
+      body: JSON.stringify(payload),
     }),
 
   // ---------------- Distribution & Post-Mortem ----------------

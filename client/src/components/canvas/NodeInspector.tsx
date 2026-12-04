@@ -2,10 +2,12 @@ import React, { useEffect, useState } from 'react';
 import {
   AlertTriangle,
   CheckCircle2,
+  Clapperboard,
   ExternalLink,
   FileJson,
   Lock,
   Play,
+  Puzzle,
   Radar,
   RefreshCw,
   ShieldAlert,
@@ -23,6 +25,9 @@ import {
   type AudioMode,
   type CameraMovement,
   type CaseId,
+  type EnginePreference,
+  type FlowOperationMode,
+  type FlowQualityTier,
   type NodeExecution,
   type PromptValidateRepairResponse,
   type ReferenceShotDnaResponse,
@@ -33,6 +38,8 @@ import {
   type WorkflowRun,
 } from '@shared/index';
 import { api, resolveArtifactUrl } from '@/lib/api';
+import { FLOW_MODE_LABELS } from '@/lib/flow-modes';
+import { navigateTo } from '@/lib/router';
 import { useStudioStore } from '@/lib/store';
 import { WARM_GROUP_ACCENT } from './CustomVideoNode';
 
@@ -331,22 +338,201 @@ export function NodeInspector({
                 />
               </div>
 
-              <div>
-                <label className="mb-1.5 block text-sm font-semibold text-[#0F172A]">
-                  Chế độ thực thi (Mode)
-                </label>
-                <select
-                  value={String(node.config.mode ?? catalog.supportedModes[0] ?? '')}
-                  onChange={(e) => patchConfig({ mode: e.target.value })}
-                  className="input-control w-full font-mono text-sm font-semibold text-[#C2410C]"
-                >
-                  {catalog.supportedModes.map((m) => (
-                    <option key={m} value={m}>
-                      {m}
-                    </option>
-                  ))}
-                </select>
-              </div>
+              {node.type !== 'flow_bridge_handoff' && (
+                <div>
+                  <label className="mb-1.5 block text-sm font-semibold text-[#0F172A]">
+                    Chế độ thực thi (Mode)
+                  </label>
+                  <select
+                    value={String(node.config.mode ?? catalog.supportedModes[0] ?? '')}
+                    onChange={(e) => patchConfig({ mode: e.target.value })}
+                    className="input-control w-full font-mono text-sm font-semibold text-[#C2410C]"
+                  >
+                    {catalog.supportedModes.map((m) => (
+                      <option key={m} value={m}>
+                        {m}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+              )}
+
+              {/* Google Flow Operation Node (#8) Typed Controls */}
+              {node.type === 'flow_bridge_handoff' && (
+                <div className="space-y-4 rounded-[12px] border border-[#FED7AA] bg-[#FFF7ED]/75 p-4">
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="flex items-center gap-2 text-sm font-bold text-[#C2410C]">
+                      <Puzzle className="h-4 w-4 text-[#EA580C]" />
+                      Cấu hình Google Flow Operation Node
+                    </span>
+                    <span className="rounded-[5px] border border-[#FED7AA] bg-white px-2 py-0.5 font-mono text-[13px] font-bold text-[#C2410C]">
+                      FLOW-FIRST
+                    </span>
+                  </div>
+
+                  {/* Engine Preference Toggle */}
+                  <div>
+                    <label className="mb-1.5 block text-sm font-semibold text-[#0F172A]">
+                      Chế độ thực thi (Engine)
+                    </label>
+                    <div className="grid grid-cols-1 gap-2">
+                      {(
+                        [
+                          {
+                            id: 'google_flow_extension' as EnginePreference,
+                            label: 'Google Flow (Mặc định)',
+                            hint: 'Chrome Side-Panel 1-Click Fill + Armed Auto-Catch · Dùng Flow Credits',
+                          },
+                          {
+                            id: 'official_api_fallback' as EnginePreference,
+                            label: 'Official API Fallback (Sạch Watermark VN)',
+                            hint: 'Ủy quyền gọi thẳng Vertex Veo / Gemini Omni khi xuất thương mại VN',
+                          },
+                        ] as const
+                      ).map((opt) => {
+                        const active =
+                          ((node.config.enginePreference as EnginePreference) ??
+                            'google_flow_extension') === opt.id;
+                        return (
+                          <button
+                            key={opt.id}
+                            type="button"
+                            onClick={() => patchConfig({ enginePreference: opt.id })}
+                            className={`cursor-pointer rounded-[9px] border px-3.5 py-2.5 text-left transition-all ${
+                              active
+                                ? opt.id === 'official_api_fallback'
+                                  ? 'border-[#0EA5E9] bg-[#F0F9FF] text-[#0369A1] shadow-xs'
+                                  : 'border-[#FF5A1F] bg-white text-[#C2410C] shadow-xs ring-1 ring-[#FF5A1F]/20'
+                                : 'border-[#E2E8F0] bg-white/80 text-[#0F172A] hover:border-[#FDBA74]'
+                            }`}
+                          >
+                            <div className="text-sm font-bold">{opt.label}</div>
+                            <div className="mt-0.5 text-[13px] text-[#475569]">{opt.hint}</div>
+                          </button>
+                        );
+                      })}
+                    </div>
+                  </div>
+
+                  {/* Flow Mode Selector */}
+                  <div>
+                    <label className="mb-1.5 block text-sm font-semibold text-[#0F172A]">
+                      Thao tác Google Flow (Flow Mode)
+                    </label>
+                    <select
+                      value={String(
+                        node.config.flowMode ?? node.config.mode ?? 'flow_ingredients',
+                      )}
+                      onChange={(e) => {
+                        const nextMode = e.target.value as FlowOperationMode;
+                        patchConfig({ flowMode: nextMode, mode: nextMode });
+                      }}
+                      className="input-control w-full text-sm font-semibold text-[#C2410C]"
+                    >
+                      {(
+                        [
+                          'flow_t2v',
+                          'flow_ingredients',
+                          'flow_frames_matchcut',
+                          'flow_extend_jumpto',
+                          'flow_insert_remove',
+                          'flow_scenebuilder',
+                          'flow_pack_wait_inbox',
+                          'proxy_draft_handoff',
+                        ] as FlowOperationMode[]
+                      ).map((fm) => (
+                        <option key={fm} value={fm}>
+                          {FLOW_MODE_LABELS[fm] ?? fm} ({fm})
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+
+                  {/* Flow Quality Tier & Credits */}
+                  <div>
+                    <label className="mb-1.5 block text-sm font-semibold text-[#0F172A]">
+                      Mức chất lượng &amp; Flow Credits
+                    </label>
+                    <select
+                      value={String(node.config.flowQualityTier ?? 'veo_3_1_lite_720p')}
+                      onChange={(e) => {
+                        const tier = e.target.value as FlowQualityTier;
+                        const resMap: Record<FlowQualityTier, Resolution> = {
+                          veo_3_1_lite_720p: '720p',
+                          omni_1_2_360p_proxy: '360p',
+                          omni_1_2_720p: '720p',
+                          flow_upscale_1080p: '1080p',
+                          flow_upscale_4k: '4k',
+                        };
+                        patchConfig({ flowQualityTier: tier, resolution: resMap[tier] });
+                      }}
+                      className="input-control w-full font-mono text-[13.5px] font-semibold text-[#0F172A]"
+                    >
+                      <option value="veo_3_1_lite_720p">
+                        Veo 3.1 Lite 720p (5–10 cr/clip)
+                      </option>
+                      <option value="omni_1_2_360p_proxy">
+                        Omni 1.2 Proxy 360p (1 cr/s · Nháp nhanh)
+                      </option>
+                      <option value="omni_1_2_720p">
+                        Omni 1.2 Standard 720p (3 cr/s · 6 ảnh ref)
+                      </option>
+                      <option value="flow_upscale_1080p">
+                        Flow Upscale 1080p Full HD
+                      </option>
+                      <option value="flow_upscale_4k">
+                        Flow Upscale 4K UHD
+                      </option>
+                    </select>
+                  </div>
+
+                  {/* Optional API Fallback Model Overrides */}
+                  {node.config.enginePreference === 'official_api_fallback' && (
+                    <div className="grid grid-cols-2 gap-3 rounded-[9px] border border-[#BAE6FD] bg-[#F0F9FF]/85 p-3">
+                      <div>
+                        <label className="mb-1 block text-[13.5px] font-semibold text-[#0369A1]">
+                          Model API Fallback
+                        </label>
+                        <select
+                          value={String(node.config.modelId ?? 'gemini-omni-1.2-flash')}
+                          onChange={(e) => patchConfig({ modelId: e.target.value })}
+                          className="input-control w-full font-mono text-[13px]"
+                        >
+                          <option value="gemini-omni-1.2-flash">gemini-omni-1.2-flash</option>
+                          <option value="veo-3.1-lite-generate-001">veo-3.1-lite-generate-001</option>
+                          <option value="veo-3.1-fast-generate-001">veo-3.1-fast-generate-001</option>
+                          <option value="veo-3.1-generate-001">veo-3.1-generate-001</option>
+                        </select>
+                      </div>
+                      <div>
+                        <label className="mb-1 block text-[13.5px] font-semibold text-[#0369A1]">
+                          Độ phân giải API
+                        </label>
+                        <select
+                          value={String(node.config.resolution ?? '720p')}
+                          onChange={(e) => patchConfig({ resolution: e.target.value })}
+                          className="input-control w-full font-mono text-[13px]"
+                        >
+                          <option value="360p">360p</option>
+                          <option value="720p">720p</option>
+                          <option value="1080p">1080p</option>
+                          <option value="4k">4K</option>
+                        </select>
+                      </div>
+                    </div>
+                  )}
+
+                  <label className="flex cursor-pointer items-center gap-2.5 text-[13.5px] font-medium text-[#0F172A]">
+                    <input
+                      type="checkbox"
+                      checked={Boolean(node.config.pauseInDryRun ?? true)}
+                      onChange={(e) => patchConfig({ pauseInDryRun: e.target.checked })}
+                      className="h-4 w-4 rounded-[4px] accent-[#FF5A1F]"
+                    />
+                    <span>Tạm dừng chờ Google Flow / Bridge ở chế độ Dry-Run</span>
+                  </label>
+                </div>
+              )}
 
               {/* Video Generator specific typed fields */}
               {node.type === 'api_video_generator' && (
@@ -697,6 +883,7 @@ export function NodeInspector({
                   onChange={(e) => setValModel(e.target.value as VideoModelId)}
                   className="input-control w-full font-mono text-[13px]"
                 >
+                  <option value="google-flow-ui-manual">google-flow-ui-manual (Flow UI)</option>
                   <option value="gemini-omni-1.2-flash">gemini-omni-1.2-flash</option>
                   <option value="veo-3.1-lite-generate-001">veo-3.1-lite-generate-001</option>
                   <option value="veo-3.1-fast-generate-001">veo-3.1-fast-generate-001</option>
@@ -717,6 +904,11 @@ export function NodeInspector({
                   <option value="extend_video">extend_video</option>
                   <option value="text_to_video">text_to_video</option>
                   <option value="standalone_upscale">standalone_upscale</option>
+                  <option value="flow_scenebuilder">flow_scenebuilder</option>
+                  <option value="flow_jump_to">flow_jump_to</option>
+                  <option value="flow_insert_remove">flow_insert_remove</option>
+                  <option value="flow_camera_controls">flow_camera_controls</option>
+                  <option value="flow_relighting">flow_relighting</option>
                 </select>
               </div>
               <div>
@@ -1021,9 +1213,27 @@ export function NodeInspector({
                 {execution.status === 'paused_human' && activeRun && (
                   <div className="space-y-3 rounded-[10px] border border-[#FED7AA] bg-[#FFF7ED] p-4">
                     <div className="flex items-center gap-2 text-sm font-bold text-[#C2410C]">
-                      <AlertTriangle className="h-4 w-4 text-[#EA580C]" />
-                      <span>Node đang tạm dừng chờ con người duyệt</span>
+                      {node.type === 'flow_bridge_handoff' ? (
+                        <span className="pulse-dot-orange h-2.5 w-2.5 shrink-0 rounded-full bg-[#FF5A1F]" />
+                      ) : (
+                        <AlertTriangle className="h-4 w-4 text-[#EA580C]" />
+                      )}
+                      <span>
+                        {node.type === 'flow_bridge_handoff'
+                          ? 'Đang chờ Google Flow (Extension / Bridge)'
+                          : 'Node đang tạm dừng chờ con người duyệt'}
+                      </span>
                     </div>
+                    {node.type === 'flow_bridge_handoff' && (
+                      <button
+                        type="button"
+                        onClick={() => navigateTo('/bridge', { runId: activeRun.id })}
+                        className="btn-secondary flex w-full items-center justify-center gap-2 text-sm font-semibold"
+                      >
+                        <Clapperboard className="h-4 w-4 text-[#EA580C]" />
+                        <span>Mở Google Flow Companion (/bridge)</span>
+                      </button>
+                    )}
                     <input
                       type="text"
                       value={gateNotes}

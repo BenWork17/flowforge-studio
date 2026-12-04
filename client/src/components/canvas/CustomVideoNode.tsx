@@ -30,6 +30,7 @@ import {
   type NodeType,
   type RetryPolicy,
 } from '@shared/index';
+import { FLOW_MODE_LABELS, FLOW_TIER_CREDITS_LABELS } from '@/lib/flow-modes';
 
 export interface FlowNodeData extends Record<string, unknown> {
   nodeType: NodeType;
@@ -74,7 +75,7 @@ export const WARM_GROUP_ACCENT: Record<NodeGroup, { stroke: string; tintBg: stri
   distribution: { stroke: '#0284C7', tintBg: 'rgba(2, 132, 199, 0.12)' },
 };
 
-function getStatusMeta(status?: NodeExecutionStatus): {
+function getStatusMeta(status?: NodeExecutionStatus, isFlowNode = false): {
   label: string;
   borderClass: string;
   badgeClass: string;
@@ -90,10 +91,14 @@ function getStatusMeta(status?: NodeExecutionStatus): {
       };
     case 'paused_human':
       return {
-        label: 'Chờ duyệt',
+        label: isFlowNode ? 'Chờ Flow' : 'Chờ duyệt',
         borderClass: 'border-[#FF5A1F] node-paused-ring',
         badgeClass: 'border border-[#FED7AA] bg-[#FFF7ED] text-[#C2410C]',
-        icon: <Hand className="h-3.5 w-3.5 text-[#EA580C]" />,
+        icon: isFlowNode ? (
+          <span className="pulse-dot-orange h-2.5 w-2.5 shrink-0 rounded-full bg-[#FF5A1F]" />
+        ) : (
+          <Hand className="h-3.5 w-3.5 text-[#EA580C]" />
+        ),
       };
     case 'completed':
       return {
@@ -134,9 +139,23 @@ export const CustomVideoNode = memo(function CustomVideoNode({
   const Icon = NODE_ICONS[data.nodeType] ?? Film;
   const accent = WARM_GROUP_ACCENT[catalog.group] ?? WARM_GROUP_ACCENT.trigger;
   const exec = data.execution;
-  const statusMeta = getStatusMeta(exec?.status);
+  const isFlowNode = data.nodeType === 'flow_bridge_handoff';
+  const statusMeta = getStatusMeta(exec?.status, isFlowNode);
   const isTrigger = data.nodeType === 'channel_series_trigger';
   const isCriticDual = data.nodeType === 'continuity_critic_gate';
+
+  const flowModeKey =
+    typeof data.config.flowMode === 'string'
+      ? data.config.flowMode
+      : typeof data.config.mode === 'string'
+        ? data.config.mode
+        : catalog.supportedModes[0];
+  const flowModeLabel = isFlowNode && flowModeKey ? FLOW_MODE_LABELS[flowModeKey] ?? flowModeKey : null;
+  const flowTierKey =
+    typeof data.config.flowQualityTier === 'string' ? data.config.flowQualityTier : null;
+  const flowTierCredits = flowTierKey ? FLOW_TIER_CREDITS_LABELS[flowTierKey] ?? flowTierKey : null;
+  const isApiFallback =
+    isFlowNode && data.config.enginePreference === 'official_api_fallback';
 
   const modeStr = typeof data.config.mode === 'string' ? data.config.mode : catalog.supportedModes[0];
   const modelStr =
@@ -201,10 +220,22 @@ export const CustomVideoNode = memo(function CustomVideoNode({
                 <span className="font-mono text-[13px] font-bold text-[#64748B]">
                   #{catalog.number}
                 </span>
-                {catalog.isHumanPauseNode && (
-                  <span className="rounded-[4px] border border-[#FED7AA] bg-[#FFF7ED] px-1.5 py-0.5 font-mono text-[12.5px] font-bold leading-none text-[#C2410C]">
-                    HUMAN
+                {isFlowNode ? (
+                  <span
+                    className={`rounded-[4px] border px-1.5 py-0.5 font-mono text-[12.5px] font-bold leading-none ${
+                      isApiFallback
+                        ? 'border-[#BAE6FD] bg-[#F0F9FF] text-[#0369A1]'
+                        : 'border-[#FED7AA] bg-[#FFF7ED] text-[#C2410C]'
+                    }`}
+                  >
+                    {isApiFallback ? 'API FALLBACK' : 'FLOW'}
                   </span>
+                ) : (
+                  catalog.isHumanPauseNode && (
+                    <span className="rounded-[4px] border border-[#FED7AA] bg-[#FFF7ED] px-1.5 py-0.5 font-mono text-[12.5px] font-bold leading-none text-[#C2410C]">
+                      HUMAN
+                    </span>
+                  )
                 )}
               </div>
               <div
@@ -226,19 +257,50 @@ export const CustomVideoNode = memo(function CustomVideoNode({
           )}
         </div>
 
-        {/* Provider / Mode badges */}
+        {/* Provider / Mode / Google Flow Credits badges */}
         <div className="mt-2.5 flex flex-wrap items-center gap-1.5">
-          {modeStr && (
-            <span className="max-w-full truncate rounded-[6px] border border-[#E2E8F0] bg-[#F8FAFC] px-2 py-0.5 font-mono text-[13px] font-medium text-[#334155]">
-              {modeStr}
-            </span>
-          )}
-          {modelStr && (
-            <span className="max-w-full truncate rounded-[6px] border border-[#FED7AA] bg-[#FFF7ED] px-2 py-0.5 font-mono text-[13px] font-semibold text-[#C2410C]">
-              {modelStr}
-            </span>
+          {isFlowNode ? (
+            <>
+              {flowModeLabel && (
+                <span className="max-w-full truncate rounded-[6px] border border-[#FED7AA] bg-[#FFF7ED] px-2 py-0.5 text-[13px] font-bold text-[#C2410C]">
+                  {flowModeLabel}
+                </span>
+              )}
+              {isApiFallback ? (
+                <span className="max-w-full truncate rounded-[6px] border border-[#BAE6FD] bg-[#F0F9FF] px-2 py-0.5 font-mono text-[13px] font-semibold text-[#0369A1]">
+                  {modelStr ?? 'Official API'}
+                </span>
+              ) : (
+                flowTierCredits && (
+                  <span className="max-w-full truncate rounded-[6px] border border-[#FDE68A] bg-[#FFFBEB] px-2 py-0.5 font-mono text-[13px] font-bold text-[#B45309] tabular-nums">
+                    {flowTierCredits}
+                  </span>
+                )
+              )}
+            </>
+          ) : (
+            <>
+              {modeStr && (
+                <span className="max-w-full truncate rounded-[6px] border border-[#E2E8F0] bg-[#F8FAFC] px-2 py-0.5 font-mono text-[13px] font-medium text-[#334155]">
+                  {modeStr}
+                </span>
+              )}
+              {modelStr && (
+                <span className="max-w-full truncate rounded-[6px] border border-[#FED7AA] bg-[#FFF7ED] px-2 py-0.5 font-mono text-[13px] font-semibold text-[#C2410C]">
+                  {modelStr}
+                </span>
+              )}
+            </>
           )}
         </div>
+
+        {/* Live Animated Orange Pulse Banner when Google Flow node is waiting */}
+        {isFlowNode && exec?.status === 'paused_human' && (
+          <div className="mt-2 flex items-center gap-2 rounded-[8px] border border-[#FED7AA] bg-[#FFF7ED] px-2.5 py-1.5 text-[13px] font-bold text-[#C2410C]">
+            <span className="pulse-dot-orange h-2.5 w-2.5 shrink-0 rounded-full bg-[#FF5A1F]" />
+            <span className="truncate">Đang chờ Google Flow...</span>
+          </div>
+        )}
 
         {/* Metrics Footer (cost, credits, duration, artifacts, retry policy) */}
         <div className="mt-2.5 flex items-center justify-between border-t border-[#E2E8F0]/80 pt-2 font-mono text-[13px] text-[#475569] tabular-nums">

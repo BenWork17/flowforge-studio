@@ -2,6 +2,7 @@ import { create } from 'zustand';
 import type {
   BridgeQueueItem,
   ChannelTreeNode,
+  ExtensionStatusResponse,
   HealthResponse,
   MaskedSettingsResponse,
   NodeExecution,
@@ -21,6 +22,7 @@ export interface ToastItem {
 interface StudioState {
   health: HealthResponse | null;
   settings: MaskedSettingsResponse | null;
+  extensionStatus: ExtensionStatusResponse | null;
   channels: ChannelTreeNode[];
   workflows: WorkflowRecord[];
   bridgeQueue: BridgeQueueItem[];
@@ -39,6 +41,7 @@ interface StudioState {
   dismissToast: (id: string) => void;
 
   refreshSystemStatus: () => Promise<void>;
+  refreshExtensionStatus: () => Promise<void>;
   refreshChannels: () => Promise<void>;
   refreshWorkflows: () => Promise<void>;
   refreshBridgeQueue: () => Promise<void>;
@@ -63,6 +66,7 @@ function toNodeExecutionMap(list: NodeExecution[]): Record<string, NodeExecution
 export const useStudioStore = create<StudioState>((set, get) => ({
   health: null,
   settings: null,
+  extensionStatus: null,
   channels: [],
   workflows: [],
   bridgeQueue: [],
@@ -104,6 +108,15 @@ export const useStudioStore = create<StudioState>((set, get) => ({
     }
   },
 
+  refreshExtensionStatus: async () => {
+    try {
+      const extensionStatus = await api.getExtensionStatus();
+      set({ extensionStatus });
+    } catch {
+      // Keep previous extension status silently on transient poll failure
+    }
+  },
+
   refreshChannels: async () => {
     try {
       const channels = await api.getChannelsTree();
@@ -141,6 +154,7 @@ export const useStudioStore = create<StudioState>((set, get) => ({
   bootstrap: async () => {
     await Promise.all([
       get().refreshSystemStatus(),
+      get().refreshExtensionStatus(),
       get().refreshChannels(),
       get().refreshWorkflows(),
       get().refreshBridgeQueue(),

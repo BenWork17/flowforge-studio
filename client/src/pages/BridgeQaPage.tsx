@@ -1,6 +1,8 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import {
   AlertTriangle,
+  Archive,
+  ArrowRightLeft,
   Check,
   CheckCircle2,
   Clapperboard,
@@ -8,17 +10,24 @@ import {
   Download,
   ExternalLink,
   Film,
+  FolderInput,
+  FolderOpen,
   FolderSearch,
   Image as ImageIcon,
   Play,
+  Puzzle,
   RefreshCw,
   RotateCcw,
+  Settings,
   ShieldCheck,
   Sliders,
+  Undo2,
   Upload,
+  Webhook,
 } from 'lucide-react';
-import type { BridgeQueueItem, RenderTake } from '@shared/index';
+import type { BridgeQueueItem, FlowImportResponse, RenderTake } from '@shared/index';
 import { api, resolveArtifactUrl, type BridgeInboxStatus } from '@/lib/api';
+import { FLOW_MODE_LABELS } from '@/lib/flow-modes';
 import { navigateTo, useRoute } from '@/lib/router';
 import { useStudioStore } from '@/lib/store';
 
@@ -37,10 +46,23 @@ const AXIS_DEFINITIONS: Array<{ key: AxisKey; label: string; hint: string }> = [
   { key: 'artifacts_text_warp', label: '5. Sạch lỗi vật lý / chữ', hint: 'Không thừa ngón tay, không méo nhãn / watermark' },
 ];
 
+const MAX_TAKEOUT_ZIP_BYTES = 250 * 1024 * 1024;
+const FOLDER_PICKER_ATTRS = {
+  webkitdirectory: '',
+  directory: '',
+} as React.InputHTMLAttributes<HTMLInputElement>;
+
+type ImporterTab = 'takeout_zip' | 'folder_upload' | 'local_folder';
+
 export function BridgeQaPage(): React.ReactElement {
   const route = useRoute();
   const refreshBridgeQueue = useStudioStore((s) => s.refreshBridgeQueue);
+  const refreshExtensionStatus = useStudioStore((s) => s.refreshExtensionStatus);
+  const refreshChannels = useStudioStore((s) => s.refreshChannels);
   const health = useStudioStore((s) => s.health);
+  const settings = useStudioStore((s) => s.settings);
+  const extensionStatus = useStudioStore((s) => s.extensionStatus);
+  const channels = useStudioStore((s) => s.channels);
   const pushToast = useStudioStore((s) => s.pushToast);
 
   const [queue, setQueue] = useState<BridgeQueueItem[]>([]);
@@ -56,7 +78,41 @@ export function BridgeQaPage(): React.ReactElement {
   const [auditingTake, setAuditingTake] = useState(false);
   const [resuming, setResuming] = useState(false);
   const [rerolling, setRerolling] = useState(false);
+  const [undoingTake, setUndoingTake] = useState(false);
+  const [reassigningTake, setReassigningTake] = useState(false);
+  const [reassignTargetShotId, setReassignTargetShotId] = useState('');
   const [dragOver, setDragOver] = useState(false);
+
+  // Google Flow Project / Video Importer state (3 real modes)
+  const [importerTab, setImporterTab] = useState<ImporterTab>('takeout_zip');
+  const [importSeriesId, setImportSeriesId] = useState<string>('');
+  const [importEpisodeId, setImportEpisodeId] = useState<string>('');
+  const [importNewEpisodeTitle, setImportNewEpisodeTitle] = useState<string>('');
+  const [selectedClipFiles, setSelectedClipFiles] = useState<File[]>([]);
+  const [localFolderPath, setLocalFolderPath] = useState<string>('data/flow-inbox');
+  const [importing, setImporting] = useState(false);
+  const [importResult, setImportResult] = useState<FlowImportResponse | null>(null);
+  const [zipDragOver, setZipDragOver] = useState(false);
+
+  const allSeries = useMemo(
+    () => channels.flatMap((c) => c.series.map((s) => ({ ...s, channelName: c.name }))),
+    [channels],
+  );
+  const selectedImportSeries = useMemo(
+    () => allSeries.find((s) => s.id === importSeriesId) ?? allSeries[0] ?? null,
+    [allSeries, importSeriesId],
+  );
+
+  useEffect(() => {
+    if (!importSeriesId && allSeries[0]?.id) {
+      setImportSeriesId(allSeries[0].id);
+    }
+  }, [allSeries, importSeriesId]);
+
+  const extConnected = Boolean(extensionStatus?.connected && !extensionStatus?.stale);
+  const extArmed = Boolean(extConnected && extensionStatus?.armedState?.armed);
+  const allowedDownloadsDir =
+    extensionStatus?.allowedDownloadsDir || settings?.allowedDownloadsDir || 'Downloads';
 
   // Honest Manual 5-Axis Rubric Sliders (used in Dry-Run — never fabricated!)
   const [manualScores, setManualScores] = useState<Record<AxisKey, number>>({
@@ -79,6 +135,7 @@ export function BridgeQaPage(): React.ReactElement {
       const [items, inboxStatus] = await Promise.all([
         api.getBridgeQueue(),
         api.getBridgeInbox().catch(() => null),
+        refreshExtensionStatus(),
       ]);
       setQueue(items);
       setInbox(inboxStatus);
@@ -280,6 +337,153 @@ export function BridgeQaPage(): React.ReactElement {
     }
   };
 
+  const handleUndoIngest = async (): Promise<void> => {
+    if (!latestTake) return;
+    setUndoingTake(true);
+    try {
+      const res = await api.undoTakeIngest(latestTake.id);
+      await loadBridgeData();
+      pushToast({
+        tone: 'info',
+        title: `Đã hoàn tác Take #${latestTake.takeNumber}`,
+        description: `Shot trở về trạng thái ${res.shotStatus}. Bạn có thể bắt lại clip khác từ Google Flow.`,
+      });
+    } catch (err) {
+      pushToast({
+        tone: 'error',
+        title: 'Hoàn tác Take thất bại',
+        description: err instanceof Error ? err.message : 'Không thể gọi undo-ingest.',
+      });
+    } finally {
+      setUndoingTake(false);
+    }
+  };
+
+  const handleReassignTake = async (): Promise<void> => {
+    if (!latestTake || !reassignTargetShotId || reassignTargetShotId === activeShot?.id) return;
+    setReassigningTake(true);
+    try {
+      const res = await api.reassignTake(latestTake.id, { targetShotId: reassignTargetShotId });
+      await loadBridgeData();
+      setSelectedShotId(res.targetShotId);
+      setReassignTargetShotId('');
+      pushToast({
+        tone: 'success',
+        title: `Đã chuyển Take #${latestTake.takeNumber} sang ${res.targetShotCode}`,
+        description: 'Metadata shot và trạng thái kiểm định đã được cập nhật.',
+      });
+    } catch (err) {
+      pushToast({
+        tone: 'error',
+        title: 'Chuyển Shot cho Take thất bại',
+        description: err instanceof Error ? err.message : 'Không thể gọi reassign.',
+      });
+    } finally {
+      setReassigningTake(false);
+    }
+  };
+
+  const buildImportTargetOpts = () => ({
+    seriesId: selectedImportSeries?.id || undefined,
+    episodeId: importEpisodeId || undefined,
+    createNewEpisodeTitle: !importEpisodeId && importNewEpisodeTitle.trim()
+      ? importNewEpisodeTitle.trim()
+      : undefined,
+  });
+
+  const handleImportTakeoutZipFile = async (file: File): Promise<void> => {
+    if (!file.name.toLowerCase().endsWith('.zip')) {
+      pushToast({
+        tone: 'warning',
+        title: 'Chỉ hỗ trợ tệp nén .zip Google Takeout',
+        description: 'Vui lòng chọn tệp .zip xuất từ Google Takeout hoặc chuyển sang tab Chọn thư mục clip.',
+      });
+      return;
+    }
+    if (file.size > MAX_TAKEOUT_ZIP_BYTES) {
+      pushToast({
+        tone: 'warning',
+        title: 'Tệp Takeout ZIP vượt quá giới hạn 250 MB',
+        description:
+          'Hãy giải nén tệp ZIP này trên máy rồi chuyển sang tab "Chọn thư mục clip" hoặc "Quét thư mục cục bộ" để nhập không giới hạn dung lượng.',
+      });
+      return;
+    }
+    setImporting(true);
+    try {
+      const res = await api.importTakeoutZip(file, buildImportTargetOpts());
+      setImportResult(res);
+      await Promise.all([refreshChannels(), loadBridgeData()]);
+      pushToast({
+        tone: 'success',
+        title: `Đã nhập ${res.totalClipsImported} clip từ Google Takeout ZIP`,
+        description: `Tập: ${res.episodeTitle} · ${res.importedBibleAssetsCount} ảnh Bible · Đã trích last_frame.png bằng FFmpeg.`,
+      });
+    } catch (err) {
+      pushToast({
+        tone: 'error',
+        title: 'Nhập Google Takeout ZIP thất bại',
+        description: err instanceof Error ? err.message : 'Kiểm tra cấu trúc ZIP hợp lệ.',
+      });
+    } finally {
+      setImporting(false);
+    }
+  };
+
+  const handleImportSelectedClips = async (): Promise<void> => {
+    if (selectedClipFiles.length === 0) return;
+    setImporting(true);
+    try {
+      const res = await api.importUploadedClips(selectedClipFiles, buildImportTargetOpts());
+      setImportResult(res);
+      setSelectedClipFiles([]);
+      await Promise.all([refreshChannels(), loadBridgeData()]);
+      pushToast({
+        tone: 'success',
+        title: `Đã nhập ${res.totalClipsImported} clip Google Flow từ thư mục máy`,
+        description: `Tập: ${res.episodeTitle} · FFmpeg đã đo ffprobe và tách last_frame.png.`,
+      });
+    } catch (err) {
+      pushToast({
+        tone: 'error',
+        title: 'Nhập thư mục clip thất bại',
+        description: err instanceof Error ? err.message : 'Vui lòng kiểm tra định dạng clip (.mp4/.webm/.mov).',
+      });
+    } finally {
+      setImporting(false);
+    }
+  };
+
+  const handleImportLocalFolder = async (): Promise<void> => {
+    const trimmed = localFolderPath.trim();
+    if (!trimmed) return;
+    setImporting(true);
+    try {
+      const res = await api.importLocalFolder({
+        folderPath: trimmed,
+        ...buildImportTargetOpts(),
+      });
+      setImportResult(res);
+      await Promise.all([refreshChannels(), loadBridgeData()]);
+      pushToast({
+        tone: 'success',
+        title: `Đã quét & nhập ${res.totalClipsImported} clip từ thư mục cục bộ`,
+        description: `Tập: ${res.episodeTitle} · Đã tự động trích last_frame.png và nạp vào SQLite.`,
+      });
+    } catch (err) {
+      pushToast({
+        tone: 'error',
+        title: 'Quét thư mục cục bộ bị từ chối hoặc thất bại',
+        description:
+          err instanceof Error
+            ? err.message
+            : 'Chỉ cho phép quét data/flow-inbox, data/imports hoặc thư mục Downloads đã cấp phép trong /settings.',
+      });
+    } finally {
+      setImporting(false);
+    }
+  };
+
   const toggleCheck = (key: string): void => {
     setCheckedChecklist((prev) =>
       prev.includes(key) ? prev.filter((x) => x !== key) : [...prev, key],
@@ -288,6 +492,507 @@ export function BridgeQaPage(): React.ReactElement {
 
   return (
     <div className="w-full space-y-6 font-sans text-[#0F172A]">
+      {/* Top Chrome Extension Pairing & Live Armed Status Bar */}
+      <section className={extConnected ? 'border-beam p-5' : 'glass-card p-5'}>
+        <div className="relative z-[2] flex flex-wrap items-center justify-between gap-4">
+          <div className="flex min-w-0 items-start gap-3.5">
+            <div
+              className={`flex h-11 w-11 shrink-0 items-center justify-center rounded-[10px] border ${
+                extConnected
+                  ? 'border-[#A7F3D0] bg-[#ECFDF5] text-[#047857]'
+                  : 'border-[#FED7AA] bg-[#FFF7ED] text-[#C2410C]'
+              }`}
+            >
+              <Puzzle className="h-5 w-5" />
+            </div>
+            <div className="min-w-0">
+              <div className="flex flex-wrap items-center gap-2.5">
+                <span className="inline-flex items-center gap-2 font-display text-lg font-bold text-[#0F172A]">
+                  <span
+                    className={`h-2.5 w-2.5 shrink-0 rounded-full ${
+                      extConnected
+                        ? 'pulse-dot-green bg-[#10B981]'
+                        : 'pulse-dot-orange bg-[#FF5A1F]'
+                    }`}
+                  />
+                  {extConnected
+                    ? 'Chrome Side-Panel Extension · Đã ghép nối'
+                    : 'Chrome Side-Panel Extension · Chưa kết nối'}
+                </span>
+                {extArmed && (
+                  <span className="inline-flex items-center gap-1.5 rounded-[6px] border border-[#EA580C] bg-[#FF5A1F] px-2.5 py-0.5 font-mono text-[13px] font-bold text-white">
+                    <span className="h-2 w-2 rounded-full bg-white" />
+                    Armed: {extensionStatus?.armedState?.shotCode ?? 'Shot'}
+                  </span>
+                )}
+                {extensionStatus?.pairedExtensionId && (
+                  <span className="rounded-[6px] border border-[#E2E8F0] bg-white px-2.5 py-0.5 font-mono text-[13px] font-semibold text-[#475569]">
+                    ID: {extensionStatus.pairedExtensionId.slice(0, 12)}…
+                  </span>
+                )}
+              </div>
+              <p className="mt-1 text-[14.5px] leading-snug text-[#475569]">
+                {extConnected
+                  ? `An toàn ToS 100% — 1-Click điền Prompt vào flow.google + tự bắt clip .mp4 tải về vào thư mục cấp phép (${allowedDownloadsDir}).`
+                  : 'Cài đặt tiện ích Chrome MV3 tại d:\\google-flow\\extension và dán Pairing Token trong /settings để điền Prompt 1 chạm & tự bắt clip tải về.'}
+              </p>
+            </div>
+          </div>
+
+          <div className="flex flex-wrap items-center gap-2.5">
+            <a
+              href="https://flow.google/"
+              target="_blank"
+              rel="noreferrer"
+              className="btn-primary min-h-[42px] shrink-0 whitespace-nowrap px-4 py-2 text-[14.5px]"
+            >
+              <span>Mở Google Flow</span>
+              <ExternalLink className="h-4 w-4" />
+            </a>
+            <button
+              type="button"
+              onClick={() => navigateTo('/settings')}
+              className="btn-secondary min-h-[42px] shrink-0 whitespace-nowrap px-4 py-2 text-[14.5px]"
+            >
+              <Settings className="h-4 w-4 text-[#EA580C]" />
+              <span>{extConnected ? 'Quản lý Token' : 'Ghép nối Token (/settings)'}</span>
+            </button>
+          </div>
+        </div>
+      </section>
+
+      {/* New Google Flow Takeout / Folder / Multi-Clip Importer Hub (3 Real Import Modes) */}
+      <section className="glass-card p-6">
+        <div className="flex flex-wrap items-center justify-between gap-4 border-b border-[#E2E8F0] pb-4">
+          <div className="flex items-start gap-3">
+            <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-[10px] border border-[#FED7AA] bg-[#FFF7ED] text-[#C2410C]">
+              <FolderInput className="h-5 w-5" />
+            </div>
+            <div>
+              <h2 className="font-display text-xl font-bold tracking-[-0.02em] text-[#0F172A]">
+                Nhập Dự Án / Video từ Google Flow (3 chế độ thật)
+              </h2>
+              <p className="mt-0.5 text-[14.5px] text-[#475569]">
+                Tự động chạy <code className="font-mono font-semibold text-[#C2410C]">ffprobe</code>, trích{' '}
+                <code className="font-mono font-semibold text-[#047857]">last_frame.png</code>, đọc metadata prompt &amp; nạp thẳng vào Series/Episode để QA hoặc tái chế Case C5.
+              </p>
+            </div>
+          </div>
+
+          {/* 3 Mode Switcher Pills */}
+          <div className="flex flex-wrap items-center gap-1.5 rounded-[10px] border border-[#E2E8F0] bg-[#F1F5F9]/85 p-1">
+            {(
+              [
+                { id: 'takeout_zip' as ImporterTab, label: '1. Google Takeout .zip', icon: Archive },
+                { id: 'folder_upload' as ImporterTab, label: '2. Thư mục clip máy', icon: FolderOpen },
+                { id: 'local_folder' as ImporterTab, label: '3. Quét thư mục cấp phép', icon: FolderSearch },
+              ] as const
+            ).map((t) => {
+              const TabIcon = t.icon;
+              const active = importerTab === t.id;
+              return (
+                <button
+                  key={t.id}
+                  type="button"
+                  onClick={() => setImporterTab(t.id)}
+                  className={`inline-flex min-h-[38px] cursor-pointer items-center gap-2 rounded-[8px] px-3.5 py-1.5 text-sm font-semibold transition-all ${
+                    active
+                      ? 'bg-[#FF5A1F] text-white shadow-xs'
+                      : 'text-[#475569] hover:bg-white hover:text-[#0F172A]'
+                  }`}
+                >
+                  <TabIcon className="h-4 w-4 shrink-0" />
+                  <span>{t.label}</span>
+                </button>
+              );
+            })}
+          </div>
+        </div>
+
+        <div className="mt-5 grid grid-cols-1 gap-5 xl:grid-cols-12">
+          {/* Target Series / Episode Destination (4 cols) */}
+          <div className="space-y-3.5 rounded-[12px] border border-[#E2E8F0] bg-white/85 p-4 xl:col-span-4">
+            <div className="text-[15px] font-bold text-[#0F172A]">Đích nhập vào thư viện</div>
+            <div>
+              <label className="mb-1.5 block text-sm font-semibold text-[#475569]">
+                Series đích
+              </label>
+              <select
+                value={selectedImportSeries?.id ?? ''}
+                onChange={(e) => {
+                  setImportSeriesId(e.target.value);
+                  setImportEpisodeId('');
+                }}
+                className="input-control w-full text-sm"
+              >
+                {allSeries.length === 0 ? (
+                  <option value="">Tự chọn Series mặc định</option>
+                ) : (
+                  allSeries.map((s) => (
+                    <option key={s.id} value={s.id}>
+                      {s.channelName} · {s.title}
+                    </option>
+                  ))
+                )}
+              </select>
+            </div>
+
+            <div>
+              <label className="mb-1.5 block text-sm font-semibold text-[#475569]">
+                Tập đích (hoặc tạo tập mới)
+              </label>
+              <select
+                value={importEpisodeId}
+                onChange={(e) => setImportEpisodeId(e.target.value)}
+                className="input-control w-full text-sm"
+              >
+                <option value="">+ Tạo Tập mới tự động từ đợt nhập này</option>
+                {(selectedImportSeries?.episodes ?? []).map((ep) => (
+                  <option key={ep.id} value={ep.id}>
+                    Tập {ep.episodeNumber}: {ep.title}
+                  </option>
+                ))}
+              </select>
+            </div>
+
+            {!importEpisodeId && (
+              <div>
+                <label className="mb-1.5 block text-sm font-semibold text-[#475569]">
+                  Tên Tập mới (tùy chọn)
+                </label>
+                <input
+                  type="text"
+                  value={importNewEpisodeTitle}
+                  onChange={(e) => setImportNewEpisodeTitle(e.target.value)}
+                  placeholder="VD: Google Flow Import — Tập 3"
+                  className="input-control w-full text-sm"
+                />
+              </div>
+            )}
+          </div>
+
+          {/* Active Importer Mode Panel (8 cols) */}
+          <div className="xl:col-span-8">
+            {importerTab === 'takeout_zip' && (
+              <div
+                onDragOver={(e) => {
+                  e.preventDefault();
+                  setZipDragOver(true);
+                }}
+                onDragLeave={() => setZipDragOver(false)}
+                onDrop={(e) => {
+                  e.preventDefault();
+                  setZipDragOver(false);
+                  const f = e.dataTransfer.files?.[0];
+                  if (f) void handleImportTakeoutZipFile(f);
+                }}
+                className={`flex h-full flex-col justify-between gap-4 rounded-[12px] border-2 border-dashed p-5 transition-colors ${
+                  zipDragOver
+                    ? 'border-[#FF5A1F] bg-[#FFF7ED]'
+                    : 'border-[#CBD5E1] bg-white/85'
+                }`}
+              >
+                <div className="space-y-2">
+                  <div className="flex flex-wrap items-center gap-2">
+                    <span className="text-[15.5px] font-bold text-[#0F172A]">
+                      Tải lên gói nén Google Takeout (.zip)
+                    </span>
+                    <span className="rounded-[6px] border border-[#FED7AA] bg-[#FFF7ED] px-2.5 py-0.5 font-mono text-[13px] font-bold text-[#C2410C]">
+                      TỐI ĐA 250 MB
+                    </span>
+                  </div>
+                  <p className="text-[14.5px] leading-relaxed text-[#475569]">
+                    Hỗ trợ chuẩn xuất <code className="font-mono font-semibold text-[#0F172A]">Takeout/Google Flow/</code> (kèm <code className="font-mono">projects.json</code>, <code className="font-mono">scenes.json</code>, sidecar metadata &amp; ảnh Bible). Quét bảo mật chống Zip-Slip và Symlink.
+                  </p>
+                  <div className="rounded-[9px] border border-[#FED7AA] bg-[#FFF7ED]/90 px-3.5 py-2.5 text-[13.5px] text-[#C2410C]">
+                    <strong>Gói Takeout lớn hơn 250 MB?</strong> Hãy giải nén trên máy rồi chuyển sang tab{' '}
+                    <button
+                      type="button"
+                      onClick={() => setImporterTab('folder_upload')}
+                      className="cursor-pointer font-bold underline hover:text-[#EA580C]"
+                    >
+                      2. Thư mục clip máy
+                    </button>{' '}
+                    hoặc{' '}
+                    <button
+                      type="button"
+                      onClick={() => setImporterTab('local_folder')}
+                      className="cursor-pointer font-bold underline hover:text-[#EA580C]"
+                    >
+                      3. Quét thư mục cấp phép
+                    </button>
+                    .
+                  </div>
+                </div>
+                <div className="flex flex-wrap items-center justify-between gap-3">
+                  <span className="font-mono text-[13px] text-[#64748B]">
+                    POST /api/bridge/import/takeout-zip · yauzl streaming guard
+                  </span>
+                  <label className="btn-primary min-h-[44px] cursor-pointer px-4 py-2.5 text-[14.5px]">
+                    <Upload className="h-4 w-4" />
+                    <span>{importing ? 'Đang giải nén & FFmpeg...' : 'Chọn tệp Takeout .zip'}</span>
+                    <input
+                      type="file"
+                      accept=".zip,application/zip"
+                      disabled={importing}
+                      className="hidden"
+                      onChange={(e) => {
+                        const f = e.target.files?.[0];
+                        if (f) void handleImportTakeoutZipFile(f);
+                        e.target.value = '';
+                      }}
+                    />
+                  </label>
+                </div>
+              </div>
+            )}
+
+            {importerTab === 'folder_upload' && (
+              <div className="flex h-full flex-col justify-between gap-4 rounded-[12px] border border-[#E2E8F0] bg-white/85 p-5">
+                <div className="space-y-2.5">
+                  <div className="text-[15.5px] font-bold text-[#0F172A]">
+                    Chọn nguyên thư mục clip Google Flow từ máy tính (Multi-File / Folder Picker)
+                  </div>
+                  <p className="text-[14.5px] leading-relaxed text-[#475569]">
+                    Chọn bất kỳ thư mục nào đã tải video Google Flow về máy (<code className="font-mono">.mp4</code>, <code className="font-mono">.webm</code>, <code className="font-mono">.mov</code> + sidecar <code className="font-mono">.json</code>) mà không cần nới lỏng danh sách thư mục server.
+                  </p>
+                  <div className="flex flex-wrap items-center gap-2.5 pt-1">
+                    <label className="btn-secondary min-h-[42px] cursor-pointer px-4 py-2 text-[14.5px]">
+                      <FolderOpen className="h-4 w-4 text-[#EA580C]" />
+                      <span>Chọn Thư mục (webkitdirectory)</span>
+                      <input
+                        type="file"
+                        multiple
+                        {...FOLDER_PICKER_ATTRS}
+                        disabled={importing}
+                        className="hidden"
+                        onChange={(e) => {
+                          const list = Array.from(e.target.files ?? []);
+                          if (list.length > 0) setSelectedClipFiles(list);
+                          e.target.value = '';
+                        }}
+                      />
+                    </label>
+                    <label className="btn-secondary min-h-[42px] cursor-pointer px-4 py-2 text-[14.5px]">
+                      <Upload className="h-4 w-4 text-[#0EA5E9]" />
+                      <span>Hoặc chọn nhiều file .mp4 / .json</span>
+                      <input
+                        type="file"
+                        multiple
+                        accept="video/mp4,video/webm,video/quicktime,image/*,.json"
+                        disabled={importing}
+                        className="hidden"
+                        onChange={(e) => {
+                          const list = Array.from(e.target.files ?? []);
+                          if (list.length > 0) setSelectedClipFiles(list);
+                          e.target.value = '';
+                        }}
+                      />
+                    </label>
+                  </div>
+
+                  {selectedClipFiles.length > 0 && (
+                    <div className="rounded-[9px] border border-[#A7F3D0] bg-[#ECFDF5] px-3.5 py-2.5 text-[13.5px] text-[#047857]">
+                      <div className="flex items-center justify-between gap-2 font-bold">
+                        <span>Đã chọn {selectedClipFiles.length} tệp sẵn sàng nhập</span>
+                        <button
+                          type="button"
+                          onClick={() => setSelectedClipFiles([])}
+                          className="cursor-pointer text-[#DC2626] hover:underline"
+                        >
+                          Xóa danh sách
+                        </button>
+                      </div>
+                      <div className="mt-1 truncate font-mono text-[13px] text-[#065F46]">
+                        {selectedClipFiles
+                          .slice(0, 4)
+                          .map((f) => f.name)
+                          .join(', ')}
+                        {selectedClipFiles.length > 4 ? ` (+${selectedClipFiles.length - 4} tệp khác)` : ''}
+                      </div>
+                    </div>
+                  )}
+                </div>
+
+                <div className="flex flex-wrap items-center justify-between gap-3 border-t border-[#E2E8F0] pt-3">
+                  <span className="font-mono text-[13px] text-[#64748B]">
+                    POST /api/bridge/import/upload-clips · tối đa 50 clip / đợt
+                  </span>
+                  <button
+                    type="button"
+                    disabled={importing || selectedClipFiles.length === 0}
+                    onClick={() => void handleImportSelectedClips()}
+                    className="btn-primary min-h-[44px] px-4 py-2.5 text-[14.5px]"
+                  >
+                    <FolderInput className="h-4 w-4" />
+                    <span>
+                      {importing
+                        ? 'Đang tải lên & FFmpeg...'
+                        : `Nhập ${selectedClipFiles.length} tệp vào FlowForge`}
+                    </span>
+                  </button>
+                </div>
+              </div>
+            )}
+
+            {importerTab === 'local_folder' && (
+              <div className="flex h-full flex-col justify-between gap-4 rounded-[12px] border border-[#E2E8F0] bg-white/85 p-5">
+                <div className="space-y-3">
+                  <div className="text-[15.5px] font-bold text-[#0F172A]">
+                    Quét thư mục cục bộ đã cấp phép (Zero-Upload — đọc trực tiếp trên đĩa)
+                  </div>
+                  <p className="text-[14.5px] leading-relaxed text-[#475569]">
+                    Bảo mật chống Path Traversal &amp; NTFS Junction: chỉ cho phép quét trong{' '}
+                    <code className="font-mono font-semibold text-[#C2410C]">data/flow-inbox</code>,{' '}
+                    <code className="font-mono font-semibold text-[#C2410C]">data/imports</code> hoặc thư mục{' '}
+                    <code className="font-mono font-semibold text-[#047857]">Downloads</code> đã cấp phép.
+                  </p>
+
+                  <div className="flex flex-wrap items-center gap-2">
+                    <span className="text-[13.5px] font-semibold text-[#475569]">Chọn nhanh:</span>
+                    {[
+                      { label: 'data/flow-inbox', value: inbox?.watchFolderPath ?? 'data/flow-inbox' },
+                      { label: 'data/imports', value: 'data/imports' },
+                      { label: `Downloads (${allowedDownloadsDir.split(/[\\/]/).pop() || 'Downloads'})`, value: allowedDownloadsDir },
+                    ].map((preset) => (
+                      <button
+                        key={preset.label}
+                        type="button"
+                        onClick={() => setLocalFolderPath(preset.value)}
+                        className={`cursor-pointer rounded-[7px] border px-2.5 py-1 font-mono text-[13px] font-semibold transition-colors ${
+                          localFolderPath === preset.value
+                            ? 'border-[#FF5A1F] bg-[#FFF7ED] text-[#C2410C]'
+                            : 'border-[#E2E8F0] bg-white text-[#475569] hover:border-[#FDBA74] hover:text-[#C2410C]'
+                        }`}
+                      >
+                        {preset.label}
+                      </button>
+                    ))}
+                  </div>
+
+                  <div>
+                    <label className="mb-1.5 block text-sm font-semibold text-[#0F172A]">
+                      Đường dẫn thư mục cục bộ
+                    </label>
+                    <input
+                      type="text"
+                      value={localFolderPath}
+                      onChange={(e) => setLocalFolderPath(e.target.value)}
+                      placeholder="data/flow-inbox hoặc C:\\Users\\...\\Downloads"
+                      className="input-control w-full font-mono text-sm"
+                    />
+                  </div>
+                </div>
+
+                <div className="flex flex-wrap items-center justify-between gap-3 border-t border-[#E2E8F0] pt-3">
+                  <span className="font-mono text-[13px] text-[#64748B]">
+                    POST /api/bridge/import/folder · realpathSync.native allowlist
+                  </span>
+                  <button
+                    type="button"
+                    disabled={importing || !localFolderPath.trim()}
+                    onClick={() => void handleImportLocalFolder()}
+                    className="btn-primary min-h-[44px] px-4 py-2.5 text-[14.5px]"
+                  >
+                    <FolderSearch className="h-4 w-4" />
+                    <span>{importing ? 'Đang quét & tách frame...' : 'Quét & Nhập bằng FFmpeg'}</span>
+                  </button>
+                </div>
+              </div>
+            )}
+          </div>
+        </div>
+
+        {/* Import Result Summary & Last-Frame Preview Strip */}
+        {importResult && (
+          <div className="mt-5 space-y-4 rounded-[12px] border border-[#A7F3D0] bg-[#ECFDF5]/70 p-4">
+            <div className="flex flex-wrap items-center justify-between gap-3">
+              <div className="flex flex-wrap items-center gap-2.5">
+                <CheckCircle2 className="h-5 w-5 text-[#10B981]" />
+                <span className="font-display text-base font-bold text-[#0F172A]">
+                  Đã nhập thành công {importResult.totalClipsImported} clip vào &ldquo;{importResult.episodeTitle}&rdquo;
+                </span>
+                {importResult.importedBibleAssetsCount > 0 && (
+                  <span className="rounded-[6px] border border-[#FED7AA] bg-[#FFF7ED] px-2.5 py-0.5 font-mono text-[13px] font-bold text-[#C2410C]">
+                    +{importResult.importedBibleAssetsCount} ảnh Bible
+                  </span>
+                )}
+                {importResult.skippedFiles.length > 0 && (
+                  <span className="rounded-[6px] border border-[#E2E8F0] bg-white px-2.5 py-0.5 font-mono text-[13px] font-semibold text-[#475569]">
+                    Bỏ qua {importResult.skippedFiles.length} tệp
+                  </span>
+                )}
+              </div>
+              <div className="flex flex-wrap items-center gap-2">
+                <button
+                  type="button"
+                  onClick={() => navigateTo('/channels')}
+                  className="btn-secondary min-h-[38px] px-3 py-1.5 text-[13.5px]"
+                >
+                  Xem Tập (/channels)
+                </button>
+                <button
+                  type="button"
+                  onClick={() => navigateTo('/cases')}
+                  className="btn-primary min-h-[38px] px-3 py-1.5 text-[13.5px]"
+                >
+                  Tái chế Case C5
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setImportResult(null)}
+                  className="btn-ghost min-h-[38px] px-2.5 py-1.5 text-[13.5px]"
+                >
+                  Ẩn
+                </button>
+              </div>
+            </div>
+
+            {importResult.importedClips.length > 0 && (
+              <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-4">
+                {importResult.importedClips.slice(0, 8).map((clip) => (
+                  <div
+                    key={clip.takeId}
+                    className="overflow-hidden rounded-[10px] border border-[#E2E8F0] bg-white"
+                  >
+                    {clip.lastFrameUrl ? (
+                      <img
+                        src={resolveArtifactUrl(clip.lastFrameUrl)}
+                        alt={`${clip.shotCode} last frame`}
+                        className="h-28 w-full bg-[#0F172A] object-cover"
+                      />
+                    ) : (
+                      <div className="flex h-28 items-center justify-center bg-[#F8FAFC] text-sm text-[#64748B]">
+                        {clip.shotCode}
+                      </div>
+                    )}
+                    <div className="p-3">
+                      <div className="flex items-center justify-between gap-2 font-mono text-[13px] font-bold">
+                        <span className="text-[#C2410C]">{clip.shotCode}</span>
+                        <span className="text-[#475569] tabular-nums">
+                          {clip.aspectRatio} · {clip.durationSec.toFixed(1)}s
+                        </span>
+                      </div>
+                      <div className="mt-1 truncate text-[13.5px] font-medium text-[#0F172A]">
+                        {clip.filename}
+                      </div>
+                      <div className="mt-1.5 flex items-center justify-between gap-1 font-mono text-[13px] text-[#64748B]">
+                        <span>
+                          {clip.width}×{clip.height}
+                        </span>
+                        {clip.promptHydrated && (
+                          <span className="font-semibold text-[#047857]">✓ Prompt</span>
+                        )}
+                      </div>
+                    </div>
+                  </div>
+                ))}
+              </div>
+            )}
+          </div>
+        )}
+      </section>
+
       {/* Main Full-Width Grid: Left 4-col Queue & Watch-Folder | Right 8-col Flow Companion & 5-Axis QA */}
       <div className="grid grid-cols-1 gap-6 xl:grid-cols-12">
         {/* Left Column: Paused Human Runs Inbox (Persisted in SQLite across restarts) */}
@@ -350,22 +1055,36 @@ export function BridgeQaPage(): React.ReactElement {
                         : 'border-[#E2E8F0] bg-white/80 hover:border-[#FDBA74] hover:bg-white'
                     }`}
                   >
-                    <div className="flex items-center justify-between gap-2">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
                       <span className="rounded-[6px] border border-[#FED7AA] bg-[#FFF7ED] px-2.5 py-0.5 font-mono text-[13px] font-bold text-[#C2410C]">
-                        {item.caseId} · {item.nodeType === 'flow_bridge_handoff' ? 'FLOW BRIDGE' : 'HUMAN GATE'}
+                        {item.caseId} · {item.nodeType === 'flow_bridge_handoff' ? 'GOOGLE FLOW' : 'HUMAN GATE'}
                       </span>
-                      <span className="font-mono text-[13px] text-[#475569] tabular-nums">
-                        {item.runId.slice(0, 8)}
-                      </span>
+                      <div className="flex items-center gap-1.5">
+                        {item.n8nWaiting && (
+                          <span className="inline-flex items-center gap-1 rounded-[5px] border border-[#BAE6FD] bg-[#F0F9FF] px-2 py-0.5 font-mono text-[13px] font-bold text-[#0369A1]">
+                            <Webhook className="h-3.5 w-3.5" />
+                            n8n Wait
+                          </span>
+                        )}
+                        <span className="font-mono text-[13px] text-[#475569] tabular-nums">
+                          {item.runId.slice(0, 8)}
+                        </span>
+                      </div>
                     </div>
                     <div className="mt-2 truncate font-display text-[1.0625rem] font-bold text-[#0F172A]">
                       {item.workflowName}
                     </div>
-                    <div className="mt-1 truncate text-[14px] text-[#475569]">
-                      {item.episodeTitle ?? `Node: ${item.nodeId}`} ·{' '}
+                    <div className="mt-1 flex flex-wrap items-center gap-1.5 text-[14px] text-[#475569]">
+                      <span className="truncate">{item.episodeTitle ?? `Node: ${item.nodeId}`}</span>
+                      <span>·</span>
                       <span className="font-mono font-semibold text-[#0F172A] tabular-nums">
                         {item.shots.length} shots
                       </span>
+                      {item.flowMode && (
+                        <span className="rounded-[5px] border border-[#E2E8F0] bg-[#F8FAFC] px-2 py-0.5 text-[13px] font-semibold text-[#C2410C]">
+                          {FLOW_MODE_LABELS[item.flowMode] ?? item.flowMode}
+                        </span>
+                      )}
                     </div>
                   </button>
                 );
@@ -441,7 +1160,7 @@ export function BridgeQaPage(): React.ReactElement {
                       <span>Tải FlowProductionPack.zip</span>
                     </button>
                     <a
-                      href="https://flow.google.com"
+                      href="https://flow.google/"
                       target="_blank"
                       rel="noreferrer"
                       className="btn-secondary min-h-[42px] shrink-0 whitespace-nowrap px-4 py-2 text-[14.5px]"
@@ -642,6 +1361,46 @@ export function BridgeQaPage(): React.ReactElement {
                         controls
                         className="h-56 w-full rounded-[12px] border border-[#E2E8F0] bg-[#0F172A] object-contain"
                       />
+                      {/* 1-Click Undo Ingest & Optional Reassign Shot */}
+                      <div className="flex flex-wrap items-center justify-between gap-2 border-t border-[#E2E8F0] pt-3">
+                        <button
+                          type="button"
+                          disabled={undoingTake}
+                          onClick={() => void handleUndoIngest()}
+                          className="inline-flex min-h-[38px] cursor-pointer items-center gap-1.5 rounded-[8px] border border-[#FED7AA] bg-[#FFF7ED] px-3 py-1.5 text-[13.5px] font-semibold text-[#C2410C] transition-colors hover:border-[#FF5A1F] hover:bg-[#FFEDD5] disabled:opacity-50"
+                        >
+                          <Undo2 className="h-4 w-4" />
+                          <span>{undoingTake ? 'Đang hoàn tác...' : 'Hoàn tác (Undo Ingest)'}</span>
+                        </button>
+                        {activeItem.shots.length > 1 && (
+                          <div className="flex items-center gap-1.5">
+                            <select
+                              value={reassignTargetShotId}
+                              onChange={(e) => setReassignTargetShotId(e.target.value)}
+                              aria-label="Chọn shot đích để chuyển take"
+                              className="input-control min-h-[38px] px-2.5 py-1 font-mono text-[13px]"
+                            >
+                              <option value="">Chuyển sang shot...</option>
+                              {activeItem.shots
+                                .filter((s) => s.id !== activeShot?.id)
+                                .map((s) => (
+                                  <option key={s.id} value={s.id}>
+                                    {s.shotCode}
+                                  </option>
+                                ))}
+                            </select>
+                            <button
+                              type="button"
+                              disabled={!reassignTargetShotId || reassigningTake}
+                              onClick={() => void handleReassignTake()}
+                              className="btn-secondary min-h-[38px] px-2.5 py-1 text-[13px]"
+                              title="Chuyển Take này sang Shot khác"
+                            >
+                              <ArrowRightLeft className="h-4 w-4" />
+                            </button>
+                          </div>
+                        )}
+                      </div>
                     </div>
 
                     <div className="space-y-3 rounded-[12px] border border-[#E2E8F0] bg-white/90 p-4">
