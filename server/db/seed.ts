@@ -51,6 +51,7 @@ export function seedDatabase(
   withTransaction(db, () => {
     if (forceReset) {
       db.exec(`
+        DELETE FROM n8n_bridge_callbacks;
         DELETE FROM ai_assist_logs;
         DELETE FROM distribution_jobs;
         DELETE FROM node_executions;
@@ -657,8 +658,8 @@ export function seedDatabase(
 
     insertWorkflow.run(
       'wf_c1_suviet_doc',
-      'C1 · Sử Việt Điện Ảnh — Audio-First Doc',
-      'Workflow tuyến tính 8 node: chốt Gemini 3.8 TTS & Lyria 3.5 trước rồi mới sinh B-Roll khớp nhịp.',
+      'C1 · Sử Việt Điện Ảnh — Google Flow Audio-First Doc',
+      'Workflow 8 node Google Flow-First: chốt Gemini 3.8 TTS & Lyria 3.5 trước rồi sinh B-Roll qua Google Flow (hoặc API Fallback).',
       'C1',
       'ch_su_viet',
       'series_suviet_s1',
@@ -677,8 +678,8 @@ export function seedDatabase(
 
     insertWorkflow.run(
       'wf_c2_sg2099_drama',
-      'C2 · Sài Gòn 2099 — Serialized Micro-Drama',
-      'Workflow 11 node khóa Visual Bible, Contact Sheet 2x2, Flow Companion Bridge, Continuity Critic & Commit State[N].',
+      'C2 · Sài Gòn 2099 — Google Flow Serialized Micro-Drama',
+      'Workflow 11 node khóa Visual Bible, Contact Sheet 2x2, Google Flow Ingredients/SceneBuilder + Chrome Side-Panel, Continuity Critic & Commit State[N].',
       'C2',
       'ch_saigon_2099',
       'series_sg2099_s1',
@@ -696,8 +697,8 @@ export function seedDatabase(
 
     insertWorkflow.run(
       'wf_c3_coffee_ugc',
-      'C3 · Phin Lạnh Đắk Lắk — UGC Hook Matrix (5×1×2)',
-      'Workflow 8 node chạy song song N Hooks || 1 Locked Product Body (Zero-Redescription) + kiểm FTC 16 CFR Part 465.',
+      'C3 · Phin Lạnh Đắk Lắk — Google Flow UGC Hook Matrix (5×1×2)',
+      'Workflow 8 node Google Flow-First chạy song song N Hooks || 1 Locked Product Body (Zero-Redescription) + kiểm FTC 16 CFR Part 465.',
       'C3',
       'ch_saigon_2099',
       'series_sg2099_s1',

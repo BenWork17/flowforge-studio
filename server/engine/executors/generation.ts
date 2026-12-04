@@ -19,6 +19,7 @@ import {
   sanitizeSlug,
   sliceContactSheetGrid,
   toArtifactUrl,
+  toArtifactUrlIfWithin,
 } from '../../services/ffmpeg-service';
 import { DualGoogleAiAdapter } from '../../services/gemini-adapter';
 import type { NodeExecutionContext, NodeExecutionResult } from '../types';
@@ -506,50 +507,184 @@ export async function executeApiVideoGenerator(
 }
 
 /**
- * Node #8: flow_bridge_handoff
- * Pauses run cleanly in SQLite (`paused_human`) so director can use flow.google.com
- * via FlowProductionPack.zip / Watch-Folder OR generate real local FFmpeg sample takes in /bridge.
+ * Node #8: flow_bridge_handoff (Google Flow Operation Node)
+ * - Supports `enginePreference: 'google_flow_extension' | 'official_api_fallback'`
+ *   (delegates to `executeApiVideoGenerator` when `'official_api_fallback'`).
+ * - ALWAYS runs mandatory `validateShotParameters` (preserving C3 Zero-Redescription & rapid 360° spin block).
+ * - Preserves `role: branchRole` (`ugc_hooks` / `ugc_locked_body`) so C3 Cartesian Matrix produces `variantCount >= 4`.
+ * - Respects `pauseInDryRun: false` in `dry_run` (e.g. C3 fast dry-run), while ALWAYS pausing in `hybrid_flow_bridge`
+ *   and pausing C2 (`pauseInDryRun: true`) in `dry_run` for Chrome Side-Panel / Bridge QA capture.
+ * - Uses Windows case-safe `toArtifactUrlIfWithin` (fixing `d:\` vs `D:\` bug).
  */
 export async function executeFlowBridgeHandoff(
   ctx: NodeExecutionContext,
 ): Promise<NodeExecutionResult> {
+  const enginePreference = String(ctx.node.config.enginePreference ?? 'google_flow_extension');
+  if (enginePreference === 'official_api_fallback') {
+    ctx.log('Engine preference set to official_api_fallback — delegating to Official API Video Generator.');
+    return executeApiVideoGenerator(ctx);
+  }
+
+  const flowMode = String(ctx.node.config.flowMode ?? ctx.node.config.mode ?? 'flow_ingredients');
+  const flowQualityTier = String(ctx.node.config.flowQualityTier ?? 'veo_3_1_lite_720p');
+  const branchRole = String(ctx.node.config.branchRole ?? 'flow_bridge_take');
+  const modelId = (ctx.node.config.modelId as VideoModelId) ?? 'google-flow-ui-manual';
+  const resolution =
+    (ctx.node.config.resolution as Resolution) ??
+    (flowQualityTier === 'omni_1_2_360p_proxy'
+      ? '360p'
+      : flowQualityTier === 'flow_upscale_4k'
+        ? '4k'
+        : flowQualityTier === 'flow_upscale_1080p'
+          ? '1080p'
+          : '720p');
+
+  const upstreamList = Object.values(ctx.upstreamOutputs);
+  const splitOut = upstreamList.find((o) => Array.isArray(o.hooks)) ?? {};
+  const directorOut = upstreamList.find((o) => Array.isArray(o.shots)) ?? {};
+  const kfOut = upstreamList.find((o) => 'packagingLocked' in o) ?? {};
+
+  // Build shot jobs for mandatory Pre-Flight validation (C3 Zero-Redescription, rapid 360° spin, Veo/Flow mutual exclusion)
+  const jobs: Array<{
+    id: string;
+    label: string;
+    prompt: string;
+    aspectRatio: AspectRatio;
+    durationSec: number;
+    camera: CameraMovement;
+    productPlateLocked: boolean;
+    operationMode: ShotOperationMode;
+    refCount: number;
+    hasLastFrame: boolean;
+    audioMode: AudioMode;
+  }> = [];
+
+  if (branchRole === 'ugc_hooks') {
+    const hooks = (splitOut.hooks as Array<{ id: string; hookText: string; durationSec?: number }>) ?? [
+      { id: 'hook_1', hookText: 'Hook 1 — Cận cảnh mở nắp sản phẩm', durationSec: 2 },
+      { id: 'hook_2', hookText: 'Hook 2 — Rót đá viên ánh sáng studio', durationSec: 2 },
+    ];
+    for (const h of hooks.slice(0, 5)) {
+      jobs.push({
+        id: h.id,
+        label: `C3 ${h.id.toUpperCase()}`,
+        prompt: `${h.hookText}. Ambient SFX only, no spoken dialogue or lip movement.`,
+        aspectRatio: '9:16',
+        durationSec: Math.min(3, h.durationSec ?? 2),
+        camera: 'dolly_in',
+        productPlateLocked: false,
+        operationMode: 'text_to_video',
+        refCount: 0,
+        hasLastFrame: false,
+        audioMode: 'voiceover_first',
+      });
+    }
+  } else if (branchRole === 'ugc_locked_body') {
+    const customCamera = (ctx.node.config.cameraMovement as CameraMovement) ?? 'dolly_in';
+    const customPrompt =
+      typeof ctx.node.config.bodyPromptOverride === 'string'
+        ? ctx.node.config.bodyPromptOverride
+        : 'Exact locked product from product_plate reference image, preserve original packaging unmodified, slow dolly_in across chilled studio tabletop, ambient SFX only, no spoken dialogue.';
+    jobs.push({
+      id: 'locked_body_1',
+      label: 'C3 LOCKED PRODUCT BODY',
+      prompt: customPrompt,
+      aspectRatio: '9:16',
+      durationSec: 2.5,
+      camera: customCamera,
+      productPlateLocked: Boolean(kfOut.packagingLocked ?? true),
+      operationMode: 'ingredients_to_video',
+      refCount: 1,
+      hasLastFrame: false,
+      audioMode: 'voiceover_first',
+    });
+  } else if (Array.isArray(directorOut.shots) && directorOut.shots.length > 0) {
+    for (const s of directorOut.shots as Array<Record<string, unknown>>) {
+      const dna = (s.promptDna ?? {}) as Record<string, unknown>;
+      jobs.push({
+        id: String(s.shotCode ?? `shot_${jobs.length + 1}`),
+        label: String(s.shotCode ?? `SHOT ${jobs.length + 1}`),
+        prompt: String(dna.compiledPrompt ?? 'Cinematic Google Flow shot, ambient SFX only, no spoken dialogue.'),
+        aspectRatio: (s.aspectRatio as AspectRatio) ?? '16:9',
+        durationSec: Math.min(3, Number(s.durationSec ?? 2.5)),
+        camera: (s.cameraMovement as CameraMovement) ?? 'dolly_in',
+        productPlateLocked: Boolean(s.productPlateLocked ?? false),
+        operationMode: (s.operationMode as ShotOperationMode) ?? 'ingredients_to_video',
+        refCount: Number(s.referenceAssetCount ?? 0),
+        hasLastFrame: Boolean(s.hasLastFrame ?? false),
+        audioMode: (s.audioMode as AudioMode) ?? 'voiceover_first',
+      });
+    }
+  }
+
+  // Mandatory Pre-Flight Hard Validator on EVERY job (never bypass C3/Veo/Flow rules!)
+  for (const job of jobs) {
+    const validation = validateShotParameters({
+      caseId: ctx.caseId,
+      modelId,
+      operationMode: job.operationMode,
+      aspectRatio: job.aspectRatio,
+      resolution,
+      durationSec: job.durationSec,
+      audioMode: job.audioMode,
+      cameraMovement: job.camera,
+      referenceAssetCount: job.refCount,
+      hasLastFrame: job.hasLastFrame,
+      extendStepCount: Number(ctx.node.config.extendStepCount ?? 0),
+      sourceAspectRatio: ctx.node.config.sourceAspectRatio as AspectRatio | undefined,
+      productPlateLocked: job.productPlateLocked,
+      promptText: job.prompt,
+    });
+    if (!validation.valid) {
+      const errMsg = validation.issues
+        .filter((x) => x.severity === 'error')
+        .map((x) => `[${x.code}] ${x.message}`)
+        .join('; ');
+      return {
+        status: 'failed',
+        errorMessage: `flow_bridge_handoff blocked "${job.id}": ${errMsg}`,
+      };
+    }
+  }
+
   const episodeId = ctx.run.episodeId ?? ctx.workflow.episodeId;
 
-  // Ensure shots exist for this episode in DB so /bridge displays concrete shots
+  // Ensure shots exist for this episode in DB so /bridge & Chrome Side Panel display concrete shots
   if (episodeId) {
     ensureEpisodeShotsExist(ctx, episodeId);
   }
 
-  if (!ctx.humanResumePayload) {
+  // Pause logic:
+  // - In `hybrid_flow_bridge`, ALWAYS pause for real Chrome Side-Panel / Google Flow capture.
+  // - In `dry_run`, respect `pauseInDryRun` (default true, false on C3 nodes so dry_run completes matrix!).
+  const pauseInDryRun = ctx.node.config.pauseInDryRun !== false;
+  const shouldPause =
+    !ctx.humanResumePayload &&
+    (ctx.executionMode === 'hybrid_flow_bridge' ||
+      (ctx.executionMode === 'dry_run' && pauseInDryRun) ||
+      ctx.executionMode === 'live_api');
+
+  if (shouldPause) {
     ctx.log(
-      'Paused at Google Flow Companion Bridge: download FlowProductionPack.zip at /bridge, drop takes into data/flow-inbox/, or generate local FFmpeg sample clips.',
+      `Paused at Google Flow Operation Node (${flowMode} · ${flowQualityTier}): open Chrome MV3 Side-Panel on flow.google, download FlowProductionPack.zip at /bridge, or generate local FFmpeg sample clips.`,
     );
     return {
       status: 'paused_human',
       pauseReason:
-        'Đang chờ đạo diễn nạp clip từ Google Flow (FlowProductionPack.zip / Watch-Folder) hoặc tạo clip mẫu FFmpeg local tại màn hình /bridge.',
+        'Đang chờ đạo diễn tạo & nạp clip từ Google Flow (Chrome MV3 Side-Panel Auto-Catch / FlowProductionPack.zip) hoặc tạo clip mẫu FFmpeg local tại /bridge.',
       output: {
         episodeId,
+        flowMode,
+        flowQualityTier,
+        enginePreference,
+        branchRole,
         waitingForBridgeIngest: true,
         warnVnWatermark: Boolean(ctx.node.config.warnVnWatermark ?? true),
       },
     };
   }
 
-  // Resumed after director approval — gather approved takes from DB (or synthesize local FFmpeg take if none uploaded yet)
   const { artifactsDir } = resolveDataPaths(ctx.dataDir);
-  const takes = episodeId
-    ? (ctx.db
-        .prepare(
-          `SELECT rt.*, s.shot_code, s.aspect_ratio
-           FROM render_takes rt
-           JOIN shots s ON s.id = rt.shot_id
-           WHERE s.episode_id = ?
-           ORDER BY s.shot_index ASC, rt.take_number DESC`,
-        )
-        .all(episodeId) as Array<Record<string, unknown>>)
-    : [];
-
   const clips: Array<{
     id: string;
     label: string;
@@ -562,6 +697,75 @@ export async function executeFlowBridgeHandoff(
   }> = [];
   const artifacts: ExecutionArtifact[] = [];
 
+  // Fast dry_run synthesis when `pauseInDryRun === false` (e.g., C3 Cartesian UGC Hook Matrix)
+  if (!ctx.humanResumePayload && jobs.length > 0) {
+    const outDir = path.join(artifactsDir, 'runs', sanitizeSlug(ctx.run.id), sanitizeSlug(ctx.node.id));
+    const colors = ['0x0f172a', '0x164e63', '0x312e81', '0x3f1d38', '0x14532d'];
+
+    for (let i = 0; i < jobs.length; i++) {
+      const job = jobs[i]!;
+      const outMp4 = path.join(outDir, `${sanitizeSlug(job.id)}.mp4`);
+      const outLastPng = path.join(outDir, `${sanitizeSlug(job.id)}_last_frame.png`);
+      await generateSampleTake({
+        outPath: outMp4,
+        label: job.label,
+        subLabel: `Google Flow (${flowMode}) | ${resolution} | dry_run`,
+        aspectRatio: job.aspectRatio,
+        resolutionTier: '360p',
+        durationSec: job.durationSec,
+        backgroundColor: colors[i % colors.length],
+        toneHz: 330 + i * 55,
+        extractLastFramePath: outLastPng,
+      });
+      const url = toArtifactUrlIfWithin(artifactsDir, outMp4) ?? '';
+      const lfUrl = toArtifactUrlIfWithin(artifactsDir, outLastPng);
+      clips.push({
+        id: job.id,
+        label: job.label,
+        role: branchRole,
+        path: outMp4,
+        url,
+        lastFramePath: outLastPng,
+        lastFrameUrl: lfUrl,
+        durationSec: job.durationSec,
+      });
+      if (url) artifacts.push({ kind: 'video', label: `${job.label} (${flowMode})`, path: outMp4, url });
+      if (lfUrl) artifacts.push({ kind: 'image', label: `${job.label} Last Frame`, path: outLastPng, url: lfUrl });
+    }
+
+    const creditsUsed = clips.length * PRICING_2026.flowCreditsConsumption.veoLite720pPerClip;
+    ctx.log(
+      `Google Flow Operation Node (${flowMode}, dry_run auto-sample) synthesized ${clips.length} real FFmpeg clip(s) with role="${branchRole}" (est. ${creditsUsed} Flow Credits).`,
+    );
+
+    return {
+      status: 'completed',
+      flowCreditsUsed: creditsUsed,
+      artifacts,
+      output: {
+        flowMode,
+        flowQualityTier,
+        enginePreference,
+        branchRole,
+        clips,
+        usesFlowUiRender: true,
+      },
+    };
+  }
+
+  // Resumed after director approval — gather takes from DB (or synthesize local FFmpeg take if none uploaded yet)
+  const takes = episodeId
+    ? (ctx.db
+        .prepare(
+          `SELECT rt.*, s.shot_code, s.aspect_ratio
+           FROM render_takes rt
+           JOIN shots s ON s.id = rt.shot_id
+           WHERE s.episode_id = ?
+           ORDER BY s.shot_index ASC, rt.take_number DESC`,
+        )
+        .all(episodeId) as Array<Record<string, unknown>>)
+    : [];
+
   if (takes.length > 0) {
     const seenShots = new Set<string>();
     for (const t of takes) {
@@ -570,12 +774,13 @@ export async function executeFlowBridgeHandoff(
       seenShots.add(sid);
       const fp = String(t.file_path);
       const lf = t.last_frame_path ? String(t.last_frame_path) : null;
-      const url = fp.startsWith(artifactsDir) ? toArtifactUrl(artifactsDir, fp) : '';
-      const lfUrl = lf && lf.startsWith(artifactsDir) ? toArtifactUrl(artifactsDir, lf) : null;
+      // Windows case-safe containment helper (fixes d:\ vs D:\ drive-letter mismatch!)
+      const url = toArtifactUrlIfWithin(artifactsDir, fp) ?? '';
+      const lfUrl = toArtifactUrlIfWithin(artifactsDir, lf);
       clips.push({
         id: String(t.shot_code ?? sid),
         label: String(t.shot_code ?? sid),
-        role: 'flow_bridge_take',
+        role: branchRole,
         path: fp,
         url,
         lastFramePath: lf,
@@ -592,30 +797,31 @@ export async function executeFlowBridgeHandoff(
     await generateSampleTake({
       outPath: mp4,
       label: `${ctx.caseId} FLOW BRIDGE TAKE`,
-      subLabel: 'Local FFmpeg Sample Take',
-      aspectRatio: '9:16',
+      subLabel: `Google Flow (${flowMode}) Local FFmpeg Sample`,
+      aspectRatio: ctx.caseId === 'C1' || ctx.caseId === 'C4' || ctx.caseId === 'C6' ? '16:9' : '9:16',
       resolutionTier: '360p',
       durationSec: 2.5,
       extractLastFramePath: png,
     });
-    const url = toArtifactUrl(artifactsDir, mp4);
-    const lfUrl = toArtifactUrl(artifactsDir, png);
+    const url = toArtifactUrlIfWithin(artifactsDir, mp4) ?? '';
+    const lfUrl = toArtifactUrlIfWithin(artifactsDir, png);
     clips.push({
       id: 'bridge_take_01',
       label: 'Flow Bridge Take 01',
-      role: 'flow_bridge_take',
+      role: branchRole,
       path: mp4,
       url,
       lastFramePath: png,
       lastFrameUrl: lfUrl,
       durationSec: 2.5,
     });
-    artifacts.push({ kind: 'video', label: 'Flow Bridge Take 01', path: mp4, url });
-    artifacts.push({ kind: 'image', label: 'Flow Bridge Last Frame', path: png, url: lfUrl });
+    if (url) artifacts.push({ kind: 'video', label: 'Flow Bridge Take 01', path: mp4, url });
+    if (lfUrl) artifacts.push({ kind: 'image', label: 'Flow Bridge Last Frame', path: png, url: lfUrl });
   }
 
+  const reviewer = ctx.humanResumePayload?.reviewer ?? 'Director';
   ctx.log(
-    `Flow Bridge resumed by ${ctx.humanResumePayload.reviewer} with ${clips.length} take(s) ready for Continuity Critic QA.`,
+    `Google Flow Operation Node (${flowMode}) resumed by ${reviewer} with ${clips.length} take(s) ready for downstream QA/Post-Prod.`,
   );
 
   return {
@@ -623,7 +829,11 @@ export async function executeFlowBridgeHandoff(
     flowCreditsUsed: clips.length * PRICING_2026.flowCreditsConsumption.veoLite720pPerClip,
     artifacts,
     output: {
-      resumedBy: ctx.humanResumePayload.reviewer,
+      flowMode,
+      flowQualityTier,
+      enginePreference,
+      branchRole,
+      resumedBy: reviewer,
       clips,
       usesFlowUiRender: true,
     },

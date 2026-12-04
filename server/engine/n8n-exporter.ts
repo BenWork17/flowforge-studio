@@ -170,14 +170,17 @@ function mapNodeToN8nDefinition(
     }
 
     case 'flow_bridge_handoff':
+      // CRITICAL: Omit `options.webhookSuffix` so `POST {{ $execution.resumeUrl }}` resumes cleanly without 404!
       return {
         type: 'n8n-nodes-base.wait',
         typeVersion: 1.1,
         parameters: {
           resume: 'webhook',
-          options: {
-            webhookSuffix: `flowforge-bridge-${node.id}`,
-          },
+          httpMethod: 'POST',
+          limitWaitTime: true,
+          resumeAmount: 24,
+          resumeUnit: 'hours',
+          options: {},
         },
       };
 
@@ -203,14 +206,17 @@ function mapNodeToN8nDefinition(
       };
 
     case 'human_approval_gate':
+      // CRITICAL: Preserve C4 `c4_director_cut` & all human gates as Wait nodes (no webhookSuffix -> clean $execution.resumeUrl)
       return {
         type: 'n8n-nodes-base.wait',
         typeVersion: 1.1,
         parameters: {
           resume: 'webhook',
-          options: {
-            webhookSuffix: `flowforge-gate-${String(node.config.gate ?? 'G3')}`,
-          },
+          httpMethod: 'POST',
+          limitWaitTime: true,
+          resumeAmount: 24,
+          resumeUnit: 'hours',
+          options: {},
         },
       };
 
@@ -316,6 +322,19 @@ export function exportCaseWorkflowToN8n(
   const nodeIdToN8nName = new Map<string, string>();
   const n8nNodes: N8nNode[] = [];
 
+  const nodeById = new Map(workflow.graph.nodes.map((n) => [n.id, n]));
+
+  // Identify immediate predecessors of `flow_bridge_handoff` nodes so ONLY `httpRequest`-type
+  // predecessors enqueue the n8n Wait-Webhook callback (`$execution.resumeUrl`), NEVER overwriting
+  // `human_approval_gate` (preserving C4 `c4_director_cut` as `n8n-nodes-base.wait`)!
+  const enqueueTargetByPredecessorId = new Map<string, WorkflowNode>();
+  for (const edge of workflow.graph.edges) {
+    const tgt = nodeById.get(edge.target);
+    if (tgt && tgt.type === 'flow_bridge_handoff') {
+      enqueueTargetByPredecessorId.set(edge.source, tgt);
+    }
+  }
+
   for (const node of workflow.graph.nodes) {
     let uniqueName = node.label.trim() || node.id;
     let suffix = 2;
@@ -326,6 +345,30 @@ export function exportCaseWorkflowToN8n(
     nodeIdToN8nName.set(node.id, uniqueName);
 
     const def = mapNodeToN8nDefinition(node, workflow.caseId);
+    const downstreamFlowNode = enqueueTargetByPredecessorId.get(node.id);
+
+    // Attach `/api/bridge/n8n/enqueue` ONLY to `httpRequest`-type immediate predecessors!
+    if (
+      downstreamFlowNode &&
+      def.type === 'n8n-nodes-base.httpRequest' &&
+      node.type !== 'human_approval_gate'
+    ) {
+      const flowMode = String(
+        downstreamFlowNode.config.flowMode ?? downstreamFlowNode.config.mode ?? 'flow_ingredients',
+      );
+      def.parameters = {
+        method: 'POST',
+        url: 'http://127.0.0.1:3001/api/bridge/n8n/enqueue',
+        sendBody: true,
+        specifyBody: 'json',
+        jsonBody: `={{ JSON.stringify({ caseId: "${workflow.caseId}", nodeId: "${downstreamFlowNode.id}", flowMode: "${flowMode}", n8nExecutionId: $execution.id, n8nResumeUrl: $execution.resumeUrl, shots: $json.shots || [] }) }}`,
+        options: {
+          n8nResumeUrlExpression: '={{ $execution.resumeUrl }}',
+          n8nExecutionIdExpression: '={{ $execution.id }}',
+        },
+      };
+    }
+
     n8nNodes.push({
       id: crypto.randomUUID(),
       name: uniqueName,
@@ -339,7 +382,6 @@ export function exportCaseWorkflowToN8n(
 
   // Build exact n8n connections keyed 100% by `nodes[].name`
   const connections: Record<string, { main: N8nConnectionTarget[][] }> = {};
-  const nodeById = new Map(workflow.graph.nodes.map((n) => [n.id, n]));
 
   for (const edge of workflow.graph.edges) {
     const srcNode = nodeById.get(edge.source);
@@ -381,10 +423,10 @@ export function exportCaseWorkflowToN8n(
       height: 210,
       color: 4,
       content: [
-        `## FlowForge Studio · Case ${workflow.caseId} (${bp.slug})`,
-        '- **Re-bind Credentials:** Tách riêng Track A (`GEMINI_API_KEY` cho Omni/Nano Banana/Lyria/TTS) và Track B (`VERTEX_API_KEY` cho Vertex Veo 3.1 GA — bản preview AI Studio đã ngừng từ 22/10/2026).',
-        '- **YouTube 2026 Rule:** Luôn giữ `privacyStatus: "private"` + `containsSyntheticMedia: true` tới khi duyệt Gate 3.',
-        '- **VN Visible Watermark:** Dùng Official API để xuất thương mại sạch visible watermark tại Việt Nam.',
+        `## FlowForge Studio · Case ${workflow.caseId} (${bp.slug}) — Google Flow-First + n8n Wait-Webhook`,
+        '- **Google Flow Side-Panel Loop:** Node trước `flow_bridge_handoff` gọi `POST http://127.0.0.1:3001/api/bridge/n8n/enqueue` kèm `={{ $execution.resumeUrl }}`, rồi node `Wait` (không có `webhookSuffix`) tạm dừng chờ bạn tạo clip trên `flow.google` → Chrome Side-Panel Auto-Catch → Approve & Resume tự đánh thức n8n!',
+        '- **Advanced API Fallback:** Tách riêng Track A (`GEMINI_API_KEY`) và Track B (`VERTEX_API_KEY` cho Vertex Veo 3.1 GA — bản preview AI Studio đã ngừng từ 22/10/2026).',
+        '- **YouTube 2026 & VN Watermark:** Luôn giữ `privacyStatus: "private"` + `containsSyntheticMedia: true`; dùng Official API Fallback nếu cần bản thương mại sạch visible watermark tại VN.',
       ].join('\n'),
     },
   });

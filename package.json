@@ -27,6 +27,7 @@
     "react": "^19.1.0",
     "react-dom": "^19.1.0",
     "three": "^0.187.0",
+    "yauzl": "^3.4.0",
     "zod": "^3.25.0",
     "zustand": "^5.0.5"
   },
@@ -37,6 +38,7 @@
     "@types/react": "^19.1.5",
     "@types/react-dom": "^19.1.5",
     "@types/three": "^0.187.0",
+    "@types/yauzl": "^3.4.0",
     "@vitejs/plugin-react": "^4.5.0",
     "concurrently": "^9.1.2",
     "tailwindcss": "^4.1.7",

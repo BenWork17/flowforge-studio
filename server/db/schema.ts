@@ -281,6 +281,18 @@ export function initializeSchema(db: DatabaseSync): void {
       created_at TEXT NOT NULL
     );
 
+    CREATE TABLE IF NOT EXISTS n8n_bridge_callbacks (
+      id TEXT PRIMARY KEY,
+      run_id TEXT NOT NULL REFERENCES workflow_runs(id) ON DELETE CASCADE,
+      node_id TEXT NOT NULL,
+      n8n_execution_id TEXT NOT NULL,
+      resume_url TEXT NOT NULL,
+      status TEXT NOT NULL DEFAULT 'waiting',
+      payload_json TEXT NOT NULL DEFAULT '{}',
+      created_at TEXT NOT NULL,
+      resumed_at TEXT
+    );
+
     CREATE INDEX IF NOT EXISTS idx_series_channel ON series(channel_id);
     CREATE INDEX IF NOT EXISTS idx_episodes_series ON episodes(series_id, episode_number);
     CREATE INDEX IF NOT EXISTS idx_shots_episode ON shots(episode_id, shot_index);
@@ -290,5 +302,6 @@ export function initializeSchema(db: DatabaseSync): void {
     CREATE INDEX IF NOT EXISTS idx_node_exec_run ON node_executions(run_id, status);
     CREATE INDEX IF NOT EXISTS idx_dist_episode ON distribution_jobs(episode_id, platform);
     CREATE INDEX IF NOT EXISTS idx_ai_logs_created ON ai_assist_logs(created_at DESC);
+    CREATE INDEX IF NOT EXISTS idx_n8n_callbacks_run ON n8n_bridge_callbacks(run_id, status);
   `);
 }

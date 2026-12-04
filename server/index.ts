@@ -5,8 +5,7 @@ import { fileURLToPath } from 'node:url';
 import { serve } from '@hono/node-server';
 import { serveStatic } from '@hono/node-server/serve-static';
 import { Hono } from 'hono';
-import { cors } from 'hono/cors';
-import { getDb, resolveDataPaths } from './db/client';
+import { getDb, loadSecrets, resolveDataPaths } from './db/client';
 import { seedDatabase } from './db/seed';
 import { createDefaultExecutorRegistry } from './engine/executors';
 import { WorkflowRunner } from './engine/runner';
@@ -21,6 +20,10 @@ import { createDistributionRoutes } from './routes/distribution';
 import { createRunsRoutes } from './routes/runs';
 import { createHealthAndSettingsRoutes } from './routes/settings';
 import { createWorkflowRoutes } from './routes/workflows';
+import {
+  createHostGuardMiddleware,
+  createStrictCorsMiddleware,
+} from './services/extension-security';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const DIST_CLIENT_DIR = path.resolve(__dirname, '../dist/client');
@@ -38,12 +41,17 @@ export function createApp(options?: CreateAppOptions): Hono {
   if (options?.autoSeed !== false) {
     seedDatabase(db);
   }
+  // Ensure 256-bit extensionPairingToken is generated & persisted (0o600) on startup
+  loadSecrets(dataDir);
 
   const sseHub = options?.sseHub ?? globalSseHub;
   const runner = new WorkflowRunner(db, createDefaultExecutorRegistry(), sseHub, dataDir);
 
   const app = new Hono();
-  app.use('/api/*', cors());
+
+  // Global Anti-DNS-Rebinding Loopback Host Guard + Strict Origin Allowlist (replaces wildcard cors())
+  app.use('/api/*', createHostGuardMiddleware());
+  app.use('/api/*', createStrictCorsMiddleware(dataDir));
 
   const { healthApp, settingsApp } = createHealthAndSettingsRoutes(db, dataDir);
   const { channelsApp, seriesApp, episodesApp } = createChannelSeriesEpisodeRoutes(db);
@@ -60,8 +68,8 @@ export function createApp(options?: CreateAppOptions): Hono {
   app.route('/api/bibles', biblesApp);
   app.route('/api/bible', bibleAliasApp);
   app.route('/api/workflows', createWorkflowRoutes(db));
-  app.route('/api/runs', createRunsRoutes(db, runner, sseHub));
-  app.route('/api/bridge', createBridgeRoutes(db, dataDir));
+  app.route('/api/runs', createRunsRoutes(db, runner, sseHub, dataDir));
+  app.route('/api/bridge', createBridgeRoutes(db, dataDir, runner, sseHub));
   app.route('/api/distribution', createDistributionRoutes(db, dataDir));
   app.route('/api/artifacts', artifactsApp);
   app.route('/api/media', artifactsApp);

@@ -9,11 +9,13 @@ import {
 } from '@shared/index';
 import { WorkflowRunner, mapRunRow } from '../engine/runner';
 import { RunSseHub } from '../engine/sse-hub';
+import { dispatchN8nCallbacksForRun } from '../services/n8n-callback-service';
 
 export function createRunsRoutes(
   db: DatabaseSync,
   runner: WorkflowRunner,
   sseHub: RunSseHub,
+  overrideDataDir?: string,
 ): Hono {
   const app = new Hono();
 
@@ -122,11 +124,16 @@ export function createRunsRoutes(
       const run = await runner.resumeRunNode(runId, parsed.data);
       const workflow = runner.loadWorkflow(run.workflowId);
       const nodeExecutions = runner.loadNodeExecutions(runId);
+      const n8nCallbacks = await dispatchN8nCallbacksForRun(db, runId, overrideDataDir, {
+        resumedNodeId: parsed.data.nodeId,
+        reviewer: parsed.data.reviewer,
+      });
       return c.json({
         run,
         workflow,
         nodeExecutions,
         pausedNodeIds: nodeExecutions.filter((n) => n.status === 'paused_human').map((n) => n.nodeId),
+        n8nCallbacks,
       });
     } catch (err) {
       return c.json({ error: err instanceof Error ? err.message : String(err) }, 400);

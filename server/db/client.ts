@@ -1,7 +1,9 @@
+import crypto from 'node:crypto';
 import fs from 'node:fs';
+import os from 'node:os';
 import path from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
-import type { ExecutionMode, MaskedSettingsResponse } from '@shared/index';
+import type { ExecutionMode, ExtensionArmedState, MaskedSettingsResponse } from '@shared/index';
 
 export interface LocalSecrets {
   geminiApiKey: string;
@@ -16,6 +18,9 @@ export interface LocalSecrets {
   maxConcurrency: number;
   vnWatermarkStrictMode: boolean;
   defaultExecutionMode: ExecutionMode;
+  extensionPairingToken: string;
+  pairedExtensionId: string | null;
+  allowedDownloadsDir: string;
 }
 
 export interface DataPaths {
@@ -24,6 +29,7 @@ export interface DataPaths {
   secretsPath: string;
   artifactsDir: string;
   watchFolderDir: string;
+  importsDir: string;
 }
 
 export function resolveDataPaths(overrideDataDir?: string): DataPaths {
@@ -32,12 +38,14 @@ export function resolveDataPaths(overrideDataDir?: string): DataPaths {
   );
   const artifactsDir = path.join(dataDir, 'artifacts');
   const watchFolderDir = path.join(dataDir, 'flow-inbox');
+  const importsDir = path.join(dataDir, 'imports');
   const dbPath = path.join(dataDir, 'flowforge.sqlite');
   const secretsPath = path.join(dataDir, 'secrets.local.json');
 
   fs.mkdirSync(dataDir, { recursive: true });
   fs.mkdirSync(artifactsDir, { recursive: true });
   fs.mkdirSync(watchFolderDir, { recursive: true });
+  fs.mkdirSync(importsDir, { recursive: true });
 
   return {
     dataDir,
@@ -45,6 +53,7 @@ export function resolveDataPaths(overrideDataDir?: string): DataPaths {
     secretsPath,
     artifactsDir,
     watchFolderDir,
+    importsDir,
   };
 }
 
@@ -106,8 +115,85 @@ export function closeDb(): void {
 }
 
 // ============================================================================
-// Secrets Persistence (data/secrets.local.json — strictly gitignored)
+// Live Extension Heartbeat State (Isolated per dataDir, 35s stale threshold)
 // ============================================================================
+
+export const EXTENSION_HEARTBEAT_STALE_MS = 35_000;
+
+export interface ExtensionLiveState {
+  extensionVersion: string | null;
+  activeTabUrl: string | null;
+  armedState: ExtensionArmedState | null;
+  lastSeenAt: string | null;
+  lastSeenMs: number | null;
+  extensionId: string | null;
+}
+
+const extensionLiveByDataDir = new Map<string, ExtensionLiveState>();
+
+function liveStateKey(overrideDataDir?: string): string {
+  const resolved = resolveDataPaths(overrideDataDir).dataDir;
+  return process.platform === 'win32' ? resolved.toLowerCase() : resolved;
+}
+
+export function getExtensionLiveState(overrideDataDir?: string): ExtensionLiveState {
+  return (
+    extensionLiveByDataDir.get(liveStateKey(overrideDataDir)) ?? {
+      extensionVersion: null,
+      activeTabUrl: null,
+      armedState: null,
+      lastSeenAt: null,
+      lastSeenMs: null,
+      extensionId: null,
+    }
+  );
+}
+
+export function recordExtensionHeartbeat(
+  update: {
+    extensionVersion?: string | null;
+    activeTabUrl?: string | null;
+    armedState?: ExtensionArmedState | null;
+    extensionId?: string | null;
+  },
+  overrideDataDir?: string,
+): ExtensionLiveState {
+  const key = liveStateKey(overrideDataDir);
+  const prev = getExtensionLiveState(overrideDataDir);
+  const nowMs = Date.now();
+  const next: ExtensionLiveState = {
+    extensionVersion: update.extensionVersion ?? prev.extensionVersion ?? '1.0.0',
+    activeTabUrl: update.activeTabUrl !== undefined ? update.activeTabUrl : prev.activeTabUrl,
+    armedState: update.armedState !== undefined ? update.armedState : prev.armedState,
+    lastSeenAt: new Date(nowMs).toISOString(),
+    lastSeenMs: nowMs,
+    extensionId: update.extensionId !== undefined ? update.extensionId : prev.extensionId,
+  };
+  extensionLiveByDataDir.set(key, next);
+  return next;
+}
+
+export function clearExtensionLiveState(overrideDataDir?: string): void {
+  extensionLiveByDataDir.delete(liveStateKey(overrideDataDir));
+}
+
+export function isExtensionConnected(overrideDataDir?: string): boolean {
+  const state = getExtensionLiveState(overrideDataDir);
+  if (state.lastSeenMs === null) return false;
+  return Date.now() - state.lastSeenMs <= EXTENSION_HEARTBEAT_STALE_MS;
+}
+
+// ============================================================================
+// Secrets Persistence (data/secrets.local.json — strictly gitignored, 0o600)
+// ============================================================================
+
+export function getDefaultDownloadsDir(): string {
+  return path.join(os.homedir(), 'Downloads');
+}
+
+export function generateExtensionPairingToken(): string {
+  return crypto.randomBytes(32).toString('hex');
+}
 
 export function maskSecret(secret: string | undefined | null): string | null {
   if (!secret) return null;
@@ -121,8 +207,18 @@ function isMaskedPlaceholder(value: string | undefined): boolean {
   return typeof value === 'string' && value.includes('••••');
 }
 
+function writeSecretsFile(secretsPath: string, data: LocalSecrets): void {
+  fs.writeFileSync(secretsPath, JSON.stringify(data, null, 2), {
+    encoding: 'utf-8',
+    mode: 0o600,
+  });
+}
+
 export function loadSecrets(overrideDataDir?: string): LocalSecrets {
   const paths = resolveDataPaths(overrideDataDir);
+  const defaultDownloadsDir =
+    process.env.FLOWFORGE_ALLOWED_DOWNLOADS_DIR?.trim() || getDefaultDownloadsDir();
+
   const envDefaults: LocalSecrets = {
     geminiApiKey: process.env.GEMINI_API_KEY ?? '',
     vertexApiKey: process.env.VERTEX_API_KEY ?? '',
@@ -136,38 +232,71 @@ export function loadSecrets(overrideDataDir?: string): LocalSecrets {
     maxConcurrency: Number(process.env.FLOWFORGE_MAX_CONCURRENCY ?? 4) || 4,
     vnWatermarkStrictMode: (process.env.FLOWFORGE_VN_WATERMARK_STRICT ?? 'true') !== 'false',
     defaultExecutionMode: 'dry_run',
+    extensionPairingToken: '',
+    pairedExtensionId: null,
+    allowedDownloadsDir: defaultDownloadsDir,
   };
 
-  if (!fs.existsSync(paths.secretsPath)) {
-    return envDefaults;
+  let parsed: Partial<LocalSecrets> = {};
+  let needsPersist = false;
+
+  if (fs.existsSync(paths.secretsPath)) {
+    try {
+      const raw = fs.readFileSync(paths.secretsPath, 'utf-8');
+      parsed = JSON.parse(raw) as Partial<LocalSecrets>;
+    } catch {
+      parsed = {};
+      needsPersist = true;
+    }
+  } else {
+    needsPersist = true;
   }
 
-  try {
-    const raw = fs.readFileSync(paths.secretsPath, 'utf-8');
-    const parsed = JSON.parse(raw) as Partial<LocalSecrets>;
-    return {
-      geminiApiKey: parsed.geminiApiKey || envDefaults.geminiApiKey,
-      vertexApiKey: parsed.vertexApiKey || envDefaults.vertexApiKey,
-      vertexProjectId: parsed.vertexProjectId ?? envDefaults.vertexProjectId,
-      vertexLocation: parsed.vertexLocation || envDefaults.vertexLocation,
-      youtubeAccessToken: parsed.youtubeAccessToken || envDefaults.youtubeAccessToken,
-      tiktokAccessToken: parsed.tiktokAccessToken || envDefaults.tiktokAccessToken,
-      igAccessToken: parsed.igAccessToken || envDefaults.igAccessToken,
-      postizWebhookUrl: parsed.postizWebhookUrl ?? envDefaults.postizWebhookUrl,
-      n8nWebhookUrl: parsed.n8nWebhookUrl ?? envDefaults.n8nWebhookUrl,
-      maxConcurrency:
-        typeof parsed.maxConcurrency === 'number'
-          ? Math.max(1, Math.min(8, Math.round(parsed.maxConcurrency)))
-          : envDefaults.maxConcurrency,
-      vnWatermarkStrictMode:
-        typeof parsed.vnWatermarkStrictMode === 'boolean'
-          ? parsed.vnWatermarkStrictMode
-          : envDefaults.vnWatermarkStrictMode,
-      defaultExecutionMode: parsed.defaultExecutionMode ?? envDefaults.defaultExecutionMode,
-    };
-  } catch {
-    return envDefaults;
+  let token = typeof parsed.extensionPairingToken === 'string' ? parsed.extensionPairingToken.trim() : '';
+  if (token.length < 32) {
+    token = generateExtensionPairingToken();
+    needsPersist = true;
   }
+
+  const loaded: LocalSecrets = {
+    geminiApiKey: parsed.geminiApiKey || envDefaults.geminiApiKey,
+    vertexApiKey: parsed.vertexApiKey || envDefaults.vertexApiKey,
+    vertexProjectId: parsed.vertexProjectId ?? envDefaults.vertexProjectId,
+    vertexLocation: parsed.vertexLocation || envDefaults.vertexLocation,
+    youtubeAccessToken: parsed.youtubeAccessToken || envDefaults.youtubeAccessToken,
+    tiktokAccessToken: parsed.tiktokAccessToken || envDefaults.tiktokAccessToken,
+    igAccessToken: parsed.igAccessToken || envDefaults.igAccessToken,
+    postizWebhookUrl: parsed.postizWebhookUrl ?? envDefaults.postizWebhookUrl,
+    n8nWebhookUrl: parsed.n8nWebhookUrl ?? envDefaults.n8nWebhookUrl,
+    maxConcurrency:
+      typeof parsed.maxConcurrency === 'number'
+        ? Math.max(1, Math.min(8, Math.round(parsed.maxConcurrency)))
+        : envDefaults.maxConcurrency,
+    vnWatermarkStrictMode:
+      typeof parsed.vnWatermarkStrictMode === 'boolean'
+        ? parsed.vnWatermarkStrictMode
+        : envDefaults.vnWatermarkStrictMode,
+    defaultExecutionMode: parsed.defaultExecutionMode ?? envDefaults.defaultExecutionMode,
+    extensionPairingToken: token,
+    pairedExtensionId:
+      typeof parsed.pairedExtensionId === 'string' && /^[a-p]{32}$/.test(parsed.pairedExtensionId)
+        ? parsed.pairedExtensionId
+        : null,
+    allowedDownloadsDir:
+      typeof parsed.allowedDownloadsDir === 'string' && parsed.allowedDownloadsDir.trim().length > 0
+        ? parsed.allowedDownloadsDir.trim()
+        : envDefaults.allowedDownloadsDir,
+  };
+
+  if (needsPersist) {
+    try {
+      writeSecretsFile(paths.secretsPath, loaded);
+    } catch {
+      // Ignore write error only if directory is read-only
+    }
+  }
+
+  return loaded;
 }
 
 export function saveSecrets(
@@ -219,19 +348,64 @@ export function saveSecrets(
         ? patch.vnWatermarkStrictMode
         : current.vnWatermarkStrictMode,
     defaultExecutionMode: patch.defaultExecutionMode ?? current.defaultExecutionMode,
+    // Keep pairing token untouched via generic settings update unless explicitly provided unmasked
+    extensionPairingToken:
+      patch.extensionPairingToken !== undefined &&
+      !isMaskedPlaceholder(patch.extensionPairingToken) &&
+      patch.extensionPairingToken.trim().length >= 32
+        ? patch.extensionPairingToken.trim()
+        : current.extensionPairingToken,
+    pairedExtensionId:
+      patch.pairedExtensionId !== undefined ? patch.pairedExtensionId : current.pairedExtensionId,
+    allowedDownloadsDir:
+      patch.allowedDownloadsDir !== undefined && patch.allowedDownloadsDir.trim().length > 0
+        ? patch.allowedDownloadsDir.trim()
+        : current.allowedDownloadsDir,
   };
 
-  fs.writeFileSync(paths.secretsPath, JSON.stringify(next, null, 2), {
-    encoding: 'utf-8',
-    mode: 0o600,
-  });
-
+  writeSecretsFile(paths.secretsPath, next);
   return next;
+}
+
+export function rotateExtensionPairingToken(overrideDataDir?: string): {
+  token: string;
+  tokenMasked: string;
+  pairedExtensionId: null;
+  rotatedAt: string;
+} {
+  const newToken = generateExtensionPairingToken();
+  saveSecrets(
+    {
+      extensionPairingToken: newToken,
+      pairedExtensionId: null,
+    },
+    overrideDataDir,
+  );
+  clearExtensionLiveState(overrideDataDir);
+  return {
+    token: newToken,
+    tokenMasked: maskSecret(newToken) ?? '••••••••',
+    pairedExtensionId: null,
+    rotatedAt: new Date().toISOString(),
+  };
+}
+
+export function unpairExtension(overrideDataDir?: string): {
+  pairedExtensionId: null;
+} {
+  saveSecrets({ pairedExtensionId: null }, overrideDataDir);
+  clearExtensionLiveState(overrideDataDir);
+  return { pairedExtensionId: null };
+}
+
+export function pinPairedExtensionId(extId: string, overrideDataDir?: string): LocalSecrets {
+  return saveSecrets({ pairedExtensionId: extId }, overrideDataDir);
 }
 
 export function getMaskedSettings(overrideDataDir?: string): MaskedSettingsResponse {
   const paths = resolveDataPaths(overrideDataDir);
   const secrets = loadSecrets(overrideDataDir);
+  const liveState = getExtensionLiveState(overrideDataDir);
   return {
     geminiApiKeyMasked: maskSecret(secrets.geminiApiKey),
     geminiApiConfigured: secrets.geminiApiKey.trim().length > 0,
@@ -250,5 +424,11 @@ export function getMaskedSettings(overrideDataDir?: string): MaskedSettingsRespo
     defaultExecutionMode: secrets.defaultExecutionMode,
     watchFolderPath: paths.watchFolderDir,
     dataDir: paths.dataDir,
+    // Strictly masked — NEVER return raw extensionPairingToken over GET/PUT /api/settings!
+    extensionPairingTokenMasked: maskSecret(secrets.extensionPairingToken),
+    pairedExtensionId: secrets.pairedExtensionId,
+    allowedDownloadsDir: secrets.allowedDownloadsDir,
+    extensionConnected: isExtensionConnected(overrideDataDir),
+    extensionLastSeenAt: liveState.lastSeenAt,
   };
 }

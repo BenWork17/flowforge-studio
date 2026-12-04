@@ -108,18 +108,29 @@ VERTEX_LOCATION=us-central1
 
 ---
 
-## 6. Hướng Dẫn Dùng Google Flow Companion Bridge & Import `n8n-workflow.json`
+## 6. Chrome MV3 Side-Panel Companion (30 Giây Cài Đặt), Flow Importer & n8n Wait-Webhook
 
-### Quy trình Google Flow Companion Bridge (`/bridge`)
-1. Chạy Case **C2** ở `/studio` — workflow sẽ tự lưu checkpoint vào SQLite WAL và tạm dừng tại node **`flow_bridge_handoff`** (an toàn kể cả khi bạn tắt và khởi động lại server).
-2. Vào màn hình **`/bridge`**, bấm tải **`FlowProductionPack.zip`** và copy nhanh prompt từng shot để thao tác thủ công tại `https://flow.google.com`.
-3. Thả file `.mp4` tải về vào thư mục **`data/flow-inbox/`** (hoặc tải trực tiếp / bấm **"Tạo clip mẫu bằng FFmpeg local"** để kiểm thử ngay không tốn credit).
-4. Xem ảnh **`last_frame.png`** trích xuất thật bằng FFmpeg, chấm Continuity Rubric 5 trục (hoặc bật Gemini Vision khi có `GEMINI_API_KEY`), rồi bấm **`Approve & Resume DAG`** để ghép **`MasterVideo.mp4`** phát trực tiếp tại `/distribution`.
+### Cài đặt nhanh Chrome MV3 Side-Panel Companion (`extension/` — 100% An Toàn ToS)
+Extension **FlowForge Companion** hoạt động hoàn toàn ở chế độ hỗ trợ thủ công (**KHÔNG** tự bấm nút Generate/Download, **KHÔNG** chạm CAPTCHA hay cookie, **KHÔNG** gọi API riêng tư):
+1. Khởi chạy FlowForge Studio (`pnpm dev` hoặc `pnpm start` trên `http://127.0.0.1:3001`).
+2. Mở Chrome → truy cập `chrome://extensions` → bật **Developer mode** → bấm **Load unpacked** → chọn thư mục **`d:\google-flow\extension`** (không cần build).
+3. Mở **`/settings`** trong FlowForge Studio → mục **Chrome Extension Pairing** → bấm **Reveal Token** để sao chép mã 256-bit `X-FlowForge-Ext-Token`.
+4. Mở Google Flow (`https://flow.google`, `https://flow.google.com` hoặc `https://labs.google/fx/tools/flow`), bấm biểu tượng **FlowForge Companion** trên thanh công cụ để mở Side Panel → dán Pairing Token → hệ thống tự ghim (`pairedExtensionId`) và hiển thị trạng thái **Connected**.
+5. Khi workflow tạm dừng tại node **Google Flow Operation Node**:
+   - Bấm **Fill Prompt into Flow** (hoặc fallback Copy → `Ctrl+V`), copy ảnh Ingredient / `last_frame.png` của shot trước.
+   - Bật **Arm Auto-Catch** trước khi tải video từ Google Flow — extension tự bắt file tải xong trong thư mục Downloads cho phép, gọi `/api/bridge/extension/auto-ingest` trích xuất `last_frame.png` + `ffprobe`, hỗ trợ **1-Click Undo**, **Reassign Shot**, **Approve** và **Resume DAG** ngay trong Side Panel.
 
-### Import `n8n-workflow.json` Theo Từng Case
+### Nhập clip Google Flow sẵn có (Takeout ZIP / Folder / Multi-Clip)
+- **Takeout ZIP (`POST /api/bridge/import/takeout-zip`):** Nhập trực tiếp gói `Takeout/Google Flow/` (≤ 250 MB, chống Zip-Slip/symlink/Zip-Bomb bằng `yauzl` streaming), tự động đọc `projects.json`, `scenes.json`, sidecar `*.json` + `ffprobe` + trích xuất `last_frame.png`.
+- **Multi-Clip / Browser Folder (`POST /api/bridge/import/upload-clips`):** Chọn nhiều file hoặc cả thư mục Windows bất kỳ bằng `<input webkitdirectory multiple />`.
+- **Allowlisted Local Folder (`POST /api/bridge/import/folder`):** Quét trực tiếp thư mục nằm trong vùng cho phép (`data/flow-inbox/`, `data/imports/`, hoặc `allowedDownloadsDir` đã cấu hình).
+
+### Vòng lặp n8n Wait-Webhook (`$execution.resumeUrl`) & Import `n8n-workflow.json`
 1. Mở một workflow bất kỳ ở `/studio` và bấm **Export n8n JSON** (hoặc gọi `GET /api/workflows/:id/export-n8n?download=1`).
-2. File JSON xuất ra chỉ chứa đúng **6–11 node** của Case đang mở, dùng UUID v4, `settings.executionOrder = "v1"`, nhánh 2 đầu `main: [[pass], [escalate]]` cho node `if`, kèm 2 **Sticky Notes** hướng dẫn re-bind credentials.
-3. **Lưu ý quan trọng về n8n Self-Hosted vs n8n Cloud:** Các bước chạy local FFmpeg (`n8n-nodes-base.executeCommand`) **chỉ hoạt động trên n8n Self-Hosted** có cài sẵn `ffmpeg` trong `PATH` (n8n Cloud không hỗ trợ node `executeCommand`; nếu dùng n8n Cloud hãy đổi các node này sang `HTTP Request` gọi về máy chủ FlowForge Studio cục bộ).
+2. File JSON xuất ra giữ đúng **`nodeCount + 2` Sticky Notes**, dùng UUID v4, `settings.executionOrder = "v1"`, nhánh 2 đầu `main: [[pass], [escalate]]` cho node `if`.
+3. Node `HTTP Request` ngay trước **`flow_bridge_handoff`** tự động gọi `POST http://127.0.0.1:3001/api/bridge/n8n/enqueue` kèm `={{ $execution.resumeUrl }}` và `={{ $execution.id }}`, còn node **`flow_bridge_handoff`** xuất thành `n8n-nodes-base.wait` (bỏ `options.webhookSuffix` để nhận callback trực tiếp từ `$execution.resumeUrl`; node `human_approval_gate` như `c4_director_cut` được giữ nguyên là Wait node).
+4. Khi bạn bấm **Approve & Resume** trên Chrome Side Panel hoặc `/bridge`, FlowForge Studio tự động POST danh sách take + `lastFrameUrl` về `n8nResumeUrl` (được bảo vệ SSRF chỉ cho phép loopback hoặc host `n8nWebhookUrl` đã cấu hình) để đánh thức luồng n8n chạy tiếp.
+5. **Lưu ý n8n Self-Hosted vs n8n Cloud:** Các bước chạy local FFmpeg (`n8n-nodes-base.executeCommand`) **chỉ hoạt động trên n8n Self-Hosted** có cài sẵn `ffmpeg` trong `PATH` (n8n Cloud không hỗ trợ node `executeCommand`).
 
 ---
 
@@ -127,8 +138,8 @@ VERTEX_LOCATION=us-central1
 
 ```powershell
 pnpm typecheck   # Kiểm tra TypeScript strict (tsc --noEmit) trên shared/, server/, client/, tests/
-pnpm test        # Chạy toàn bộ 5 bộ Vitest (24 tests: DAG WAL restart, 6 Cases + n8n, Veo/FTC validators, FFmpeg 9.0.2 thật, E2E Hono API)
+pnpm test        # Chạy toàn bộ 6 bộ Vitest (DAG WAL restart, 6 Cases + n8n, Veo/FTC validators, FFmpeg 9.0.2 thật, E2E Hono API, Extension Security + n8n Wait-Webhook + Takeout/Folder Importer)
 pnpm build       # Build Vite production bundle + kiểm tra TypeScript
 ```
 
-Toàn bộ dữ liệu runtime (`data/*.sqlite*`, `data/secrets.local.json`, `data/artifacts/`, `data/flow-inbox/`) đã được loại trừ an toàn trong `.gitignore`.
+Toàn bộ dữ liệu runtime (`data/*.sqlite*`, `data/secrets.local.json`, `data/artifacts/`, `data/flow-inbox/`, `data/imports/`) đã được loại trừ an toàn trong `.gitignore`.
