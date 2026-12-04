@@ -15,6 +15,7 @@ import {
   DistributionMetricsSchema,
   EpisodeSchema,
   EpisodeStateLedgerSchema,
+  FfprobeMetricsSchema,
   HookDiagnosisSchema,
   HumanAuditEntrySchema,
   NextEpisodeTuningSchema,
@@ -81,6 +82,12 @@ export const MaskedSettingsResponseSchema = z.object({
   defaultExecutionMode: ExecutionModeSchema,
   watchFolderPath: z.string(),
   dataDir: z.string(),
+  // Google Flow-First Chrome MV3 Companion Extension fields
+  extensionPairingTokenMasked: z.string().nullable().optional(),
+  pairedExtensionId: z.string().nullable().optional(),
+  allowedDownloadsDir: z.string().optional(),
+  extensionConnected: z.boolean().optional(),
+  extensionLastSeenAt: z.string().nullable().optional(),
 });
 export type MaskedSettingsResponse = z.infer<typeof MaskedSettingsResponseSchema>;
 
@@ -97,6 +104,7 @@ export const UpdateSettingsRequestSchema = z.object({
   maxConcurrency: z.number().int().min(1).max(8).optional(),
   vnWatermarkStrictMode: z.boolean().optional(),
   defaultExecutionMode: ExecutionModeSchema.optional(),
+  allowedDownloadsDir: z.string().optional(),
 });
 export type UpdateSettingsRequest = z.infer<typeof UpdateSettingsRequestSchema>;
 
@@ -424,6 +432,16 @@ export const RunDetailResponseSchema = z.object({
 });
 export type RunDetailResponse = z.infer<typeof RunDetailResponseSchema>;
 
+export const BridgeQueueIngredientSchema = z.object({
+  id: z.string(),
+  name: z.string(),
+  assetType: z.string(),
+  roleTag: z.string(),
+  previewUrl: z.string(),
+  promptToken: z.string(),
+});
+export type BridgeQueueIngredient = z.infer<typeof BridgeQueueIngredientSchema>;
+
 export const BridgeQueueItemSchema = z.object({
   runId: z.string(),
   workflowId: z.string(),
@@ -434,13 +452,206 @@ export const BridgeQueueItemSchema = z.object({
   episodeId: z.string().nullable(),
   episodeTitle: z.string().nullable(),
   pausedAt: z.string().nullable(),
+  flowMode: z.string().optional(),
+  flowQualityTier: z.string().optional(),
+  enginePreference: z.string().optional(),
+  n8nWaiting: z.boolean().optional(),
+  ingredients: z.array(BridgeQueueIngredientSchema).optional(),
   shots: z.array(
     ShotSchema.extend({
-      takes: z.array(RenderTakeSchema),
+      takes: z.array(
+        RenderTakeSchema.extend({
+          videoUrl: z.string().optional(),
+          lastFrameUrl: z.string().nullable().optional(),
+        }),
+      ),
+      previousLastFrameUrl: z.string().nullable().optional(),
     }),
   ),
 });
 export type BridgeQueueItem = z.infer<typeof BridgeQueueItemSchema>;
+
+// ============================================================================
+// Chrome MV3 Side-Panel Companion, n8n Wait-Webhook & Flow Importer Contracts
+// ============================================================================
+
+export const ExtensionArmedStateSchema = z.object({
+  armed: z.boolean(),
+  runId: z.string().nullable().optional(),
+  nodeId: z.string().nullable().optional(),
+  shotId: z.string().nullable().optional(),
+  shotCode: z.string().nullable().optional(),
+  armedAt: z.string().nullable().optional(),
+  armedExpiresAt: z.string().nullable().optional(),
+});
+export type ExtensionArmedState = z.infer<typeof ExtensionArmedStateSchema>;
+
+export const ExtensionStatusResponseSchema = z.object({
+  connected: z.boolean(),
+  stale: z.boolean(),
+  pairedExtensionId: z.string().nullable(),
+  extensionPairingTokenMasked: z.string().nullable(),
+  extensionVersion: z.string().nullable(),
+  activeTabUrl: z.string().nullable(),
+  lastSeenAt: z.string().nullable(),
+  armedState: ExtensionArmedStateSchema.nullable(),
+  allowedDownloadsDir: z.string(),
+  pendingQueueCount: z.number().int().min(0),
+});
+export type ExtensionStatusResponse = z.infer<typeof ExtensionStatusResponseSchema>;
+
+export const ExtensionTokenRevealResponseSchema = z.object({
+  token: z.string(),
+  tokenMasked: z.string(),
+  pairedExtensionId: z.string().nullable(),
+  rotatedAt: z.string().optional(),
+});
+export type ExtensionTokenRevealResponse = z.infer<typeof ExtensionTokenRevealResponseSchema>;
+
+export const ExtensionHeartbeatRequestSchema = z.object({
+  extensionVersion: z.string().default('1.0.0'),
+  activeTabUrl: z.string().nullable().optional(),
+  armedState: ExtensionArmedStateSchema.nullable().optional(),
+});
+export type ExtensionHeartbeatRequest = z.infer<typeof ExtensionHeartbeatRequestSchema>;
+
+export const ExtensionHeartbeatResponseSchema = z.object({
+  ok: z.boolean(),
+  pairedExtensionId: z.string().nullable(),
+  serverTime: z.string(),
+  pendingQueueCount: z.number().int().min(0),
+});
+export type ExtensionHeartbeatResponse = z.infer<typeof ExtensionHeartbeatResponseSchema>;
+
+export const ExtensionAutoIngestRequestSchema = z.object({
+  runId: z.string().min(1),
+  shotId: z.string().optional(),
+  filePath: z.string().min(1),
+  downloadId: z.union([z.number(), z.string()]).optional(),
+  sourceUrl: z.string().optional(),
+  mime: z.string().optional(),
+});
+export type ExtensionAutoIngestRequest = z.infer<typeof ExtensionAutoIngestRequestSchema>;
+
+export const ExtensionNextShotSummarySchema = z.object({
+  id: z.string(),
+  shotCode: z.string(),
+  shotIndex: z.number().int(),
+  operationMode: ShotOperationModeSchema,
+  aspectRatio: AspectRatioSchema,
+  durationSec: z.number(),
+  compiledPrompt: z.string(),
+});
+export type ExtensionNextShotSummary = z.infer<typeof ExtensionNextShotSummarySchema>;
+
+export const RenderTakeWithUrlsSchema = RenderTakeSchema.extend({
+  videoUrl: z.string(),
+  lastFrameUrl: z.string().nullable(),
+});
+export type RenderTakeWithUrls = z.infer<typeof RenderTakeWithUrlsSchema>;
+
+export const ExtensionAutoIngestResponseSchema = z.object({
+  take: RenderTakeWithUrlsSchema,
+  videoUrl: z.string(),
+  lastFrameUrl: z.string().nullable(),
+  metrics: FfprobeMetricsSchema,
+  shotId: z.string(),
+  shotCode: z.string(),
+  nextShot: ExtensionNextShotSummarySchema.nullable(),
+});
+export type ExtensionAutoIngestResponse = z.infer<typeof ExtensionAutoIngestResponseSchema>;
+
+export const UndoIngestResponseSchema = z.object({
+  undone: z.boolean(),
+  takeId: z.string(),
+  shotId: z.string(),
+  deletedFilePath: z.string().nullable(),
+  shotStatus: z.string(),
+});
+export type UndoIngestResponse = z.infer<typeof UndoIngestResponseSchema>;
+
+export const ReassignTakeRequestSchema = z.object({
+  targetShotId: z.string().min(1),
+});
+export type ReassignTakeRequest = z.infer<typeof ReassignTakeRequestSchema>;
+
+export const ReassignTakeResponseSchema = z.object({
+  reassigned: z.boolean(),
+  takeId: z.string(),
+  previousShotId: z.string(),
+  targetShotId: z.string(),
+  targetShotCode: z.string(),
+  take: RenderTakeWithUrlsSchema,
+});
+export type ReassignTakeResponse = z.infer<typeof ReassignTakeResponseSchema>;
+
+export const N8nEnqueueRequestSchema = z.object({
+  workflowId: z.string().optional(),
+  runId: z.string().optional(),
+  nodeId: z.string().optional(),
+  episodeId: z.string().optional(),
+  caseId: CaseIdSchema.optional(),
+  flowMode: z.string().optional(),
+  n8nExecutionId: z.string().min(1),
+  n8nResumeUrl: z.string().url(),
+  shots: z.array(z.record(z.unknown())).optional(),
+  metadata: z.record(z.unknown()).optional(),
+});
+export type N8nEnqueueRequest = z.infer<typeof N8nEnqueueRequestSchema>;
+
+export const N8nEnqueueResponseSchema = z.object({
+  ok: z.boolean(),
+  callbackId: z.string(),
+  runId: z.string(),
+  nodeId: z.string(),
+  n8nExecutionId: z.string(),
+  status: z.enum(['waiting', 'resumed', 'failed']),
+  bridgeUrl: z.string(),
+  createdAt: z.string(),
+});
+export type N8nEnqueueResponse = z.infer<typeof N8nEnqueueResponseSchema>;
+
+export const FlowImportedClipSummarySchema = z.object({
+  shotId: z.string(),
+  shotCode: z.string(),
+  takeId: z.string(),
+  filename: z.string(),
+  videoUrl: z.string(),
+  lastFrameUrl: z.string().nullable(),
+  durationSec: z.number(),
+  width: z.number().int(),
+  height: z.number().int(),
+  aspectRatio: AspectRatioSchema,
+  promptHydrated: z.boolean(),
+  compiledPrompt: z.string(),
+});
+export type FlowImportedClipSummary = z.infer<typeof FlowImportedClipSummarySchema>;
+
+export const FlowImportResponseSchema = z.object({
+  sourceType: z.enum(['takeout_zip', 'upload_clips', 'local_folder']),
+  seriesId: z.string(),
+  episodeId: z.string(),
+  episodeTitle: z.string(),
+  sceneId: z.string(),
+  importedClips: z.array(FlowImportedClipSummarySchema),
+  importedBibleAssetsCount: z.number().int().min(0),
+  skippedFiles: z.array(
+    z.object({
+      filename: z.string(),
+      reason: z.string(),
+    }),
+  ),
+  totalClipsImported: z.number().int().min(0),
+});
+export type FlowImportResponse = z.infer<typeof FlowImportResponseSchema>;
+
+export const FlowFolderImportRequestSchema = z.object({
+  folderPath: z.string().min(1),
+  seriesId: z.string().optional(),
+  episodeId: z.string().optional(),
+  createNewEpisodeTitle: z.string().optional(),
+});
+export type FlowFolderImportRequest = z.infer<typeof FlowFolderImportRequestSchema>;
 
 export const AuditTakeRequestSchema = z.object({
   manualScores: z

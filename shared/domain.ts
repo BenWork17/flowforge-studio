@@ -72,8 +72,40 @@ export const ShotOperationModeSchema = z.enum([
   'extend_video',
   'standalone_upscale',
   'center_safe_crop',
+  'flow_scenebuilder',
+  'flow_jump_to',
+  'flow_insert_remove',
+  'flow_camera_controls',
+  'flow_relighting',
 ]);
 export type ShotOperationMode = z.infer<typeof ShotOperationModeSchema>;
+
+export const FlowOperationModeSchema = z.enum([
+  'flow_t2v',
+  'flow_ingredients',
+  'flow_frames_matchcut',
+  'flow_extend_jumpto',
+  'flow_insert_remove',
+  'flow_scenebuilder',
+  'flow_pack_wait_inbox',
+  'proxy_draft_handoff',
+]);
+export type FlowOperationMode = z.infer<typeof FlowOperationModeSchema>;
+
+export const FlowQualityTierSchema = z.enum([
+  'veo_3_1_lite_720p',
+  'omni_1_2_360p_proxy',
+  'omni_1_2_720p',
+  'flow_upscale_1080p',
+  'flow_upscale_4k',
+]);
+export type FlowQualityTier = z.infer<typeof FlowQualityTierSchema>;
+
+export const EnginePreferenceSchema = z.enum([
+  'google_flow_extension',
+  'official_api_fallback',
+]);
+export type EnginePreference = z.infer<typeof EnginePreferenceSchema>;
 
 export const CameraMovementSchema = z.enum([
   'static',

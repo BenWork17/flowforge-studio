@@ -301,10 +301,33 @@ export function calculateSeriesEconomics(req: EconomicsRequest): SeriesEconomics
       costDelta1080pUsd: round2(totalVeo1080 - totalOmni1080),
     };
 
+    const flowPass1Credits = Math.round(
+      durationSec * PRICING_2026.flowCreditsConsumption.omni360pPerSec * rerollFactor,
+    );
+    const flowPass2Credits = Math.round(
+      selectedMasterSec * PRICING_2026.flowCreditsConsumption.omni720pPerSec * 1.0,
+    );
+    const flowC4TotalCredits = flowPass1Credits + flowPass2Credits;
+    const flowC4EffectiveUsd = round2((flowC4TotalCredits / 1000) * 19.99 + ttsCost + lyriaCost);
+
     paths.push(
       {
+        id: 'c4_flow_two_pass_credits',
+        label: 'Google Flow Two-Pass (Proxy 360p 1 cr/s → Flow Upscale 1080p/4K)',
+        track: 'flow_ui_bridge',
+        perEpisodeUsd: flowC4EffectiveUsd,
+        seriesTotalUsd: round2(flowC4EffectiveUsd * episodeCount),
+        flowCreditsPerEpisode: flowC4TotalCredits,
+        rerollMultiplierUsed: rerollFactor,
+        savingsVsNaiveVeo4kPct: calcSavings(flowC4EffectiveUsd),
+        vnCommercialClean: !targetMarketVietnam,
+        notes: targetMarketVietnam
+          ? 'Tối ưu duyệt nháp bằng Flow Credits (Free 50/day · Plus 200 · Pro 1,000 · Ultra 10k–25k/mo). Chuyển API Fallback ở Pha 2 nếu xuất Master thương mại sạch visible watermark tại VN.'
+          : 'Dựng nháp 360p trên Google Flow (1 cr/s) rồi Upscale 1080p/4K chỉ các shot chốt qua Director Cut.',
+      },
+      {
         id: 'c4_omni_standalone_upscale',
-        label: 'C4 Path 2A — Omni 360p Proxy + Standalone Upscaling 1080p (~1.0x)',
+        label: 'C4 Path 2A (API Fallback) — Omni 360p Proxy + Standalone Upscaling 1080p (~1.0x)',
         track: 'gemini_omni_api',
         perEpisodeUsd: totalOmni1080,
         seriesTotalUsd: round2(totalOmni1080 * episodeCount),
@@ -312,11 +335,11 @@ export function calculateSeriesEconomics(req: EconomicsRequest): SeriesEconomics
         rerollMultiplierUsed: 1.0,
         savingsVsNaiveVeo4kPct: calcSavings(totalOmni1080),
         vnCommercialClean: true,
-        notes: 'Giữ nguyên chuyển động gốc từ bản Proxy 360p, không tốn hệ số re-roll lại ở Pha 2.',
+        notes: 'Giữ nguyên chuyển động gốc từ bản Proxy 360p, không tốn hệ số re-roll lại ở Pha 2, sạch visible watermark VN.',
       },
       {
         id: 'c4_veo_cross_model_rerender',
-        label: 'C4 Path 2B — Omni 360p Proxy + Veo Std Cross-Model Re-render 1080p (1.5x)',
+        label: 'C4 Path 2B (API Fallback) — Omni 360p Proxy + Veo Std Cross-Model Re-render 1080p (1.5x)',
         track: 'vertex_veo_api',
         perEpisodeUsd: totalVeo1080,
         seriesTotalUsd: round2(totalVeo1080 * episodeCount),
@@ -324,14 +347,28 @@ export function calculateSeriesEconomics(req: EconomicsRequest): SeriesEconomics
         rerollMultiplierUsed: 1.5,
         savingsVsNaiveVeo4kPct: calcSavings(totalVeo1080),
         vnCommercialClean: true,
-        notes: 'Nhảy chéo model sang Veo Standard cần khóa Keyframe và tính đủ 1.5x re-roll Pha 2.',
+        notes: 'Nhảy chéo model sang Veo Standard cần khóa Keyframe và tính đủ 1.5x re-roll Pha 2, sạch visible watermark VN.',
       },
     );
   } else {
     paths.push(
       {
+        id: 'flow_ui_credits',
+        label: 'Google Flow UI — Flow Credits (Free 50/day · Plus 200 · Pro 1,000 · Ultra 10k–25k/mo)',
+        track: 'flow_ui_bridge',
+        perEpisodeUsd: flowCreditEffectiveUsd,
+        seriesTotalUsd: round2(flowCreditEffectiveUsd * episodeCount),
+        flowCreditsPerEpisode: flowCreditsPerEp,
+        rerollMultiplierUsed: rerollFactor,
+        savingsVsNaiveVeo4kPct: calcSavings(flowCreditEffectiveUsd),
+        vnCommercialClean: !targetMarketVietnam,
+        notes: targetMarketVietnam
+          ? 'Mặc định Google Flow-First qua Chrome Side-Panel. CẢNH BÁO VN: Flow UI có thể khóa visible watermark ngay cả Ultra 20x — chuyển Advanced Official API Fallback cho bản thương mại sạch watermark.'
+          : 'Mặc định Google Flow-First: 1-Click Fill Prompt + Armed Auto-Catch + SceneBuilder/Insert/Remove.',
+      },
+      {
         id: 'veo_lite_720p',
-        label: 'Vertex AI — Veo 3.1 Lite 720p ($0.05/s)',
+        label: 'Advanced Fallback (Vertex AI) — Veo 3.1 Lite 720p ($0.05/s)',
         track: 'vertex_veo_api',
         perEpisodeUsd: veoLitePerEp,
         seriesTotalUsd: round2(veoLitePerEp * episodeCount),
@@ -343,7 +380,7 @@ export function calculateSeriesEconomics(req: EconomicsRequest): SeriesEconomics
       },
       {
         id: 'omni_flash_720p',
-        label: 'Gemini Developer API — Omni 1.2 Flash 720p ($0.07/s)',
+        label: 'Advanced Fallback (AI Studio) — Omni 1.2 Flash 720p ($0.07/s)',
         track: 'gemini_omni_api',
         perEpisodeUsd: omni720pPerEp,
         seriesTotalUsd: round2(omni720pPerEp * episodeCount),
@@ -355,7 +392,7 @@ export function calculateSeriesEconomics(req: EconomicsRequest): SeriesEconomics
       },
       {
         id: 'veo_fast_1080p',
-        label: 'Vertex AI — Veo 3.1 Fast 1080p ($0.12/s)',
+        label: 'Advanced Fallback (Vertex AI) — Veo 3.1 Fast 1080p ($0.12/s)',
         track: 'vertex_veo_api',
         perEpisodeUsd: veoFast1080PerEp,
         seriesTotalUsd: round2(veoFast1080PerEp * episodeCount),
@@ -363,33 +400,13 @@ export function calculateSeriesEconomics(req: EconomicsRequest): SeriesEconomics
         rerollMultiplierUsed: rerollFactor,
         savingsVsNaiveVeo4kPct: calcSavings(veoFast1080PerEp),
         vnCommercialClean: true,
-        notes: 'Chất lượng 1080p cao, hỗ trợ First/Last Frame (C6) và Product Body sắc nét (C3).',
-      },
-      {
-        id: 'flow_ui_credits',
-        label: 'Google Flow UI (Gói AI Pro / Ultra Credits)',
-        track: 'flow_ui_bridge',
-        perEpisodeUsd: flowCreditEffectiveUsd,
-        seriesTotalUsd: round2(flowCreditEffectiveUsd * episodeCount),
-        flowCreditsPerEpisode: flowCreditsPerEp,
-        rerollMultiplierUsed: rerollFactor,
-        savingsVsNaiveVeo4kPct: calcSavings(flowCreditEffectiveUsd),
-        vnCommercialClean: !targetMarketVietnam,
-        notes: targetMarketVietnam
-          ? 'CẢNH BÁO VN: Flow UI có thể khóa visible watermark ngay cả Ultra 20x — chỉ nên dùng cho draft/previz.'
-          : 'Phù hợp thao tác thủ công Scenebuilder/Insert/Remove qua Flow Companion Bridge.',
+        notes: 'Chất lượng 1080p cao, hỗ trợ First/Last Frame (C6) và Product Body sắc nét (C3), sạch visible watermark VN.',
       },
     );
   }
 
   const recommendedPathId =
-    caseId === 'C4'
-      ? 'c4_omni_standalone_upscale'
-      : caseId === 'C1'
-        ? 'veo_lite_720p'
-        : caseId === 'C6'
-          ? 'veo_fast_1080p'
-          : 'omni_flash_720p';
+    caseId === 'C4' ? 'c4_flow_two_pass_credits' : 'flow_ui_credits';
 
   return {
     caseId,
