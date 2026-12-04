@@ -1187,7 +1187,31 @@ function renderWorkbench() {
     dom.shotPillsContainer.appendChild(pill);
   }
 
-  if (!shot) return;
+  if (!shot) {
+    dom.shotCodeTitle.textContent = 'Chưa có Shot';
+    dom.flowModeBadge.textContent = 'Trống';
+    dom.shotStatusBadge.textContent = 'Chờ tạo Shot';
+    dom.shotStatusBadge.className = 'badge badge-neutral';
+    dom.shotMetaChips.innerHTML = '';
+    renderArmedBox(run, null);
+    if (dom.toggleArmBtn) dom.toggleArmBtn.disabled = true;
+    dom.promptTextBox.textContent =
+      'Lượt chạy này chưa có Shot nào. Hãy thêm Shot tại /bridge hoặc tạo trọn bộ bằng AI Autopilot.';
+    dom.promptCharCount.textContent = '0 ký tự';
+    dom.negativePromptBox.textContent = '';
+    dom.negativePromptBox.classList.add('hidden');
+    dom.assetsStrip.innerHTML = '';
+    dom.assetsCountLabel.textContent = '0 ảnh';
+    const emptyAssets = document.createElement('div');
+    emptyAssets.className = 'assets-empty';
+    emptyAssets.textContent = 'Chưa có ảnh tham chiếu vì lượt chạy hiện tại chưa có Shot.';
+    dom.assetsStrip.appendChild(emptyAssets);
+    dom.shotTakesList.innerHTML = '';
+    dom.shotTakesSection.classList.add('hidden');
+    return;
+  }
+
+  if (dom.toggleArmBtn) dom.toggleArmBtn.disabled = false;
 
   // Active shot header + badges
   dom.shotCodeTitle.textContent = shot.shotCode;

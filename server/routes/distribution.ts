@@ -308,5 +308,23 @@ export function createDistributionRoutes(db: DatabaseSync, overrideDataDir?: str
     return c.json(res.json, res.status);
   });
 
+  // ---- Delete Distribution Job ----
+  const handleDeleteJob = (jobId: string) => {
+    const info = db.prepare('DELETE FROM distribution_jobs WHERE id = ?').run(jobId);
+    if (info.changes === 0) {
+      return { status: 404 as const, json: { error: `Distribution job "${jobId}" not found.` } };
+    }
+    return { status: 200 as const, json: { deleted: true, id: jobId } };
+  };
+
+  app.delete('/:id', (c) => {
+    const res = handleDeleteJob(c.req.param('id'));
+    return c.json(res.json, res.status);
+  });
+  app.delete('/jobs/:id', (c) => {
+    const res = handleDeleteJob(c.req.param('id'));
+    return c.json(res.json, res.status);
+  });
+
   return app;
 }

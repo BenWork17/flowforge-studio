@@ -38,11 +38,11 @@ export interface CreateAppOptions {
 export function createApp(options?: CreateAppOptions): Hono {
   const dataDir = resolveDataPaths(options?.dataDir).dataDir;
   const db = options?.db ?? getDb(dataDir);
+  // Load secrets first (generates 256-bit extensionPairingToken & reads persisted demoCleared flag)
+  const secrets = loadSecrets(dataDir);
   if (options?.autoSeed !== false) {
-    seedDatabase(db);
+    seedDatabase(db, { skipDemoSeed: secrets.demoCleared });
   }
-  // Ensure 256-bit extensionPairingToken is generated & persisted (0o600) on startup
-  loadSecrets(dataDir);
 
   const sseHub = options?.sseHub ?? globalSseHub;
   const runner = new WorkflowRunner(db, createDefaultExecutorRegistry(), sseHub, dataDir);
@@ -53,15 +53,15 @@ export function createApp(options?: CreateAppOptions): Hono {
   app.use('/api/*', createHostGuardMiddleware());
   app.use('/api/*', createStrictCorsMiddleware(dataDir));
 
-  const { healthApp, settingsApp } = createHealthAndSettingsRoutes(db, dataDir);
-  const { channelsApp, seriesApp, episodesApp } = createChannelSeriesEpisodeRoutes(db);
-  const { biblesApp, bibleAliasApp } = createBibleRoutes(db, dataDir);
+  const { healthApp, settingsApp } = createHealthAndSettingsRoutes(db, dataDir, sseHub);
+  const { channelsApp, seriesApp, episodesApp } = createChannelSeriesEpisodeRoutes(db, dataDir, sseHub);
+  const { biblesApp, bibleAliasApp } = createBibleRoutes(db, dataDir, sseHub);
   const artifactsApp = createArtifactsRoute(dataDir);
 
   app.route('/api/health', healthApp);
   app.route('/api/settings', settingsApp);
   app.route('/api/cases', createCasesRoutes(db, dataDir));
-  app.route('/api/ai', createAiRoutes(db, dataDir));
+  app.route('/api/ai', createAiRoutes(db, dataDir, { sseHub, runner }));
   app.route('/api/channels', channelsApp);
   app.route('/api/series', seriesApp);
   app.route('/api/episodes', episodesApp);

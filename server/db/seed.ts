@@ -25,13 +25,70 @@ export interface SeedSummary {
   };
 }
 
+export const DEMO_CHANNEL_IDS = ['ch_saigon_2099', 'ch_su_viet'] as const;
+export const DEMO_WORKFLOW_IDS = [
+  'wf_c1_suviet_doc',
+  'wf_c2_sg2099_drama',
+  'wf_c3_coffee_ugc',
+] as const;
+
+export interface ClearDemoResult {
+  deletedChannels: number;
+  deletedWorkflows: number;
+  remainingChannels: number;
+}
+
+/**
+ * Deletes ONLY seeded demo channels (`ch_saigon_2099`, `ch_su_viet`) and seeded demo
+ * workflows (`wf_c1_suviet_doc`, `wf_c2_sg2099_drama`, `wf_c3_coffee_ugc`) while
+ * preserving all user-created projects, channels, Visual Bibles, and workflows.
+ */
+export function clearDemoData(db: DatabaseSync): ClearDemoResult {
+  initializeSchema(db);
+  syncCaseBlueprints(db);
+
+  let deletedChannels = 0;
+  let deletedWorkflows = 0;
+
+  withTransaction(db, () => {
+    const delWf = db.prepare('DELETE FROM workflows WHERE id = ?');
+    for (const wfId of DEMO_WORKFLOW_IDS) {
+      deletedWorkflows += Number(delWf.run(wfId).changes ?? 0);
+    }
+
+    const delCh = db.prepare('DELETE FROM channels WHERE id = ?');
+    for (const chId of DEMO_CHANNEL_IDS) {
+      deletedChannels += Number(delCh.run(chId).changes ?? 0);
+    }
+  });
+
+  const remainingChannels = (
+    db.prepare('SELECT COUNT(*) AS count FROM channels').get() as { count: number }
+  ).count;
+
+  return {
+    deletedChannels,
+    deletedWorkflows,
+    remainingChannels,
+  };
+}
+
 export function seedDatabase(
   db: DatabaseSync,
-  options?: { forceReset?: boolean },
+  options?: { forceReset?: boolean; skipDemoSeed?: boolean },
 ): SeedSummary {
   initializeSchema(db);
 
   const forceReset = options?.forceReset ?? false;
+  if (!forceReset && options?.skipDemoSeed) {
+    syncCaseBlueprints(db);
+    return {
+      seeded: false,
+      resetPerformed: false,
+      counts: readCounts(db),
+    };
+  }
+
   const existingChannelCount = (
     db.prepare('SELECT COUNT(*) AS count FROM channels').get() as { count: number }
   ).count;
@@ -239,7 +296,7 @@ export function seedDatabase(
       'product_plate',
       'Cà Phê Phin Lạnh Đắk Lắk — Lon 250ml (C3 Locked Plate)',
       'LOCKED_PRODUCT_PLATE',
-      'Exact locked product from product_plate reference image, matte basalt aluminum 250ml cold-brew coffee can, preserve original packaging unmodified',
+      'Exact locked product from the reference image, matte basalt aluminum 250ml cold-brew coffee can, preserve original packaging unmodified',
       '',
       '',
       'none',
@@ -574,7 +631,7 @@ export function seedDatabase(
       audioDirective: 'Ambient tropical rain and distant metallic drone hum only; no spoken dialogue or lip movement',
       negativePrompt: 'lip sync, talking mouth, watermark, garbled text, morphing fingers',
       compiledPrompt:
-        '35mm anamorphic dolly_in shot of Vietnamese woman Linh in translucent rain parka with cyan LED trim holding glowing blue chip K-09, turning sharply in wet Neo-Saigon 2099 Kenh Te alley as red drone searchlight sweeps across rain puddles. Teal neon rim light, ambient rain SFX only, no spoken dialogue.',
+        '35mm anamorphic slow dolly-in shot of Vietnamese woman Linh in translucent rain parka with cyan LED trim holding glowing blue chip K-09, turning sharply in wet Neo-Saigon 2099 Kenh Te alley as red drone searchlight sweeps across rain puddles. Teal neon rim light, ambient rain SFX only, no spoken dialogue.',
       compiledAt: now,
     };
 
@@ -590,7 +647,7 @@ export function seedDatabase(
       audioDirective: 'Rain patter and crisp electronic EMP discharge sound effect only; no spoken dialogue',
       negativePrompt: 'lip sync, watermark, distorted hands, extra limbs',
       compiledPrompt:
-        '35mm anamorphic tilt_down shot of weathered Vietnamese man Khang in slate-grey leather trench coat with titanium right forearm dropping an EMP sphere into neon canal water in rain. Warm amber lanterns and brief electric blue pulse, ambient SFX only, no spoken dialogue.',
+        '35mm anamorphic smooth tilt-down shot of weathered Vietnamese man Khang in slate-grey leather trench coat with titanium right forearm dropping an EMP sphere into neon canal water in rain. Warm amber lanterns and brief electric blue pulse, ambient SFX only, no spoken dialogue.',
       compiledAt: now,
     };
 

@@ -11,7 +11,8 @@ import {
   saveSecrets,
   unpairExtension,
 } from '../db/client';
-import { seedDatabase } from '../db/seed';
+import { clearDemoData, seedDatabase } from '../db/seed';
+import type { RunSseHub } from '../engine/sse-hub';
 import {
   ExtensionSecurityError,
   assertLocalSensitiveRequest,
@@ -22,6 +23,7 @@ import { checkFfmpegHealth } from '../services/ffmpeg-service';
 export function createHealthAndSettingsRoutes(
   db: DatabaseSync,
   overrideDataDir?: string,
+  sseHub?: RunSseHub,
 ): { healthApp: Hono; settingsApp: Hono } {
   const healthApp = new Hono();
   const settingsApp = new Hono();
@@ -114,9 +116,39 @@ export function createHealthAndSettingsRoutes(
     return c.json({ ok: true, ...result });
   });
 
+  // Permanently clear seeded demo workspace (Sài Gòn 2099 & Sử Việt) while keeping user projects & API keys
+  settingsApp.post('/clear-demo', (c) => {
+    const guard = assertLocalSensitiveRequest(c);
+    if (!guard.ok) {
+      return c.json({ error: guard.error, code: guard.code }, guard.status);
+    }
+    const result = clearDemoData(db);
+    saveSecrets({ demoCleared: true }, overrideDataDir);
+    sseHub?.publishBridge({
+      type: 'queue_updated',
+      payload: { source: 'clear_demo', ...result },
+      timestamp: new Date().toISOString(),
+    });
+    return c.json({
+      ok: true,
+      demoCleared: true,
+      deletedChannels: result.deletedChannels,
+      deletedWorkflows: result.deletedWorkflows,
+      remainingChannels: result.remainingChannels,
+      message:
+        'Đã dọn sạch dữ liệu mẫu (Sài Gòn 2099 & Sử Việt). Dữ liệu dự án cá nhân và API keys được giữ nguyên.',
+    });
+  });
+
   settingsApp.post('/reset-seed', (c) => {
+    saveSecrets({ demoCleared: false }, overrideDataDir);
     const summary = seedDatabase(db, { forceReset: true });
-    return c.json({ ok: true, summary });
+    sseHub?.publishBridge({
+      type: 'queue_updated',
+      payload: { source: 'reset_seed' },
+      timestamp: new Date().toISOString(),
+    });
+    return c.json({ ok: true, demoCleared: false, summary });
   });
 
   return { healthApp, settingsApp };

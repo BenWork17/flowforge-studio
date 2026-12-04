@@ -5,17 +5,39 @@ import type { DatabaseSync } from 'node:sqlite';
 import { Hono } from 'hono';
 import {
   CreateBibleAssetRequestSchema,
+  CreateVisualBibleRequestSchema,
   PRICING_2026,
   SliceGridRequestSchema,
+  UpdateBibleAssetRequestSchema,
   type BibleAsset,
 } from '@shared/index';
 import { resolveDataPaths } from '../db/client';
+import type { RunSseHub } from '../engine/sse-hub';
 import {
   generateDemoContactSheetGrid,
   sanitizeSlug,
   sliceContactSheetGrid,
   toArtifactUrl,
 } from '../services/ffmpeg-service';
+
+const MAX_BIBLE_IMAGE_BYTES = 15 * 1024 * 1024; // 15 MB
+const ALLOWED_IMAGE_MIME_TYPES = new Set([
+  'image/png',
+  'image/jpeg',
+  'image/jpg',
+  'image/webp',
+  'image/gif',
+  'image/avif',
+]);
+const ALLOWED_IMAGE_EXTENSIONS = new Set(['.png', '.jpg', '.jpeg', '.webp', '.gif', '.avif']);
+const MIME_TO_EXT: Record<string, string> = {
+  'image/png': '.png',
+  'image/jpeg': '.jpg',
+  'image/jpg': '.jpg',
+  'image/webp': '.webp',
+  'image/gif': '.gif',
+  'image/avif': '.avif',
+};
 
 function safeJson<T>(raw: unknown, fallback: T): T {
   if (typeof raw !== 'string' || !raw.trim()) return fallback;
@@ -43,12 +65,24 @@ export function mapBibleAssetRow(row: Record<string, unknown>): BibleAsset {
   };
 }
 
-export function createBibleRoutes(db: DatabaseSync, overrideDataDir?: string): {
+export function createBibleRoutes(
+  db: DatabaseSync,
+  overrideDataDir?: string,
+  sseHub?: RunSseHub,
+): {
   biblesApp: Hono;
   bibleAliasApp: Hono;
 } {
   const biblesApp = new Hono();
   const bibleAliasApp = new Hono();
+
+  const emitBibleQueueUpdate = (source: string, payload: Record<string, unknown> = {}) => {
+    sseHub?.publishBridge({
+      type: 'queue_updated',
+      payload: { source, ...payload },
+      timestamp: new Date().toISOString(),
+    });
+  };
 
   // ---- List all bibles with nested assets ----
   biblesApp.get('/', (c) => {
@@ -82,6 +116,75 @@ export function createBibleRoutes(db: DatabaseSync, overrideDataDir?: string): {
         omniMaxRefs: PRICING_2026.geminiDeveloperApi.maxReferenceImages,
       },
     });
+  });
+
+  // ---- Create Visual Bible ----
+  biblesApp.post('/', async (c) => {
+    const body = await c.req.json().catch(() => ({}));
+    const parsed = CreateVisualBibleRequestSchema.safeParse(body);
+    if (!parsed.success) {
+      return c.json({ error: 'Invalid visual bible payload', details: parsed.error.flatten() }, 400);
+    }
+
+    const req = parsed.data;
+    const channel = db.prepare('SELECT id FROM channels WHERE id = ?').get(req.channelId);
+    if (!channel) {
+      return c.json({ error: `Channel "${req.channelId}" not found.` }, 404);
+    }
+
+    const id = `bible_${crypto.randomUUID().slice(0, 8)}`;
+    const now = new Date().toISOString();
+
+    db.prepare(
+      `INSERT INTO visual_bibles (
+        id, channel_id, name, style_token, lighting_lock, color_palette_json,
+        lens_grammar, audio_theme, negative_prompt_global, created_at, updated_at
+      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+    ).run(
+      id,
+      req.channelId,
+      req.name.trim(),
+      req.styleToken.trim(),
+      req.lightingLock,
+      JSON.stringify(req.colorPalette),
+      req.lensGrammar,
+      req.audioTheme,
+      req.negativePromptGlobal,
+      now,
+      now,
+    );
+
+    const row = db.prepare('SELECT * FROM visual_bibles WHERE id = ?').get(id) as Record<string, unknown>;
+    return c.json(
+      {
+        bible: {
+          id: String(row.id),
+          channelId: String(row.channel_id),
+          name: String(row.name),
+          styleToken: String(row.style_token),
+          lightingLock: String(row.lighting_lock ?? ''),
+          colorPalette: safeJson<string[]>(row.color_palette_json, []),
+          lensGrammar: String(row.lens_grammar ?? ''),
+          audioTheme: String(row.audio_theme ?? ''),
+          negativePromptGlobal: String(row.negative_prompt_global ?? ''),
+          createdAt: String(row.created_at),
+          updatedAt: String(row.updated_at),
+          assets: [],
+        },
+      },
+      201,
+    );
+  });
+
+  // ---- Delete Visual Bible ----
+  biblesApp.delete('/:id', (c) => {
+    const bibleId = c.req.param('id');
+    const info = db.prepare('DELETE FROM visual_bibles WHERE id = ?').run(bibleId);
+    if (info.changes === 0) {
+      return c.json({ error: `Visual Bible "${bibleId}" not found.` }, 404);
+    }
+    emitBibleQueueUpdate('bible_deleted', { bibleId });
+    return c.json({ deleted: true, id: bibleId });
   });
 
   // ---- Update Visual Bible ----
@@ -207,6 +310,7 @@ export function createBibleRoutes(db: DatabaseSync, overrideDataDir?: string): {
     ).run(grid.gridPath, previewUrl, gridLayout, assetId);
 
     const updated = db.prepare('SELECT * FROM bible_assets WHERE id = ?').get(assetId) as Record<string, unknown>;
+    emitBibleQueueUpdate('bible_demo_grid', { assetId, bibleId: String(row.bible_id) });
     return {
       status: 200,
       json: {
@@ -299,6 +403,7 @@ export function createBibleRoutes(db: DatabaseSync, overrideDataDir?: string): {
     }
 
     const parentRow = db.prepare('SELECT * FROM bible_assets WHERE id = ?').get(assetId) as Record<string, unknown>;
+    emitBibleQueueUpdate('bible_slice_grid', { assetId, bibleId: String(row.bible_id), tileCount: createdTiles.length });
     return {
       status: 200,
       json: {
@@ -311,22 +416,123 @@ export function createBibleRoutes(db: DatabaseSync, overrideDataDir?: string): {
     };
   };
 
-  const handleUploadAssetImage = async (
+  const handleUpdateAsset = (
     assetId: string,
-    file: File,
-  ): Promise<{ status: 200 | 404; json: Record<string, unknown> }> => {
+    body: unknown,
+  ): { status: 200 | 400 | 404; json: Record<string, unknown> } => {
     const row = db.prepare('SELECT * FROM bible_assets WHERE id = ?').get(assetId) as
       | Record<string, unknown>
       | undefined;
     if (!row) {
       return { status: 404, json: { error: `Bible asset "${assetId}" not found.` } };
     }
+
+    const parsed = UpdateBibleAssetRequestSchema.safeParse(body);
+    if (!parsed.success) {
+      return { status: 400, json: { error: 'Invalid bible asset update payload', details: parsed.error.flatten() } };
+    }
+
+    const req = parsed.data;
+    const prevMeta = safeJson<Record<string, unknown>>(row.lock_metadata_json, {
+      colorHexes: [],
+      packagingLocked: false,
+    });
+    const nextMeta: Record<string, unknown> = {
+      ...prevMeta,
+      ...(req.wardrobeLock !== undefined ? { wardrobeLock: req.wardrobeLock } : {}),
+      ...(req.packagingLocked !== undefined ? { packagingLocked: req.packagingLocked } : {}),
+      ...(req.brandLabelExactText !== undefined ? { brandLabelExactText: req.brandLabelExactText } : {}),
+    };
+
+    db.prepare(
+      `UPDATE bible_assets
+       SET asset_type = COALESCE(?, asset_type),
+           name = COALESCE(?, name),
+           role_tag = COALESCE(?, role_tag),
+           prompt_token = COALESCE(?, prompt_token),
+           grid_layout = COALESCE(?, grid_layout),
+           lock_metadata_json = ?
+       WHERE id = ?`,
+    ).run(
+      req.assetType ?? null,
+      req.name !== undefined ? req.name.trim() : null,
+      req.roleTag !== undefined ? req.roleTag : null,
+      req.promptToken !== undefined ? req.promptToken : null,
+      req.gridLayout ?? null,
+      JSON.stringify(nextMeta),
+      assetId,
+    );
+
+    const updated = db.prepare('SELECT * FROM bible_assets WHERE id = ?').get(assetId) as Record<string, unknown>;
+    emitBibleQueueUpdate('bible_asset_updated', { assetId, bibleId: String(row.bible_id) });
+    return { status: 200, json: { asset: mapBibleAssetRow(updated) } };
+  };
+
+  const handleUploadAssetImage = async (
+    assetId: string,
+    file: File,
+  ): Promise<{ status: 200 | 400 | 404 | 413; json: Record<string, unknown> }> => {
+    const row = db.prepare('SELECT * FROM bible_assets WHERE id = ?').get(assetId) as
+      | Record<string, unknown>
+      | undefined;
+    if (!row) {
+      return { status: 404, json: { error: `Bible asset "${assetId}" not found.` } };
+    }
+
+    const rawMime = (file.type || '').trim().toLowerCase();
+    const rawExt = path.extname(file.name || '').trim().toLowerCase();
+    const isMimeAllowed = ALLOWED_IMAGE_MIME_TYPES.has(rawMime);
+    const isExtAllowed = ALLOWED_IMAGE_EXTENSIONS.has(rawExt);
+
+    if (rawMime && rawMime !== 'application/octet-stream' && !isMimeAllowed) {
+      return {
+        status: 400,
+        json: {
+          error: `Unsupported image MIME type "${rawMime}". Allowed: PNG, JPEG, WebP, GIF, AVIF.`,
+          code: 'INVALID_IMAGE_MIME',
+        },
+      };
+    }
+    if (!isMimeAllowed && !isExtAllowed) {
+      return {
+        status: 400,
+        json: {
+          error: 'Only raster image files (.png, .jpg, .jpeg, .webp, .gif, .avif) are allowed.',
+          code: 'INVALID_IMAGE_EXTENSION',
+        },
+      };
+    }
+
+    if (file.size > MAX_BIBLE_IMAGE_BYTES) {
+      return {
+        status: 413,
+        json: {
+          error: `Image file exceeds maximum 15 MB limit (${Math.round(file.size / (1024 * 1024))} MB).`,
+          code: 'IMAGE_TOO_LARGE',
+        },
+      };
+    }
+
+    const buffer = Buffer.from(await file.arrayBuffer());
+    if (buffer.byteLength === 0) {
+      return { status: 400, json: { error: 'Uploaded image file is empty.', code: 'EMPTY_IMAGE' } };
+    }
+    if (buffer.byteLength > MAX_BIBLE_IMAGE_BYTES) {
+      return {
+        status: 413,
+        json: {
+          error: 'Image file exceeds maximum 15 MB limit.',
+          code: 'IMAGE_TOO_LARGE',
+        },
+      };
+    }
+
     const { artifactsDir } = resolveDataPaths(overrideDataDir);
     const outDir = path.join(artifactsDir, 'bible', sanitizeSlug(String(row.bible_id)));
     fs.mkdirSync(outDir, { recursive: true });
-    const ext = path.extname(file.name) || '.png';
-    const outPath = path.join(outDir, `${sanitizeSlug(assetId)}_${Date.now()}${ext}`);
-    fs.writeFileSync(outPath, Buffer.from(await file.arrayBuffer()));
+    const safeExt = isExtAllowed ? rawExt : (MIME_TO_EXT[rawMime] ?? '.png');
+    const outPath = path.join(outDir, `${sanitizeSlug(assetId)}_${Date.now()}${safeExt}`);
+    fs.writeFileSync(outPath, buffer);
     const previewUrl = toArtifactUrl(artifactsDir, outPath);
 
     db.prepare('UPDATE bible_assets SET file_path = ?, preview_url = ? WHERE id = ?').run(
@@ -335,6 +541,11 @@ export function createBibleRoutes(db: DatabaseSync, overrideDataDir?: string): {
       assetId,
     );
     const updated = db.prepare('SELECT * FROM bible_assets WHERE id = ?').get(assetId) as Record<string, unknown>;
+    emitBibleQueueUpdate('bible_asset_uploaded', {
+      assetId,
+      bibleId: String(row.bible_id),
+      previewUrl,
+    });
     return { status: 200, json: { asset: mapBibleAssetRow(updated) } };
   };
 
@@ -343,11 +554,17 @@ export function createBibleRoutes(db: DatabaseSync, overrideDataDir?: string): {
     if (info.changes === 0) {
       return { status: 404 as const, json: { error: `Bible asset "${assetId}" not found.` } };
     }
+    emitBibleQueueUpdate('bible_asset_deleted', { assetId });
     return { status: 200 as const, json: { deleted: true, id: assetId } };
   };
 
   // Mount under BOTH `/api/bibles/...` AND `/api/bible/...` for 100% FE compatibility
   for (const router of [biblesApp, bibleAliasApp]) {
+    router.patch('/assets/:id', async (c) => {
+      const body = await c.req.json().catch(() => ({}));
+      const res = handleUpdateAsset(c.req.param('id'), body);
+      return c.json(res.json, res.status);
+    });
     router.post('/assets/:id/demo-grid', async (c) => {
       const assetId = c.req.param('id');
       const body = (await c.req.json().catch(() => ({}))) as Record<string, unknown>;

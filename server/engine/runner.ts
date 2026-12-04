@@ -330,6 +330,7 @@ export class WorkflowRunner {
             workflow,
             node,
             validation.incomingEdges[node.id] ?? [],
+            validation.incomingEdges,
             execByNodeId,
             resumePayloads[node.id],
           ),
@@ -609,6 +610,7 @@ export class WorkflowRunner {
     workflow: WorkflowRecord,
     node: WorkflowNode,
     incomingEdges: Array<{ source: string }>,
+    allIncomingEdges: Record<string, Array<{ source: string }>>,
     execByNodeId: Map<string, NodeExecution>,
     resumePayload?: ResumeRunRequest,
   ): Promise<boolean> {
@@ -617,11 +619,32 @@ export class WorkflowRunner {
     const budgetCapUsd = node.retryPolicy?.budgetCapUsd ?? Number.POSITIVE_INFINITY;
     const backoffMs = Math.min(2000, node.retryPolicy?.backoffMs ?? 50);
 
+    // Merge completed transitive ancestor outputs into `upstreamOutputs` via reverse BFS.
+    // Direct incoming edges are inserted first so they always take precedence over older ancestors,
+    // while multi-hop nodes (e.g. shot_prompt_director after contact_sheet, compliance_packaging_gate)
+    // retain full access to bibleOut, scriptOut, audioOut, and triggerOut.
     const upstreamOutputs: Record<string, Record<string, unknown>> = {};
+    const visitedAncestors = new Set<string>([node.id]);
+    const bfsQueue: string[] = [];
+
     for (const edge of incomingEdges) {
-      const srcExec = execByNodeId.get(edge.source);
+      if (!visitedAncestors.has(edge.source)) {
+        visitedAncestors.add(edge.source);
+        bfsQueue.push(edge.source);
+      }
+    }
+
+    while (bfsQueue.length > 0) {
+      const ancestorId = bfsQueue.shift()!;
+      const srcExec = execByNodeId.get(ancestorId);
       if (srcExec && srcExec.status === 'completed' && srcExec.outputJson) {
-        upstreamOutputs[edge.source] = srcExec.outputJson;
+        upstreamOutputs[ancestorId] = srcExec.outputJson;
+      }
+      for (const parentEdge of allIncomingEdges[ancestorId] ?? []) {
+        if (!visitedAncestors.has(parentEdge.source)) {
+          visitedAncestors.add(parentEdge.source);
+          bfsQueue.push(parentEdge.source);
+        }
       }
     }
 

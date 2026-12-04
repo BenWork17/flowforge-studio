@@ -20,6 +20,7 @@ import {
   writeVietnameseSrt,
 } from '../../services/ffmpeg-service';
 import type { NodeExecutionContext, NodeExecutionResult } from '../types';
+import { resolveEffectiveRunContext } from './creative';
 
 /**
  * Node #11: postprod_ffmpeg_assembler
@@ -33,15 +34,15 @@ export async function executePostprodFfmpegAssembler(
   ctx: NodeExecutionContext,
 ): Promise<NodeExecutionResult> {
   const mode = String(ctx.node.config.mode ?? 'linear_timeline');
+  const eff = resolveEffectiveRunContext(ctx);
   const { artifactsDir } = resolveDataPaths(ctx.dataDir);
   const outDir = path.join(artifactsDir, 'runs', sanitizeSlug(ctx.run.id), sanitizeSlug(ctx.node.id));
   fs.mkdirSync(outDir, { recursive: true });
 
-  const aspectRatio: AspectRatio =
-    ctx.caseId === 'C1' || ctx.caseId === 'C4' || ctx.caseId === 'C6' ? '16:9' : '9:16';
+  const aspectRatio: AspectRatio = eff.aspectRatio;
 
-  // Collect all video clips from upstream nodes (and DB completed nodes in this run as fallback)
-  const upstreamClips = collectRunClips(ctx);
+  // Collect video clips from upstream nodes (preferring direct parents for linear/master modes)
+  const upstreamClips = collectRunClips(ctx, mode === 'cartesian_ugc_matrix');
   const artifacts: ExecutionArtifact[] = [];
   const ps1Invocations: Array<{ description: string; binary: string; args: string[] }> = [];
 
@@ -84,10 +85,33 @@ export async function executePostprodFfmpegAssembler(
       });
     }
 
+    // Dynamic Vietnamese SRT derived from upstream C3 splitter / productName (ZERO hardcoded coffee copy!)
+    const splitOut = Object.values(ctx.upstreamOutputs).find((o) => Array.isArray(o.hooks)) ?? {};
+    const productName = String(
+      splitOut.productName ??
+        ctx.launchParams.productName ??
+        eff.episode?.title ??
+        eff.series?.title ??
+        'Sản Phẩm Chính Hãng',
+    );
+    const firstHookText = String(
+      ((splitOut.hooks as Array<{ hookText?: string }> | undefined)?.[0]?.hookText) ||
+        `Cận cảnh 3 giây đầu cùng ${productName}.`,
+    );
+    const bodyNarration = String(
+      ((splitOut.lockedProductBody as { narration?: string } | undefined)?.narration) ||
+        `Giới thiệu trung thực ${productName}, giữ nguyên thiết kế nguyên bản. #Ad`,
+    );
+    const firstCtaText = String(
+      ((splitOut.ctas as Array<{ text?: string }> | undefined)?.[0]?.text) ||
+        `Xem chi tiết ưu đãi ${productName} ngay bên dưới. #Ad`,
+    );
+
     const srtPath = writeVietnameseSrt(
       [
-        { startSec: 0, endSec: 2, text: 'Mở nắp Cà Phê Phin Lạnh Đắk Lắk — 3 giây sẵn sàng.' },
-        { startSec: 2, endSec: 4.5, text: 'Chiết xuất Robusta rang mộc ủ lạnh, giữ nguyên hương vị. #Ad' },
+        { startSec: 0, endSec: 2, text: firstHookText },
+        { startSec: 2, endSec: 4.5, text: bodyNarration },
+        { startSec: 4.5, endSec: 6.5, text: firstCtaText },
       ],
       path.join(outDir, 'ugc_matrix_vi.srt'),
     );
@@ -99,10 +123,10 @@ export async function executePostprodFfmpegAssembler(
     });
 
     const masterVideoPath = variants[0]?.outputPath ?? safeBody.path;
-    persistEpisodeMaster(ctx, masterVideoPath, srtPath);
+    persistEpisodeMaster(ctx, eff.episodeId, masterVideoPath, srtPath);
 
     ctx.log(
-      `Assembled ${variants.length} real Cartesian UGC Matrix MP4 variant(s) (${safeHooks.length} hooks × 1 locked body × ${ctaPlaceholders.length} CTAs).`,
+      `Assembled ${variants.length} real Cartesian UGC Matrix MP4 variant(s) (${safeHooks.length} hooks × 1 locked body × ${ctaPlaceholders.length} CTAs) for "${productName}".`,
     );
 
     return {
@@ -158,21 +182,27 @@ export async function executePostprodFfmpegAssembler(
     url: masterUrl,
   });
 
-  // Vietnamese UTF-8 SRT generation
+  // Vietnamese UTF-8 SRT generation from dynamic script beats / episode script
   let srtPath: string | null = null;
   if (ctx.node.config.generateSrt !== false) {
-    const epId = ctx.run.episodeId ?? ctx.workflow.episodeId;
-    const ep = epId
-      ? (ctx.db.prepare('SELECT title, hook_text, script_text FROM episodes WHERE id = ?').get(epId) as
-          | { title?: string; hook_text?: string; script_text?: string }
-          | undefined)
-      : undefined;
-    const rawText = ep?.script_text || ep?.hook_text || `${ctx.caseId} FlowForge Studio Master`;
-    const sentences = rawText
-      .split(/(?<=[.!?])\s+/)
-      .map((s) => s.trim())
-      .filter(Boolean)
-      .slice(0, 4);
+    const scriptOut = Object.values(ctx.upstreamOutputs).find((o) => Array.isArray(o.beats)) ?? {};
+    const beatLines = Array.isArray(scriptOut.beats)
+      ? (scriptOut.beats as Array<{ narration?: string }>)
+          .map((b) => String(b.narration ?? '').trim())
+          .filter(Boolean)
+      : [];
+    const rawText =
+      String(eff.episode?.script_text ?? '').trim() ||
+      String(eff.episode?.hook_text ?? '').trim() ||
+      `${ctx.caseId} ${String(eff.episode?.title ?? 'FlowForge Studio Master')}`;
+    const sentences =
+      beatLines.length > 0
+        ? beatLines.slice(0, 8)
+        : rawText
+            .split(/(?<=[.!?])\s+/)
+            .map((s) => s.trim())
+            .filter(Boolean)
+            .slice(0, 8);
     const totalDur = Math.max(2, stitched.metrics.durationSec);
     const sliceDur = totalDur / Math.max(1, sentences.length);
     const cues = sentences.map((text, idx) => ({
@@ -205,7 +235,7 @@ export async function executePostprodFfmpegAssembler(
   }
 
   if (mode !== 'animatic_rough_cut') {
-    persistEpisodeMaster(ctx, stitched.outputPath, srtPath);
+    persistEpisodeMaster(ctx, eff.episodeId, stitched.outputPath, srtPath);
   }
 
   ctx.log(
@@ -236,8 +266,14 @@ export async function executePostprodFfmpegAssembler(
 export async function executeMultiChannelPublisher(
   ctx: NodeExecutionContext,
 ): Promise<NodeExecutionResult> {
-  const episodeId = ctx.run.episodeId ?? ctx.workflow.episodeId;
-  const channelId = ctx.workflow.channelId ?? 'ch_saigon_2099';
+  const eff = resolveEffectiveRunContext(ctx);
+  const episodeId = eff.episodeId;
+  const fallbackChannel = !eff.channelId
+    ? (ctx.db.prepare('SELECT id FROM channels ORDER BY created_at ASC LIMIT 1').get() as
+        | { id?: string }
+        | undefined)?.id ?? null
+    : null;
+  const channelId = eff.channelId ?? fallbackChannel;
   const now = new Date().toISOString();
 
   // Locate MasterVideo + SRT from run executions
@@ -294,10 +330,8 @@ export async function executeMultiChannelPublisher(
   let createdJobId: string | null = null;
   let stateCommitted = false;
 
-  if (episodeId) {
-    const ep = ctx.db
-      .prepare('SELECT * FROM episodes WHERE id = ?')
-      .get(episodeId) as Record<string, unknown> | undefined;
+  if (episodeId && channelId) {
+    const ep = eff.episode;
 
     if (ep) {
       const platform: PlatformType =
@@ -332,7 +366,9 @@ export async function executeMultiChannelPublisher(
           regionCode,
           `${String(ep.title)} (${ctx.caseId})`,
           String(ep.synopsis || ep.hook_text || 'FlowForge Studio release'),
-          JSON.stringify(ctx.caseId === 'C3' ? ['#Ad', '#FlowForge', '#ProductDemo'] : ['#FlowForge', `#Case${ctx.caseId}`]),
+          JSON.stringify(
+            ctx.caseId === 'C3' ? ['#Ad', '#FlowForge', '#ProductDemo'] : ['#FlowForge', `#Case${ctx.caseId}`],
+          ),
           String(ep.thumbnail_title || 'TẬP MỚI'),
           masterVideoPath || String(ep.master_video_path ?? ''),
           srtPath ?? (ep.srt_path ? String(ep.srt_path) : null),
@@ -369,13 +405,14 @@ export async function executeMultiChannelPublisher(
   }
 
   ctx.log(
-    `Queued distribution job "${createdJobId ?? 'standalone'}" with privacyStatus="private" (containsSyntheticMedia=true)${stateCommitted ? ' and committed State[N] for next episode' : ''}.`,
+    `Queued distribution job "${createdJobId ?? 'standalone'}" for channel "${channelId ?? 'none'}" with privacyStatus="private" (containsSyntheticMedia=true)${stateCommitted ? ' and committed State[N] for next episode' : ''}.`,
   );
 
   return {
     status: 'completed',
     output: {
       distributionJobId: createdJobId,
+      channelId,
       privacyStatus: 'private',
       stateCommitted,
       masterVideoPath,
@@ -387,6 +424,7 @@ export async function executeMultiChannelPublisher(
 // Helpers
 function collectRunClips(
   ctx: NodeExecutionContext,
+  collectAllBranches: boolean,
 ): Array<{ id: string; role: string; path: string }> {
   const found: Array<{ id: string; role: string; path: string }> = [];
   const seen = new Set<string>();
@@ -407,19 +445,35 @@ function collectRunClips(
     }
   };
 
-  for (const out of Object.values(ctx.upstreamOutputs)) {
-    scan(out);
+  // Prefer direct incoming edges first so C4 final master uses Pass 2 master clips, not Pass 1 proxies
+  const directParentIds = new Set(
+    ctx.workflow.graph.edges.filter((e) => e.target === ctx.node.id).map((e) => e.source),
+  );
+  for (const [nodeId, out] of Object.entries(ctx.upstreamOutputs)) {
+    if (directParentIds.has(nodeId)) {
+      scan(out);
+    }
   }
 
-  // Also scan earlier completed nodes in this run (e.g. when a Human Gate sat between generator and assembler)
+  if (found.length === 0 || collectAllBranches) {
+    for (const out of Object.values(ctx.upstreamOutputs)) {
+      scan(out);
+      if (!collectAllBranches && found.length > 0) {
+        break;
+      }
+    }
+  }
+
+  // Final fallback: scan completed nodes in DB
   if (found.length === 0) {
     const rows = ctx.db
-      .prepare("SELECT output_json FROM node_executions WHERE run_id = ? AND status = 'completed' ORDER BY rowid ASC")
+      .prepare("SELECT output_json FROM node_executions WHERE run_id = ? AND status = 'completed' ORDER BY rowid DESC")
       .all(ctx.run.id) as Array<{ output_json: string | null }>;
     for (const r of rows) {
       if (!r.output_json) continue;
       try {
         scan(JSON.parse(r.output_json) as Record<string, unknown>);
+        if (!collectAllBranches && found.length > 0) break;
       } catch {
         // ignore
       }
@@ -449,10 +503,10 @@ async function ensureFallbackClip(
 
 function persistEpisodeMaster(
   ctx: NodeExecutionContext,
+  epId: string | null,
   masterVideoPath: string,
   srtPath: string | null,
 ): void {
-  const epId = ctx.run.episodeId ?? ctx.workflow.episodeId;
   if (!epId) return;
   ctx.db
     .prepare(

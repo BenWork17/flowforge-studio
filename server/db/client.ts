@@ -21,6 +21,7 @@ export interface LocalSecrets {
   extensionPairingToken: string;
   pairedExtensionId: string | null;
   allowedDownloadsDir: string;
+  demoCleared: boolean;
 }
 
 export interface DataPaths {
@@ -231,10 +232,11 @@ export function loadSecrets(overrideDataDir?: string): LocalSecrets {
     n8nWebhookUrl: process.env.N8N_WEBHOOK_URL ?? '',
     maxConcurrency: Number(process.env.FLOWFORGE_MAX_CONCURRENCY ?? 4) || 4,
     vnWatermarkStrictMode: (process.env.FLOWFORGE_VN_WATERMARK_STRICT ?? 'true') !== 'false',
-    defaultExecutionMode: 'dry_run',
+    defaultExecutionMode: 'hybrid_flow_bridge',
     extensionPairingToken: '',
     pairedExtensionId: null,
     allowedDownloadsDir: defaultDownloadsDir,
+    demoCleared: false,
   };
 
   let parsed: Partial<LocalSecrets> = {};
@@ -286,6 +288,8 @@ export function loadSecrets(overrideDataDir?: string): LocalSecrets {
       typeof parsed.allowedDownloadsDir === 'string' && parsed.allowedDownloadsDir.trim().length > 0
         ? parsed.allowedDownloadsDir.trim()
         : envDefaults.allowedDownloadsDir,
+    demoCleared:
+      typeof parsed.demoCleared === 'boolean' ? parsed.demoCleared : envDefaults.demoCleared,
   };
 
   if (needsPersist) {
@@ -361,6 +365,8 @@ export function saveSecrets(
       patch.allowedDownloadsDir !== undefined && patch.allowedDownloadsDir.trim().length > 0
         ? patch.allowedDownloadsDir.trim()
         : current.allowedDownloadsDir,
+    demoCleared:
+      typeof patch.demoCleared === 'boolean' ? patch.demoCleared : current.demoCleared,
   };
 
   writeSecretsFile(paths.secretsPath, next);
@@ -430,5 +436,6 @@ export function getMaskedSettings(overrideDataDir?: string): MaskedSettingsRespo
     allowedDownloadsDir: secrets.allowedDownloadsDir,
     extensionConnected: isExtensionConnected(overrideDataDir),
     extensionLastSeenAt: liveState.lastSeenAt,
+    demoCleared: secrets.demoCleared,
   };
 }

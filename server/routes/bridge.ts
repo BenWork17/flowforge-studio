@@ -12,14 +12,21 @@ import {
   N8nEnqueueRequestSchema,
   ReassignTakeRequestSchema,
   ResumeRunRequestSchema,
+  UpdateShotRequestSchema,
+  audioModeToCleanDirection,
+  compileCleanFlowPrompt,
+  sanitizeFlowPrompt,
   type AspectRatio,
+  type AudioMode,
   type BridgeQueueIngredient,
   type BridgeQueueItem,
+  type CameraMovement,
   type CaseId,
   type ExtensionNextShotSummary,
   type ExtensionStatusResponse,
   type RenderTake,
   type Shot,
+  type ShotPromptDna,
   type WorkflowGraph,
 } from '@shared/index';
 import {
@@ -162,22 +169,50 @@ function buildBridgeQueue(db: DatabaseSync, overrideDataDir?: string): BridgeQue
     .prepare(
       `SELECT ne.run_id, ne.node_id, ne.node_type, ne.started_at,
               wr.workflow_id, wr.case_id, wr.episode_id,
-              w.name AS workflow_name, w.channel_id, w.graph_json,
-              e.title AS episode_title
+              w.name AS workflow_name, w.channel_id AS workflow_channel_id, w.graph_json,
+              e.title AS episode_title, e.series_id AS episode_series_id,
+              s.channel_id AS episode_channel_id, s.bible_id AS episode_bible_id
        FROM node_executions ne
        JOIN workflow_runs wr ON wr.id = ne.run_id
        JOIN workflows w ON w.id = wr.workflow_id
        LEFT JOIN episodes e ON e.id = wr.episode_id
+       LEFT JOIN series s ON s.id = e.series_id
        WHERE ne.status = 'paused_human'
        ORDER BY wr.updated_at DESC`,
     )
     .all() as Array<Record<string, unknown>>;
 
+  const assetTypePriority = (assetType: string): number => {
+    switch (assetType) {
+      case 'character':
+        return 0;
+      case 'product_plate':
+        return 1;
+      case 'location':
+        return 2;
+      case 'prop':
+        return 3;
+      case 'contact_sheet':
+        return 4;
+      case 'sliced_tile':
+        return 5;
+      default:
+        return 6;
+    }
+  };
+
   return pausedRows.map((r) => {
     const runId = String(r.run_id);
     const nodeId = String(r.node_id);
     const epId = r.episode_id ? String(r.episode_id) : null;
-    const channelId = r.channel_id ? String(r.channel_id) : null;
+    // Derive effective channel & bible from `episode.series_id -> series.channel_id` FIRST
+    // (fallback to workflow.channel_id ONLY when episode is null — zero cross-channel leakage!)
+    const effectiveChannelId = r.episode_channel_id
+      ? String(r.episode_channel_id)
+      : r.workflow_channel_id
+        ? String(r.workflow_channel_id)
+        : null;
+    const effectiveBibleId = r.episode_bible_id ? String(r.episode_bible_id) : null;
 
     const graph = safeJson<WorkflowGraph>(r.graph_json, { nodes: [], edges: [] });
     const nodeDef = graph.nodes.find((n) => n.id === nodeId);
@@ -200,28 +235,6 @@ function buildBridgeQueue(db: DatabaseSync, overrideDataDir?: string): BridgeQue
       .prepare("SELECT COUNT(*) AS c FROM n8n_bridge_callbacks WHERE run_id = ? AND status = 'waiting'")
       .get(runId) as { c: number };
 
-    const ingredients: BridgeQueueIngredient[] = channelId
-      ? (db
-          .prepare(
-            `SELECT ba.id, ba.name, ba.asset_type, ba.role_tag, ba.preview_url, ba.file_path, ba.prompt_token
-             FROM bible_assets ba
-             JOIN visual_bibles vb ON vb.id = ba.bible_id
-             WHERE vb.channel_id = ?
-             ORDER BY ba.created_at DESC
-             LIMIT 12`,
-          )
-          .all(channelId) as Array<Record<string, unknown>>).map((a) => ({
-          id: String(a.id),
-          name: String(a.name),
-          assetType: String(a.asset_type),
-          roleTag: String(a.role_tag ?? ''),
-          previewUrl:
-            String(a.preview_url || '') ||
-            (toArtifactUrlIfWithin(artifactsDir, a.file_path ? String(a.file_path) : null) ?? ''),
-          promptToken: String(a.prompt_token ?? ''),
-        }))
-      : [];
-
     const shotRows = epId
       ? (db
           .prepare('SELECT * FROM shots WHERE episode_id = ? ORDER BY shot_index ASC')
@@ -239,6 +252,84 @@ function buildBridgeQueue(db: DatabaseSync, overrideDataDir?: string): BridgeQue
       }
       return mapped;
     });
+
+    const referencedAssetIds = new Set<string>(shots.flatMap((s) => s.referenceAssetIds));
+
+    const candidateRows: Array<Record<string, unknown>> = effectiveBibleId
+      ? (db
+          .prepare(
+            `SELECT ba.id, ba.name, ba.asset_type, ba.role_tag, ba.preview_url, ba.file_path, ba.prompt_token, ba.created_at
+             FROM bible_assets ba
+             WHERE ba.bible_id = ?`,
+          )
+          .all(effectiveBibleId) as Array<Record<string, unknown>>)
+      : effectiveChannelId
+        ? (db
+            .prepare(
+              `SELECT ba.id, ba.name, ba.asset_type, ba.role_tag, ba.preview_url, ba.file_path, ba.prompt_token, ba.created_at
+               FROM bible_assets ba
+               JOIN visual_bibles vb ON vb.id = ba.bible_id
+               WHERE vb.channel_id = ?`,
+            )
+            .all(effectiveChannelId) as Array<Record<string, unknown>>)
+        : [];
+
+    // Ensure any explicitly referenced shot asset IDs are also present even if from a sibling bible on the same channel
+    const seenIds = new Set(candidateRows.map((a) => String(a.id)));
+    for (const refId of referencedAssetIds) {
+      if (seenIds.has(refId)) continue;
+      const refRow = db
+        .prepare(
+          `SELECT id, name, asset_type, role_tag, preview_url, file_path, prompt_token, created_at
+           FROM bible_assets WHERE id = ?`,
+        )
+        .get(refId) as Record<string, unknown> | undefined;
+      if (refRow) {
+        candidateRows.push(refRow);
+        seenIds.add(refId);
+      }
+    }
+
+    const ingredients: BridgeQueueIngredient[] = candidateRows
+      .map((a) => {
+        const filePath = String(a.file_path ?? '').trim();
+        const previewUrl =
+          String(a.preview_url ?? '').trim() ||
+          (toArtifactUrlIfWithin(artifactsDir, filePath || null) ?? '');
+        return {
+          id: String(a.id),
+          name: String(a.name),
+          assetType: String(a.asset_type),
+          roleTag: String(a.role_tag ?? ''),
+          previewUrl,
+          promptToken: String(a.prompt_token ?? ''),
+          hasRealImage: filePath.length > 0 || previewUrl.length > 0,
+          isReferenced: referencedAssetIds.has(String(a.id)),
+          createdAt: String(a.created_at ?? ''),
+        };
+      })
+      .sort((a, b) => {
+        // 1. Assets with real uploaded images FIRST (never evicted by imageless stubs or tiles!)
+        const imgDiff = (a.hasRealImage ? 0 : 1) - (b.hasRealImage ? 0 : 1);
+        if (imgDiff !== 0) return imgDiff;
+        // 2. Referenced shot assets before unreferenced assets
+        const refDiff = (a.isReferenced ? 0 : 1) - (b.isReferenced ? 0 : 1);
+        if (refDiff !== 0) return refDiff;
+        // 3. character / product_plate / location / prop before contact_sheet / sliced_tile
+        const typeDiff = assetTypePriority(a.assetType) - assetTypePriority(b.assetType);
+        if (typeDiff !== 0) return typeDiff;
+        // 4. Newest first
+        return b.createdAt.localeCompare(a.createdAt);
+      })
+      .slice(0, 24)
+      .map(({ id, name, assetType, roleTag, previewUrl, promptToken }) => ({
+        id,
+        name,
+        assetType,
+        roleTag,
+        previewUrl,
+        promptToken,
+      }));
 
     return {
       runId,
@@ -1204,6 +1295,172 @@ export function createBridgeRoutes(
       metrics: generated.metrics,
     };
   };
+
+  // ---- Edit & Delete Shot directly from Bridge QA (emits live SSE queue_updated!) ----
+  app.patch('/shots/:shotId', async (c) => {
+    const shotId = c.req.param('shotId');
+    const existing = db.prepare('SELECT * FROM shots WHERE id = ?').get(shotId) as
+      | Record<string, unknown>
+      | undefined;
+    if (!existing) {
+      return c.json({ error: `Shot "${shotId}" not found.` }, 404);
+    }
+
+    const body = await c.req.json().catch(() => ({}));
+    const parsed = UpdateShotRequestSchema.safeParse(body);
+    if (!parsed.success) {
+      return c.json({ error: 'Invalid shot update payload', details: parsed.error.flatten() }, 400);
+    }
+
+    const req = parsed.data;
+    const now = new Date().toISOString();
+    const prevDna = safeJson<ShotPromptDna>(existing.prompt_dna_json, {
+      subject: '',
+      action: '',
+      environment: '',
+      camera: 'dolly_in',
+      lighting: '',
+      styleToken: '',
+      audioDirective: '',
+      negativePrompt: '',
+      compiledPrompt: '',
+      compiledAt: now,
+    });
+
+    const nextCamera = (req.cameraMovement ?? String(existing.camera_movement)) as CameraMovement;
+    const nextAspect = (req.aspectRatio ?? String(existing.aspect_ratio)) as AspectRatio;
+    const nextAudioMode = (req.audioMode ?? String(existing.audio_mode)) as AudioMode;
+    const nextProductLocked =
+      req.productPlateLocked !== undefined
+        ? req.productPlateLocked
+        : Boolean(existing.product_plate_locked ?? 0);
+    const nextCenterSafe =
+      req.centerSafeFraming !== undefined
+        ? req.centerSafeFraming
+        : Boolean(existing.center_safe_framing ?? 1);
+
+    const nextSubject =
+      req.subject !== undefined ? sanitizeFlowPrompt(req.subject).replace(/\.$/, '') : prevDna.subject;
+    const nextAction =
+      req.action !== undefined ? sanitizeFlowPrompt(req.action).replace(/\.$/, '') : prevDna.action;
+    const nextEnvironment =
+      req.environment !== undefined
+        ? sanitizeFlowPrompt(req.environment).replace(/\.$/, '')
+        : prevDna.environment;
+    const nextLighting =
+      req.lighting !== undefined ? sanitizeFlowPrompt(req.lighting).replace(/\.$/, '') : prevDna.lighting;
+    const nextStyleToken =
+      req.styleToken !== undefined ? sanitizeFlowPrompt(req.styleToken) : prevDna.styleToken;
+    const nextAudioDirective =
+      req.audioDirective !== undefined
+        ? sanitizeFlowPrompt(req.audioDirective)
+        : req.audioMode !== undefined
+          ? audioModeToCleanDirection(nextAudioMode)
+          : prevDna.audioDirective;
+    const nextNegative = req.negativePrompt ?? prevDna.negativePrompt;
+
+    const structuralPromptChanged =
+      req.subject !== undefined ||
+      req.action !== undefined ||
+      req.environment !== undefined ||
+      req.lighting !== undefined ||
+      req.styleToken !== undefined;
+
+    const nextCompiledPrompt =
+      req.compiledPrompt !== undefined
+        ? sanitizeFlowPrompt(req.compiledPrompt)
+        : structuralPromptChanged
+          ? compileCleanFlowPrompt({
+              aspectRatio: nextAspect,
+              cameraMovement: nextCamera,
+              subject: nextSubject,
+              action: nextAction,
+              environment: nextEnvironment,
+              lighting: nextLighting,
+              styleToken: nextStyleToken,
+              audioMode: nextAudioMode,
+              audioDirective: nextAudioDirective,
+              productPlateLocked: nextProductLocked,
+              centerSafeFraming: nextCenterSafe,
+            })
+          : sanitizeFlowPrompt(prevDna.compiledPrompt);
+
+    const nextDna: ShotPromptDna = {
+      subject: nextSubject,
+      action: nextAction,
+      environment: nextEnvironment,
+      camera: nextCamera,
+      lighting: nextLighting,
+      styleToken: nextStyleToken,
+      audioDirective: nextAudioDirective,
+      negativePrompt: nextNegative,
+      compiledPrompt: nextCompiledPrompt,
+      compiledAt: now,
+    };
+
+    db.prepare(
+      `UPDATE shots
+       SET shot_code = COALESCE(?, shot_code),
+           shot_index = COALESCE(?, shot_index),
+           operation_mode = COALESCE(?, operation_mode),
+           model_id = COALESCE(?, model_id),
+           aspect_ratio = ?,
+           resolution = COALESCE(?, resolution),
+           duration_sec = COALESCE(?, duration_sec),
+           audio_mode = ?,
+           camera_movement = ?,
+           reference_asset_ids_json = COALESCE(?, reference_asset_ids_json),
+           center_safe_framing = ?,
+           product_plate_locked = ?,
+           prompt_dna_json = ?,
+           status = COALESCE(?, status)
+       WHERE id = ?`,
+    ).run(
+      req.shotCode !== undefined ? req.shotCode.trim() : null,
+      req.shotIndex ?? null,
+      req.operationMode ?? null,
+      req.modelId ?? null,
+      nextAspect,
+      req.resolution ?? null,
+      req.durationSec ?? null,
+      nextAudioMode,
+      nextCamera,
+      req.referenceAssetIds !== undefined ? JSON.stringify(req.referenceAssetIds) : null,
+      nextCenterSafe ? 1 : 0,
+      nextProductLocked ? 1 : 0,
+      JSON.stringify(nextDna),
+      req.status ?? null,
+      shotId,
+    );
+
+    const { artifactsDir } = resolveDataPaths(overrideDataDir);
+    const updatedRow = db.prepare('SELECT * FROM shots WHERE id = ?').get(shotId) as Record<string, unknown>;
+    sseHub?.publishBridge({
+      type: 'queue_updated',
+      shotId,
+      payload: { source: 'shot_updated', episodeId: String(existing.episode_id) },
+      timestamp: now,
+    });
+    return c.json({ shot: mapShotWithTakes(db, updatedRow, artifactsDir, null) });
+  });
+
+  app.delete('/shots/:shotId', (c) => {
+    const shotId = c.req.param('shotId');
+    const existing = db.prepare('SELECT id, episode_id FROM shots WHERE id = ?').get(shotId) as
+      | { id: string; episode_id: string }
+      | undefined;
+    if (!existing) {
+      return c.json({ error: `Shot "${shotId}" not found.` }, 404);
+    }
+    db.prepare('DELETE FROM shots WHERE id = ?').run(shotId);
+    sseHub?.publishBridge({
+      type: 'queue_updated',
+      shotId,
+      payload: { source: 'shot_deleted', episodeId: existing.episode_id },
+      timestamp: new Date().toISOString(),
+    });
+    return c.json({ deleted: true, id: shotId, episodeId: existing.episode_id });
+  });
 
   app.post('/shots/:shotId/generate-sample', async (c) => {
     try {

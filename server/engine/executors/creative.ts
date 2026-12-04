@@ -1,9 +1,14 @@
 import {
   PRICING_2026,
+  compileCleanFlowPrompt,
+  sanitizeFlowPrompt,
+  type AspectRatio,
+  type AudioMode,
   type EpisodeStateLedger,
   type NextEpisodeTuning,
 } from '@shared/index';
 import { calculateBeatBarGrid } from '../../services/ffmpeg-service';
+import { DualGoogleAiAdapter } from '../../services/gemini-adapter';
 import type { NodeExecutionContext, NodeExecutionResult } from '../types';
 
 function safeJson<T>(raw: unknown, fallback: T): T {
@@ -15,51 +20,177 @@ function safeJson<T>(raw: unknown, fallback: T): T {
   }
 }
 
+function asAspectRatio(raw: unknown): AspectRatio | null {
+  if (raw === '9:16' || raw === '16:9' || raw === '1:1') return raw;
+  return null;
+}
+
+function asAudioMode(raw: unknown): AudioMode | null {
+  if (
+    raw === 'voiceover_first' ||
+    raw === 'native_dialogue_hero' ||
+    raw === 'lyria_bpm_grid' ||
+    raw === 'silent_broll_music'
+  ) {
+    return raw;
+  }
+  return null;
+}
+
+export interface EffectiveRunContext {
+  episodeId: string | null;
+  episode: Record<string, unknown> | undefined;
+  seriesId: string | null;
+  series: Record<string, unknown> | undefined;
+  channelId: string | null;
+  channel: Record<string, unknown> | undefined;
+  bibleId: string | null;
+  bible: Record<string, unknown> | undefined;
+  bibleAssets: Array<Record<string, unknown>>;
+  aspectRatio: AspectRatio;
+  audioMode: AudioMode;
+  centerSafeFraming: boolean;
+}
+
 /**
- * Node #1: channel_series_trigger
+ * Always resolves `effectiveSeriesId`, `effectiveChannelId`, `effectiveBible`, and
+ * `effectiveAspectRatio` from `run.episodeId` FIRST (falling back to `workflow.*` only
+ * when `episodeId` is null). Eliminates cross-channel Visual Bible / Saigon 2099 leakage!
  */
-export async function executeChannelSeriesTrigger(
-  ctx: NodeExecutionContext,
-): Promise<NodeExecutionResult> {
-  const channel = ctx.workflow.channelId
-    ? (ctx.db.prepare('SELECT * FROM channels WHERE id = ?').get(ctx.workflow.channelId) as
-        | Record<string, unknown>
-        | undefined)
-    : undefined;
-  const series = ctx.workflow.seriesId
-    ? (ctx.db.prepare('SELECT * FROM series WHERE id = ?').get(ctx.workflow.seriesId) as
-        | Record<string, unknown>
-        | undefined)
-    : undefined;
-  const episodeId = ctx.run.episodeId ?? ctx.workflow.episodeId;
+export function resolveEffectiveRunContext(ctx: NodeExecutionContext): EffectiveRunContext {
+  const episodeId = ctx.run.episodeId ?? ctx.workflow.episodeId ?? null;
   const episode = episodeId
     ? (ctx.db.prepare('SELECT * FROM episodes WHERE id = ?').get(episodeId) as
         | Record<string, unknown>
         | undefined)
     : undefined;
 
-  const nextEpisodeTuning = series
-    ? safeJson<NextEpisodeTuning | null>(series.next_episode_tuning_json, null)
+  const seriesId = episode?.series_id
+    ? String(episode.series_id)
+    : (ctx.workflow.seriesId ?? null);
+  const series = seriesId
+    ? (ctx.db.prepare('SELECT * FROM series WHERE id = ?').get(seriesId) as
+        | Record<string, unknown>
+        | undefined)
+    : undefined;
+
+  const channelId = series?.channel_id
+    ? String(series.channel_id)
+    : (ctx.workflow.channelId ?? null);
+  const channel = channelId
+    ? (ctx.db.prepare('SELECT * FROM channels WHERE id = ?').get(channelId) as
+        | Record<string, unknown>
+        | undefined)
+    : undefined;
+
+  const bibleId = series?.bible_id
+    ? String(series.bible_id)
+    : channelId
+      ? ((
+          ctx.db
+            .prepare('SELECT id FROM visual_bibles WHERE channel_id = ? ORDER BY created_at ASC LIMIT 1')
+            .get(channelId) as { id?: string } | undefined
+        )?.id ?? null)
+      : null;
+
+  const bible = bibleId
+    ? (ctx.db.prepare('SELECT * FROM visual_bibles WHERE id = ?').get(bibleId) as
+        | Record<string, unknown>
+        | undefined)
+    : undefined;
+
+  const bibleAssets = bibleId
+    ? (ctx.db
+        .prepare(
+          `SELECT * FROM bible_assets
+           WHERE bible_id = ?
+           ORDER BY
+             CASE WHEN file_path != '' THEN 0 ELSE 1 END ASC,
+             CASE asset_type
+               WHEN 'character' THEN 0
+               WHEN 'product_plate' THEN 1
+               WHEN 'location' THEN 2
+               WHEN 'prop' THEN 3
+               ELSE 4
+             END ASC,
+             created_at ASC`,
+        )
+        .all(bibleId) as Array<Record<string, unknown>>)
+    : [];
+
+  const defaultCaseAspect: AspectRatio =
+    ctx.caseId === 'C1' || ctx.caseId === 'C4' || ctx.caseId === 'C6' ? '16:9' : '9:16';
+
+  const aspectRatio: AspectRatio =
+    asAspectRatio(ctx.launchParams.aspectRatio) ??
+    asAspectRatio(series?.aspect_ratio) ??
+    asAspectRatio(channel?.default_aspect_ratio) ??
+    defaultCaseAspect;
+
+  const defaultCaseAudio: AudioMode =
+    ctx.caseId === 'C6' ? 'lyria_bpm_grid' : 'voiceover_first';
+
+  const audioMode: AudioMode =
+    asAudioMode(ctx.launchParams.audioMode) ??
+    asAudioMode(series?.audio_mode) ??
+    defaultCaseAudio;
+
+  const centerSafeFraming =
+    ctx.launchParams.masterHasCenterSafe !== undefined
+      ? Boolean(ctx.launchParams.masterHasCenterSafe)
+      : ctx.launchParams.centerSafeFraming !== undefined
+        ? Boolean(ctx.launchParams.centerSafeFraming)
+        : series?.center_safe_framing !== undefined
+          ? Boolean(series.center_safe_framing)
+          : true;
+
+  return {
+    episodeId,
+    episode,
+    seriesId,
+    series,
+    channelId,
+    channel,
+    bibleId,
+    bible,
+    bibleAssets,
+    aspectRatio,
+    audioMode,
+    centerSafeFraming,
+  };
+}
+
+/**
+ * Node #1: channel_series_trigger
+ */
+export async function executeChannelSeriesTrigger(
+  ctx: NodeExecutionContext,
+): Promise<NodeExecutionResult> {
+  const eff = resolveEffectiveRunContext(ctx);
+  const nextEpisodeTuning = eff.series
+    ? safeJson<NextEpisodeTuning | null>(eff.series.next_episode_tuning_json, null)
     : null;
 
   ctx.log(
-    `Triggered Case ${ctx.caseId} (${ctx.executionMode}) for channel="${channel?.name ?? 'Default'}" episode="${episode?.title ?? 'Standalone'}".`,
+    `Triggered Case ${ctx.caseId} (${ctx.executionMode}) for channel="${eff.channel?.name ?? 'Default'}" episode="${eff.episode?.title ?? 'Standalone'}" (${eff.aspectRatio}).`,
   );
 
   return {
     status: 'completed',
     output: {
       caseId: ctx.caseId,
-      channelId: channel?.id ?? null,
-      channelName: channel?.name ?? 'FlowForge Channel',
-      seriesId: series?.id ?? null,
-      seriesTitle: series?.title ?? 'Untitled Series',
-      audioMode: String(series?.audio_mode ?? 'voiceover_first'),
-      aspectRatio: String(series?.aspect_ratio ?? channel?.default_aspect_ratio ?? '9:16'),
-      centerSafeFraming: Boolean(series?.center_safe_framing ?? 1),
-      episodeId: episode?.id ?? null,
-      episodeNumber: Number(episode?.episode_number ?? 1),
-      episodeTitle: String(episode?.title ?? ctx.launchParams.topic ?? ctx.launchParams.projectTitle ?? 'Tập Mới'),
+      channelId: eff.channelId,
+      channelName: String(eff.channel?.name ?? 'FlowForge Channel'),
+      seriesId: eff.seriesId,
+      seriesTitle: String(eff.series?.title ?? 'Untitled Series'),
+      audioMode: eff.audioMode,
+      aspectRatio: eff.aspectRatio,
+      centerSafeFraming: eff.centerSafeFraming,
+      episodeId: eff.episodeId,
+      episodeNumber: Number(eff.episode?.episode_number ?? 1),
+      episodeTitle: String(
+        eff.episode?.title ?? ctx.launchParams.topic ?? ctx.launchParams.projectTitle ?? 'Tập Mới',
+      ),
       nextEpisodeTuning,
       launchParams: ctx.launchParams,
     },
@@ -72,39 +203,8 @@ export async function executeChannelSeriesTrigger(
 export async function executeBibleStateLoader(
   ctx: NodeExecutionContext,
 ): Promise<NodeExecutionResult> {
-  const seriesId = ctx.workflow.seriesId;
-  const series = seriesId
-    ? (ctx.db.prepare('SELECT * FROM series WHERE id = ?').get(seriesId) as
-        | Record<string, unknown>
-        | undefined)
-    : undefined;
-
-  const bibleId = series?.bible_id
-    ? String(series.bible_id)
-    : (
-        ctx.db
-          .prepare('SELECT id FROM visual_bibles WHERE channel_id = ? LIMIT 1')
-          .get(ctx.workflow.channelId ?? '') as { id?: string } | undefined
-      )?.id;
-
-  const bible = bibleId
-    ? (ctx.db.prepare('SELECT * FROM visual_bibles WHERE id = ?').get(bibleId) as
-        | Record<string, unknown>
-        | undefined)
-    : undefined;
-
-  const assets = bibleId
-    ? (ctx.db
-        .prepare('SELECT * FROM bible_assets WHERE bible_id = ? ORDER BY created_at ASC')
-        .all(bibleId) as Array<Record<string, unknown>>)
-    : [];
-
-  const episodeId = ctx.run.episodeId ?? ctx.workflow.episodeId;
-  const episode = episodeId
-    ? (ctx.db.prepare('SELECT * FROM episodes WHERE id = ?').get(episodeId) as
-        | Record<string, unknown>
-        | undefined)
-    : undefined;
+  const eff = resolveEffectiveRunContext(ctx);
+  const { bible, bibleAssets: assets, episode } = eff;
 
   let stateIn = episode
     ? safeJson<EpisodeStateLedger | null>(episode.state_in_json, null)
@@ -140,17 +240,19 @@ export async function executeBibleStateLoader(
     status: 'completed',
     output: {
       bibleId: bible?.id ?? null,
-      bibleName: bible?.name ?? 'Default Visual Bible',
-      styleToken: String(bible?.style_token ?? '35mm cinematic realism'),
-      lightingLock: String(bible?.lighting_lock ?? 'balanced atmospheric key light'),
+      bibleName: String(bible?.name ?? 'Default Visual Bible'),
+      styleToken: sanitizeFlowPrompt(String(bible?.style_token ?? '35mm cinematic realism')),
+      lightingLock: sanitizeFlowPrompt(String(bible?.lighting_lock ?? 'balanced atmospheric key light')),
+      lensGrammar: sanitizeFlowPrompt(String(bible?.lens_grammar ?? '')),
       negativePromptGlobal: String(bible?.negative_prompt_global ?? 'watermark, blurry, morphing hands'),
       assets: assets.map((a) => ({
         id: String(a.id),
         name: String(a.name),
         assetType: String(a.asset_type),
-        roleTag: String(a.role_tag),
-        promptToken: String(a.prompt_token),
+        roleTag: String(a.role_tag ?? ''),
+        promptToken: sanitizeFlowPrompt(String(a.prompt_token ?? '')),
         filePath: String(a.file_path ?? ''),
+        previewUrl: String(a.preview_url ?? ''),
         lockMetadata: safeJson<Record<string, unknown>>(a.lock_metadata_json, {}),
       })),
       veoRefLimit: PRICING_2026.vertexAiGa.maxReferenceImages,
@@ -168,12 +270,8 @@ export async function executeStoryScriptAgent(
   ctx: NodeExecutionContext,
 ): Promise<NodeExecutionResult> {
   const mode = String(ctx.node.config.mode ?? 'serialized_drama_delta');
-  const episodeId = ctx.run.episodeId ?? ctx.workflow.episodeId;
-  const episode = episodeId
-    ? (ctx.db.prepare('SELECT * FROM episodes WHERE id = ?').get(episodeId) as
-        | Record<string, unknown>
-        | undefined)
-    : undefined;
+  const eff = resolveEffectiveRunContext(ctx);
+  const { episodeId, episode, series, bible, bibleAssets } = eff;
 
   const triggerOut = Object.values(ctx.upstreamOutputs).find((o) => 'episodeTitle' in o) ?? {};
   const bibleOut = Object.values(ctx.upstreamOutputs).find((o) => 'stateIn' in o) ?? {};
@@ -184,27 +282,43 @@ export async function executeStoryScriptAgent(
       ctx.launchParams.topic ??
       ctx.launchParams.projectTitle ??
       ctx.launchParams.productName ??
+      series?.title ??
       'Tập Sản Xuất Mới',
   );
   const existingScript = String(episode?.script_text ?? '');
   const existingHook = String(
-    episode?.hook_text ?? ctx.launchParams.episodeHook ?? `Ngay giây đầu tiên, ${title} đảo ngược mọi dự đoán.`,
+    (episode?.hook_text && String(episode.hook_text).trim()) ||
+      ctx.launchParams.episodeHook ||
+      `Ngay giây đầu tiên, ${title} đảo ngược mọi dự đoán.`,
   );
 
   // Case C3: Split into N Hooks + 1 Locked Honest Product Demo Body + M CTAs
+  // Dynamically derived from `productName` — ZERO hardcoded coffee brand strings!
   if (mode === 'ugc_cartesian_splitter' || ctx.caseId === 'C3') {
+    const productAsset = bibleAssets.find((a) => String(a.asset_type) === 'product_plate');
     const productName = String(
-      ctx.launchParams.productName ?? 'Cà Phê Phin Lạnh Đắk Lắk — Bản Lon 250ml',
+      (typeof ctx.launchParams.productName === 'string' && ctx.launchParams.productName.trim()) ||
+        (typeof ctx.launchParams.topic === 'string' && ctx.launchParams.topic.trim()) ||
+        (productAsset?.name ? String(productAsset.name) : '') ||
+        (episode?.title ? String(episode.title) : '') ||
+        (series?.title ? String(series.title) : '') ||
+        'Sản Phẩm Chủ Lực',
     );
-    const hookCount = Math.max(1, Math.min(8, Number(ctx.launchParams.hookCount ?? ctx.node.config.hookCount ?? 3)));
-    const ctaCount = Math.max(1, Math.min(4, Number(ctx.launchParams.ctaCount ?? ctx.node.config.ctaCount ?? 2)));
+    const hookCount = Math.max(
+      1,
+      Math.min(8, Number(ctx.launchParams.hookCount ?? ctx.node.config.hookCount ?? 3)),
+    );
+    const ctaCount = Math.max(
+      1,
+      Math.min(4, Number(ctx.launchParams.ctaCount ?? ctx.node.config.ctaCount ?? 2)),
+    );
 
     const hookAngles = [
-      `Mở nắp ${productName} trong 3 giây: lớp crema lạnh sánh ngay trên bàn làm việc.`,
-      `Cận cảnh đổ ${productName} qua đá viên: không cần chờ pha phin 15 phút.`,
-      `Góc cận bàn làm việc 2 giờ chiều: mở lon ${productName} giữ trọn vị rang mộc.`,
-      `So sánh thời gian pha chế: 15 phút chờ nhỏ giọt hay 3 giây bật nắp ${productName}.`,
-      `Ánh sáng studio cận bề mặt giọt sương lạnh phủ ngoài lon ${productName}.`,
+      `Cận cảnh 3 giây đầu với ${productName}: chi tiết thiết kế nổi bật ngay trên bàn làm việc.`,
+      `So sánh trực quan trước và sau khi đặt ${productName} vào không gian sử dụng hằng ngày.`,
+      `Góc quay cận bề mặt ${productName} dưới ánh sáng studio tự nhiên, sắc nét từng đường nét.`,
+      `Thao tác cầm nắm và sử dụng ${productName} gọn gàng chỉ trong vài giây đầu tiên.`,
+      `Mở hộp ${productName} trên nền bàn tối giản, phô bày trọn vẹn dáng vẻ nguyên bản.`,
     ];
 
     const hooks = Array.from({ length: hookCount }, (_, i) => ({
@@ -218,21 +332,33 @@ export async function executeStoryScriptAgent(
       id: `cta_${i + 1}`,
       text:
         i % 2 === 0
-          ? `Xem chi tiết thành phần & ưu đãi ${productName} ở giỏ hàng góc trái. #Ad`
-          : `Đặt thử combo 6 lon ${productName} giao nhanh hôm nay. #Ad`,
+          ? `Xem chi tiết thông số & ưu đãi chính hãng của ${productName} tại giỏ hàng góc trái. #Ad`
+          : `Đặt mua ${productName} chính hãng giao nhanh ngay hôm nay. #Ad`,
     }));
+
+    const cleanBodyPrompt = compileCleanFlowPrompt({
+      aspectRatio: eff.aspectRatio,
+      cameraMovement: 'dolly_in',
+      subject: productName,
+      action: 'clean honest studio showcase with smooth subtle light sweep keeping front packaging facing camera',
+      environment: 'minimalist modern studio tabletop with crisp natural reflections',
+      lighting: String(bible?.lighting_lock ?? 'soft directional studio key light with crisp rim highlights'),
+      styleToken: String(bible?.style_token ?? 'clean commercial macro cinematography, 85mm shallow depth of field'),
+      audioMode: 'voiceover_first',
+      productPlateLocked: true,
+      centerSafeFraming: eff.centerSafeFraming,
+    });
 
     const lockedProductBody = {
       id: 'locked_body_1',
       testimonialStyle: 'honest_product_demo',
-      narration: `Giới thiệu sản phẩm ${productName}: chiết xuất cà phê Robusta Đắk Lắk ủ lạnh, đóng lon tiện lợi, giữ nguyên hương vị rang mộc.`,
-      promptDirective:
-        'Exact locked product from product_plate reference image, preserve original packaging unmodified, slow dolly_in on condensation droplets, no rapid 360 spin',
+      narration: `Giới thiệu trung thực sản phẩm ${productName}: giữ nguyên thiết kế và bao bì chính hãng, tối ưu trải nghiệm sử dụng hằng ngày.`,
+      promptDirective: cleanBodyPrompt,
       durationSec: 3,
     };
 
     ctx.log(
-      `Split C3 UGC campaign into ${hooks.length} Hooks × 1 Locked Product Body (honest_product_demo) × ${ctas.length} CTAs = ${hooks.length * ctas.length} variants.`,
+      `Split C3 UGC campaign for "${productName}" into ${hooks.length} Hooks × 1 Locked Product Body (honest_product_demo) × ${ctas.length} CTAs = ${hooks.length * ctas.length} variants.`,
     );
 
     return {
@@ -250,25 +376,83 @@ export async function executeStoryScriptAgent(
     };
   }
 
-  // Standard / Serialized / Audio-First / Previz Script Generation
+  // Standard / Serialized / Audio-First / Previz Script Generation (up to 8 beats!)
+  const requestedBeats = Math.max(
+    3,
+    Math.min(8, Number(ctx.launchParams.shotCount ?? ctx.node.config.shotCount ?? 5) || 5),
+  );
+  const charNames = bibleAssets
+    .filter((a) => String(a.asset_type) === 'character')
+    .map((a) => String(a.name).split('—')[0]?.trim())
+    .filter((n): n is string => Boolean(n));
+  const leadName = charNames[0] ?? 'nhân vật chính';
+  const locAsset = bibleAssets.find((a) => String(a.asset_type) === 'location');
+  const locName = locAsset ? String(locAsset.name) : String(series?.title ?? title);
+
   const baseScript =
     existingScript.trim().length > 20
-      ? existingScript
-      : `${existingHook} Từng chi tiết trong ${title} mở ra manh mối mới dẫn thẳng tới cao trào cuối tập. ${
-          tuning ? `[Áp dụng Post-Mortem Tuning: ${tuning.hookPacingAdjustment}]` : ''
-        }`;
+      ? existingScript.trim()
+      : [
+          existingHook,
+          `Giữa bối cảnh ${locName}, ${leadName} đối mặt trực diện với bước ngoặt bất ngờ của "${title}".`,
+          series?.premise
+            ? String(series.premise).trim()
+            : `Mỗi chi tiết nhỏ trong "${title}" đẩy nhịp căng thẳng lên đỉnh điểm không thể lùi bước.`,
+          `Khoảnh khắc đối đầu quyết định mở ra manh mối cuối cùng dẫn thẳng sang tập tiếp theo.${
+            tuning ? ` (${tuning.hookPacingAdjustment})` : ''
+          }`,
+        ]
+          .filter(Boolean)
+          .join(' ');
 
   const sentences = baseScript
     .split(/(?<=[.!?])\s+/)
     .map((s) => s.trim())
     .filter(Boolean);
 
-  const beats = (sentences.length > 0 ? sentences : [baseScript]).slice(0, 4).map((text, idx) => ({
-    beatIndex: idx + 1,
-    shotCode: `E${String(triggerOut.episodeNumber ?? 1).padStart(2, '0')}-B${String(idx + 1).padStart(2, '0')}`,
-    narration: text,
-    estimatedDurationSec: Math.max(2, Math.min(6, Math.round((text.split(/\s+/).length / 2.3) * 10) / 10)),
-  }));
+  const epNum = Number(episode?.episode_number ?? triggerOut.episodeNumber ?? 1);
+  let beats = (sentences.length > 0 ? sentences : [baseScript])
+    .slice(0, Math.min(8, Math.max(requestedBeats, sentences.length)))
+    .map((text, idx) => ({
+      beatIndex: idx + 1,
+      shotCode: `E${String(epNum).padStart(2, '0')}-B${String(idx + 1).padStart(2, '0')}`,
+      narration: text,
+      visualHint: '',
+      estimatedDurationSec: Math.max(
+        2,
+        Math.min(8, Math.round((text.split(/\s+/).length / 2.3) * 10) / 10),
+      ),
+    }));
+
+  // Optional live Gemini enrichment when GEMINI_API_KEY is configured and mode is live/hybrid
+  const adapter = new DualGoogleAiAdapter(ctx.dataDir);
+  if (
+    ctx.executionMode !== 'dry_run' &&
+    !ctx.launchParams.preserveExistingShots &&
+    adapter.getCredentialStatus().hasGeminiApiKey
+  ) {
+    const liveRes = await adapter.generateJsonLive<{
+      beats?: Array<{ narration?: string; visualHint?: string; estimatedDurationSec?: number }>;
+    }>({
+      systemInstruction:
+        'You are a concise Vietnamese short-film story director. Return JSON with key "beats": array of objects {narration (Vietnamese), visualHint (vivid English cinematic visual action, zero snake_case tokens), estimatedDurationSec (number 3-8)}.',
+      prompt: `Break "${title}" (${ctx.caseId}, aspect ${eff.aspectRatio}, ${requestedBeats} beats) into vivid cinematic beats. Characters: ${charNames.join(', ') || 'Lead'}. Setting: ${locName}. Base script: ${baseScript}`,
+      temperature: 0.5,
+    });
+    if (liveRes.ok && Array.isArray(liveRes.data?.beats) && liveRes.data.beats.length > 0) {
+      beats = liveRes.data.beats.slice(0, 8).map((b, idx) => ({
+        beatIndex: idx + 1,
+        shotCode: `E${String(epNum).padStart(2, '0')}-B${String(idx + 1).padStart(2, '0')}`,
+        narration: String(b.narration ?? beats[idx]?.narration ?? baseScript).trim(),
+        visualHint: sanitizeFlowPrompt(String(b.visualHint ?? '')),
+        estimatedDurationSec: Math.max(
+          2,
+          Math.min(8, Number(b.estimatedDurationSec ?? beats[idx]?.estimatedDurationSec ?? 4)),
+        ),
+      }));
+      ctx.log(`Enriched ${beats.length} story beats via live Gemini (${liveRes.modelUsed}).`);
+    }
+  }
 
   const prevState = bibleOut.stateIn as EpisodeStateLedger | null | undefined;
   const nextEpNumber = Number(episode?.episode_number ?? (prevState?.episodeNumber ?? 0) + 1);
@@ -338,10 +522,19 @@ export async function executeAudioTtsBgmEngine(
   ctx: NodeExecutionContext,
 ): Promise<NodeExecutionResult> {
   const mode = String(ctx.node.config.mode ?? 'voiceover_first');
+  const eff = resolveEffectiveRunContext(ctx);
   const scriptOut = Object.values(ctx.upstreamOutputs).find((o) => Array.isArray(o.beats)) ?? {};
-  const beats = (scriptOut.beats as Array<{ beatIndex: number; narration: string; estimatedDurationSec: number }>) ?? [
-    { beatIndex: 1, narration: 'Mở đầu nhịp nhạc điện ảnh.', estimatedDurationSec: 3 },
-    { beatIndex: 2, narration: 'Cao trào chuyển cảnh theo phách.', estimatedDurationSec: 3 },
+  const epTitle = String(eff.episode?.title ?? ctx.launchParams.topic ?? 'Tập Mới');
+  const beats = (scriptOut.beats as Array<{
+    beatIndex: number;
+    shotCode?: string;
+    narration: string;
+    visualHint?: string;
+    estimatedDurationSec: number;
+  }>) ?? [
+    { beatIndex: 1, narration: `Mở đầu nhịp hình ảnh cho ${epTitle}.`, estimatedDurationSec: 3 },
+    { beatIndex: 2, narration: `Cao trào chuyển cảnh theo tiết tấu của ${epTitle}.`, estimatedDurationSec: 3 },
+    { beatIndex: 3, narration: `Cú chốt hình ảnh ấn tượng khép lại ${epTitle}.`, estimatedDurationSec: 3 },
   ];
 
   if (mode === 'lyria_bpm_grid' || ctx.caseId === 'C6') {

@@ -4,14 +4,25 @@ import { Hono } from 'hono';
 import {
   CreateChannelRequestSchema,
   CreateEpisodeRequestSchema,
+  CreateEpisodeShotRequestSchema,
   CreateSeriesRequestSchema,
   HumanAuditEntrySchema,
+  UpdateChannelRequestSchema,
+  UpdateSeriesRequestSchema,
+  audioModeToCleanDirection,
+  sanitizeFlowPrompt,
+  type AspectRatio,
   type ChannelTreeNode,
   type Episode,
   type EpisodeStateLedger,
+  type RenderTake,
+  type Shot,
+  type ShotPromptDna,
   type StateDiffEntry,
 } from '@shared/index';
-import { sanitizeSlug } from '../services/ffmpeg-service';
+import { resolveDataPaths } from '../db/client';
+import type { RunSseHub } from '../engine/sse-hub';
+import { sanitizeSlug, toArtifactUrlIfWithin } from '../services/ffmpeg-service';
 
 function safeJson<T>(raw: unknown, fallback: T): T {
   if (typeof raw !== 'string' || !raw.trim()) return fallback;
@@ -224,7 +235,11 @@ function computeStateDiff(
   return diffs;
 }
 
-export function createChannelSeriesEpisodeRoutes(db: DatabaseSync): {
+export function createChannelSeriesEpisodeRoutes(
+  db: DatabaseSync,
+  overrideDataDir?: string,
+  sseHub?: RunSseHub,
+): {
   channelsApp: Hono;
   seriesApp: Hono;
   episodesApp: Hono;
@@ -232,6 +247,81 @@ export function createChannelSeriesEpisodeRoutes(db: DatabaseSync): {
   const channelsApp = new Hono();
   const seriesApp = new Hono();
   const episodesApp = new Hono();
+
+  const mapShotWithTakesLocal = (
+    shotRow: Record<string, unknown>,
+    artifactsDir: string,
+    previousLastFrameUrl: string | null = null,
+  ): Shot & {
+    takes: Array<RenderTake & { videoUrl: string; lastFrameUrl: string | null }>;
+    previousLastFrameUrl: string | null;
+  } => {
+    const shotId = String(shotRow.id);
+    const takeRows = db
+      .prepare('SELECT * FROM render_takes WHERE shot_id = ? ORDER BY take_number ASC')
+      .all(shotId) as Array<Record<string, unknown>>;
+
+    return {
+      id: shotId,
+      sceneId: String(shotRow.scene_id),
+      episodeId: String(shotRow.episode_id),
+      shotCode: String(shotRow.shot_code),
+      shotIndex: Number(shotRow.shot_index),
+      operationMode: String(shotRow.operation_mode) as Shot['operationMode'],
+      modelId: String(shotRow.model_id) as Shot['modelId'],
+      aspectRatio: String(shotRow.aspect_ratio) as AspectRatio,
+      resolution: String(shotRow.resolution) as Shot['resolution'],
+      durationSec: Number(shotRow.duration_sec),
+      audioMode: String(shotRow.audio_mode) as Shot['audioMode'],
+      cameraMovement: String(shotRow.camera_movement) as Shot['cameraMovement'],
+      referenceAssetIds: safeJson<string[]>(shotRow.reference_asset_ids_json, []),
+      startFramePath: shotRow.start_frame_path ? String(shotRow.start_frame_path) : null,
+      endFramePath: shotRow.end_frame_path ? String(shotRow.end_frame_path) : null,
+      extendStepCount: Number(shotRow.extend_step_count ?? 0),
+      centerSafeFraming: Boolean(shotRow.center_safe_framing ?? 1),
+      productPlateLocked: Boolean(shotRow.product_plate_locked ?? 0),
+      promptDna: safeJson<ShotPromptDna>(shotRow.prompt_dna_json, {
+        subject: '',
+        action: '',
+        environment: '',
+        camera: 'dolly_in',
+        lighting: '',
+        styleToken: '',
+        audioDirective: '',
+        negativePrompt: '',
+        compiledPrompt: '',
+        compiledAt: '',
+      }),
+      status: String(shotRow.status) as Shot['status'],
+      selectedTakeId: shotRow.selected_take_id ? String(shotRow.selected_take_id) : null,
+      estimatedCostUsd: Number(shotRow.estimated_cost_usd ?? 0),
+      createdAt: String(shotRow.created_at),
+      takes: takeRows.map((t) => {
+        const fp = String(t.file_path ?? '');
+        const lf = t.last_frame_path ? String(t.last_frame_path) : null;
+        return {
+          id: String(t.id),
+          shotId: String(t.shot_id),
+          takeNumber: Number(t.take_number),
+          engineTrack: String(t.engine_track) as RenderTake['engineTrack'],
+          modelId: String(t.model_id) as RenderTake['modelId'],
+          resolution: String(t.resolution) as RenderTake['resolution'],
+          durationSec: Number(t.duration_sec),
+          filePath: fp,
+          lastFramePath: lf,
+          status: String(t.status) as RenderTake['status'],
+          visibleWatermarkRisk: Boolean(t.visible_watermark_risk),
+          estimatedCostUsd: Number(t.estimated_cost_usd ?? 0),
+          flowCreditsUsed: Number(t.flow_credits_used ?? 0),
+          auditReport: safeJson(t.audit_report_json, null),
+          createdAt: String(t.created_at),
+          videoUrl: toArtifactUrlIfWithin(artifactsDir, fp) ?? '',
+          lastFrameUrl: toArtifactUrlIfWithin(artifactsDir, lf),
+        };
+      }),
+      previousLastFrameUrl,
+    };
+  };
 
   // ---- Channels ----
   channelsApp.get('/', (c) => {
@@ -302,6 +392,63 @@ export function createChannelSeriesEpisodeRoutes(db: DatabaseSync): {
     return c.json({ channel: tree }, 201);
   });
 
+  channelsApp.patch('/:id', async (c) => {
+    const channelId = c.req.param('id');
+    const existing = db.prepare('SELECT id FROM channels WHERE id = ?').get(channelId);
+    if (!existing) {
+      return c.json({ error: `Channel "${channelId}" not found.` }, 404);
+    }
+    const body = await c.req.json().catch(() => ({}));
+    const parsed = UpdateChannelRequestSchema.safeParse(body);
+    if (!parsed.success) {
+      return c.json({ error: 'Invalid channel update payload', details: parsed.error.flatten() }, 400);
+    }
+    const req = parsed.data;
+    const now = new Date().toISOString();
+
+    db.prepare(
+      `UPDATE channels
+       SET name = COALESCE(?, name),
+           niche = COALESCE(?, niche),
+           language = COALESCE(?, language),
+           default_aspect_ratio = COALESCE(?, default_aspect_ratio),
+           default_case_id = COALESCE(?, default_case_id),
+           target_platform = COALESCE(?, target_platform),
+           weekly_cadence_target = COALESCE(?, weekly_cadence_target),
+           style_manifesto = COALESCE(?, style_manifesto),
+           updated_at = ?
+       WHERE id = ?`,
+    ).run(
+      req.name !== undefined ? req.name.trim() : null,
+      req.niche !== undefined ? req.niche.trim() : null,
+      req.language ?? null,
+      req.defaultAspectRatio ?? null,
+      req.defaultCaseId ?? null,
+      req.targetPlatform ?? null,
+      req.weeklyCadenceTarget ?? null,
+      req.styleManifesto ?? null,
+      now,
+      channelId,
+    );
+
+    const tree = buildChannelTree(db).find((ch) => ch.id === channelId);
+    return c.json({ channel: tree });
+  });
+
+  channelsApp.delete('/:id', (c) => {
+    const channelId = c.req.param('id');
+    const info = db.prepare('DELETE FROM channels WHERE id = ?').run(channelId);
+    if (info.changes === 0) {
+      return c.json({ error: `Channel "${channelId}" not found.` }, 404);
+    }
+    sseHub?.publishBridge({
+      type: 'queue_updated',
+      payload: { source: 'channel_deleted', channelId },
+      timestamp: new Date().toISOString(),
+    });
+    return c.json({ deleted: true, id: channelId });
+  });
+
   // ---- Series ----
   seriesApp.post('/', async (c) => {
     const body = await c.req.json().catch(() => ({}));
@@ -366,6 +513,88 @@ export function createChannelSeriesEpisodeRoutes(db: DatabaseSync): {
       },
       201,
     );
+  });
+
+  seriesApp.patch('/:id', async (c) => {
+    const seriesId = c.req.param('id');
+    const existing = db.prepare('SELECT * FROM series WHERE id = ?').get(seriesId) as
+      | Record<string, unknown>
+      | undefined;
+    if (!existing) {
+      return c.json({ error: `Series "${seriesId}" not found.` }, 404);
+    }
+    const body = await c.req.json().catch(() => ({}));
+    const parsed = UpdateSeriesRequestSchema.safeParse(body);
+    if (!parsed.success) {
+      return c.json({ error: 'Invalid series update payload', details: parsed.error.flatten() }, 400);
+    }
+    const req = parsed.data;
+    const now = new Date().toISOString();
+
+    db.prepare(
+      `UPDATE series
+       SET title = COALESCE(?, title),
+           premise = COALESCE(?, premise),
+           bible_id = ?,
+           audio_mode = COALESCE(?, audio_mode),
+           default_case_id = COALESCE(?, default_case_id),
+           aspect_ratio = COALESCE(?, aspect_ratio),
+           target_duration_sec = COALESCE(?, target_duration_sec),
+           center_safe_framing = COALESCE(?, center_safe_framing),
+           updated_at = ?
+       WHERE id = ?`,
+    ).run(
+      req.title !== undefined ? req.title.trim() : null,
+      req.premise ?? null,
+      req.bibleId !== undefined ? req.bibleId : (existing.bible_id ? String(existing.bible_id) : null),
+      req.audioMode ?? null,
+      req.defaultCaseId ?? null,
+      req.aspectRatio ?? null,
+      req.targetDurationSec ?? null,
+      req.centerSafeFraming !== undefined ? (req.centerSafeFraming ? 1 : 0) : null,
+      now,
+      seriesId,
+    );
+
+    const row = db.prepare('SELECT * FROM series WHERE id = ?').get(seriesId) as Record<string, unknown>;
+    const episodes = (
+      db.prepare('SELECT * FROM episodes WHERE series_id = ? ORDER BY episode_number ASC').all(seriesId) as Array<
+        Record<string, unknown>
+      >
+    ).map(mapEpisodeRow);
+
+    return c.json({
+      series: {
+        id: String(row.id),
+        channelId: String(row.channel_id),
+        bibleId: row.bible_id ? String(row.bible_id) : null,
+        title: String(row.title),
+        premise: String(row.premise ?? ''),
+        audioMode: String(row.audio_mode),
+        defaultCaseId: String(row.default_case_id),
+        aspectRatio: String(row.aspect_ratio),
+        targetDurationSec: Number(row.target_duration_sec),
+        centerSafeFraming: Boolean(row.center_safe_framing),
+        nextEpisodeTuning: safeJson(row.next_episode_tuning_json, null),
+        createdAt: String(row.created_at),
+        updatedAt: String(row.updated_at),
+        episodes,
+      },
+    });
+  });
+
+  seriesApp.delete('/:id', (c) => {
+    const seriesId = c.req.param('id');
+    const info = db.prepare('DELETE FROM series WHERE id = ?').run(seriesId);
+    if (info.changes === 0) {
+      return c.json({ error: `Series "${seriesId}" not found.` }, 404);
+    }
+    sseHub?.publishBridge({
+      type: 'queue_updated',
+      payload: { source: 'series_deleted', seriesId },
+      timestamp: new Date().toISOString(),
+    });
+    return c.json({ deleted: true, id: seriesId });
   });
 
   // ---- Episodes ----
@@ -479,6 +708,142 @@ export function createChannelSeriesEpisodeRoutes(db: DatabaseSync): {
 
     const updated = db.prepare('SELECT * FROM episodes WHERE id = ?').get(epId) as Record<string, unknown>;
     return c.json({ episode: mapEpisodeRow(updated) });
+  });
+
+  episodesApp.delete('/:id', (c) => {
+    const epId = c.req.param('id');
+    const info = db.prepare('DELETE FROM episodes WHERE id = ?').run(epId);
+    if (info.changes === 0) {
+      return c.json({ error: `Episode "${epId}" not found.` }, 404);
+    }
+    sseHub?.publishBridge({
+      type: 'queue_updated',
+      payload: { source: 'episode_deleted', episodeId: epId },
+      timestamp: new Date().toISOString(),
+    });
+    return c.json({ deleted: true, id: epId });
+  });
+
+  episodesApp.get('/:id/shots', (c) => {
+    const epId = c.req.param('id');
+    const ep = db.prepare('SELECT id FROM episodes WHERE id = ?').get(epId);
+    if (!ep) {
+      return c.json({ error: `Episode "${epId}" not found.` }, 404);
+    }
+    const { artifactsDir } = resolveDataPaths(overrideDataDir);
+    const shotRows = db
+      .prepare('SELECT * FROM shots WHERE episode_id = ? ORDER BY shot_index ASC')
+      .all(epId) as Array<Record<string, unknown>>;
+
+    let rollingPrevLastFrameUrl: string | null = null;
+    const shots = shotRows.map((s) => {
+      const mapped = mapShotWithTakesLocal(s, artifactsDir, rollingPrevLastFrameUrl);
+      const selectedTake =
+        mapped.takes.find((t) => t.id === mapped.selectedTakeId) ??
+        mapped.takes[mapped.takes.length - 1];
+      if (selectedTake?.lastFrameUrl) {
+        rollingPrevLastFrameUrl = selectedTake.lastFrameUrl;
+      }
+      return mapped;
+    });
+
+    return c.json({ episodeId: epId, shots });
+  });
+
+  episodesApp.post('/:id/shots', async (c) => {
+    const epId = c.req.param('id');
+    const ep = db.prepare('SELECT * FROM episodes WHERE id = ?').get(epId) as
+      | Record<string, unknown>
+      | undefined;
+    if (!ep) {
+      return c.json({ error: `Episode "${epId}" not found.` }, 404);
+    }
+
+    const body = await c.req.json().catch(() => ({}));
+    const parsed = CreateEpisodeShotRequestSchema.safeParse(body);
+    if (!parsed.success) {
+      return c.json({ error: 'Invalid shot payload', details: parsed.error.flatten() }, 400);
+    }
+
+    const req = parsed.data;
+    const now = new Date().toISOString();
+
+    let sceneId = (
+      db
+        .prepare('SELECT id FROM scenes WHERE episode_id = ? ORDER BY scene_number ASC LIMIT 1')
+        .get(epId) as { id?: string } | undefined
+    )?.id;
+
+    if (!sceneId) {
+      sceneId = `scene_${crypto.randomUUID().slice(0, 10)}`;
+      db.prepare(
+        `INSERT INTO scenes (id, episode_id, scene_number, location_asset_id, time_of_day, mood, summary, narration_text, duration_sec)
+         VALUES (?, ?, 1, NULL, 'cinematic', 'dramatic', ?, '', 24)`,
+      ).run(sceneId, epId, String(ep.title ?? 'Scene 1'));
+    }
+
+    const maxIdxRow = db
+      .prepare('SELECT COALESCE(MAX(shot_index), -1) AS maxIdx FROM shots WHERE episode_id = ?')
+      .get(epId) as { maxIdx: number };
+    const shotIndex = req.shotIndex ?? maxIdxRow.maxIdx + 1;
+    const shotCode =
+      req.shotCode?.trim() ||
+      `E${String(ep.episode_number ?? 1).padStart(2, '0')}-SH${String(shotIndex + 1).padStart(2, '0')}`;
+    const shotId = `shot_${crypto.randomUUID().slice(0, 10)}`;
+
+    const cleanCompiled = sanitizeFlowPrompt(req.compiledPrompt);
+    const promptDna: ShotPromptDna = {
+      subject: sanitizeFlowPrompt(req.subject).replace(/\.$/, ''),
+      action: sanitizeFlowPrompt(req.action).replace(/\.$/, ''),
+      environment: sanitizeFlowPrompt(req.environment).replace(/\.$/, ''),
+      camera: req.cameraMovement,
+      lighting: sanitizeFlowPrompt(req.lighting).replace(/\.$/, ''),
+      styleToken: sanitizeFlowPrompt(req.styleToken),
+      audioDirective: req.audioDirective
+        ? sanitizeFlowPrompt(req.audioDirective)
+        : audioModeToCleanDirection(req.audioMode),
+      negativePrompt: req.negativePrompt,
+      compiledPrompt: cleanCompiled,
+      compiledAt: now,
+    };
+
+    db.prepare(
+      `INSERT INTO shots (
+        id, scene_id, episode_id, shot_code, shot_index, operation_mode, model_id,
+        aspect_ratio, resolution, duration_sec, audio_mode, camera_movement,
+        reference_asset_ids_json, start_frame_path, end_frame_path, extend_step_count,
+        center_safe_framing, product_plate_locked, prompt_dna_json, status,
+        selected_take_id, estimated_cost_usd, created_at
+      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NULL, NULL, 0, ?, ?, ?, 'awaiting_flow_bridge', NULL, 0.35, ?)`,
+    ).run(
+      shotId,
+      sceneId,
+      epId,
+      shotCode,
+      shotIndex,
+      req.operationMode,
+      req.modelId,
+      req.aspectRatio,
+      req.resolution,
+      req.durationSec,
+      req.audioMode,
+      req.cameraMovement,
+      JSON.stringify(req.referenceAssetIds),
+      req.centerSafeFraming ? 1 : 0,
+      req.productPlateLocked ? 1 : 0,
+      JSON.stringify(promptDna),
+      now,
+    );
+
+    const { artifactsDir } = resolveDataPaths(overrideDataDir);
+    const createdRow = db.prepare('SELECT * FROM shots WHERE id = ?').get(shotId) as Record<string, unknown>;
+    sseHub?.publishBridge({
+      type: 'queue_updated',
+      shotId,
+      payload: { source: 'shot_created', episodeId: epId },
+      timestamp: now,
+    });
+    return c.json({ shot: mapShotWithTakesLocal(createdRow, artifactsDir, null) }, 201);
   });
 
   episodesApp.get('/:id/state-diff', (c) => {

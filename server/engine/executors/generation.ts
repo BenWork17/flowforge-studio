@@ -2,6 +2,9 @@ import crypto from 'node:crypto';
 import path from 'node:path';
 import {
   PRICING_2026,
+  audioModeToCleanDirection,
+  compileCleanFlowPrompt,
+  sanitizeFlowPrompt,
   validateShotParameters,
   type AspectRatio,
   type AudioMode,
@@ -12,7 +15,7 @@ import {
   type ShotPromptDna,
   type VideoModelId,
 } from '@shared/index';
-import { resolveDataPaths } from '../../db/client';
+import { resolveDataPaths, withTransaction } from '../../db/client';
 import {
   generateDemoContactSheetGrid,
   generateSampleTake,
@@ -23,6 +26,113 @@ import {
 } from '../../services/ffmpeg-service';
 import { DualGoogleAiAdapter } from '../../services/gemini-adapter';
 import type { NodeExecutionContext, NodeExecutionResult } from '../types';
+import { resolveEffectiveRunContext } from './creative';
+
+interface BibleAssetSummary {
+  id: string;
+  name: string;
+  assetType: string;
+  roleTag: string;
+  promptToken: string;
+  filePath: string;
+}
+
+function collectOrderedBibleAssets(
+  ctx: NodeExecutionContext,
+  bibleOut: Record<string, unknown>,
+  effAssets: Array<Record<string, unknown>>,
+): BibleAssetSummary[] {
+  const fromOut = Array.isArray(bibleOut.assets)
+    ? (bibleOut.assets as Array<Record<string, unknown>>).map((a) => ({
+        id: String(a.id ?? ''),
+        name: String(a.name ?? ''),
+        assetType: String(a.assetType ?? a.asset_type ?? 'character'),
+        roleTag: String(a.roleTag ?? a.role_tag ?? ''),
+        promptToken: sanitizeFlowPrompt(String(a.promptToken ?? a.prompt_token ?? '')),
+        filePath: String(a.filePath ?? a.file_path ?? ''),
+      }))
+    : [];
+
+  const source =
+    fromOut.length > 0
+      ? fromOut
+      : effAssets.map((a) => ({
+          id: String(a.id ?? ''),
+          name: String(a.name ?? ''),
+          assetType: String(a.asset_type ?? 'character'),
+          roleTag: String(a.role_tag ?? ''),
+          promptToken: sanitizeFlowPrompt(String(a.prompt_token ?? '')),
+          filePath: String(a.file_path ?? ''),
+        }));
+
+  const typeRank = (t: string): number => {
+    switch (t) {
+      case 'character':
+        return 0;
+      case 'product_plate':
+        return 1;
+      case 'location':
+        return 2;
+      case 'prop':
+        return 3;
+      default:
+        return 4;
+    }
+  };
+
+  return source
+    .filter((a) => a.id.length > 0)
+    .sort((a, b) => {
+      const imgDiff = (a.filePath ? 0 : 1) - (b.filePath ? 0 : 1);
+      if (imgDiff !== 0) return imgDiff;
+      return typeRank(a.assetType) - typeRank(b.assetType);
+    });
+}
+
+function pickRefAssetsForShot(
+  assets: BibleAssetSummary[],
+  shotIdx: number,
+  operationMode: ShotOperationMode,
+  modelId: VideoModelId,
+  preferProductPlate = false,
+): BibleAssetSummary[] {
+  if (operationMode === 'first_last_frame' || operationMode === 'text_to_video') {
+    return [];
+  }
+  const maxRefs = modelId.startsWith('veo-')
+    ? PRICING_2026.vertexAiGa.maxReferenceImages
+    : PRICING_2026.geminiDeveloperApi.maxReferenceImages;
+
+  const picked: BibleAssetSummary[] = [];
+  const addUnique = (asset: BibleAssetSummary | undefined) => {
+    if (!asset || picked.length >= maxRefs) return;
+    if (!picked.some((p) => p.id === asset.id)) picked.push(asset);
+  };
+
+  if (preferProductPlate) {
+    addUnique(assets.find((a) => a.assetType === 'product_plate'));
+  }
+
+  const chars = assets.filter((a) => a.assetType === 'character');
+  const locs = assets.filter((a) => a.assetType === 'location');
+  const props = assets.filter((a) => a.assetType === 'prop');
+
+  if (chars.length > 0) {
+    addUnique(chars[shotIdx % chars.length]);
+    if (chars.length > 1 && shotIdx % 2 === 1) {
+      addUnique(chars[(shotIdx + 1) % chars.length]);
+    }
+  }
+  addUnique(locs[0]);
+  if (picked.length < Math.min(3, maxRefs) && props[0]) {
+    addUnique(props[0]);
+  }
+  if (picked.length === 0 && assets[0]) {
+    addUnique(assets[0]);
+  }
+
+  return picked;
+}
 
 /**
  * Node #4: contact_sheet_keyframer
@@ -32,6 +142,7 @@ export async function executeContactSheetKeyframer(
   ctx: NodeExecutionContext,
 ): Promise<NodeExecutionResult> {
   const mode = String(ctx.node.config.mode ?? 'contact_sheet_2x2');
+  const eff = resolveEffectiveRunContext(ctx);
   const gridLayout: '2x2' | '3x3' =
     mode === 'contact_sheet_3x3' || ctx.launchParams.contactSheetGrid === '3x3' ? '3x3' : '2x2';
 
@@ -39,12 +150,18 @@ export async function executeContactSheetKeyframer(
   const outDir = path.join(artifactsDir, 'runs', sanitizeSlug(ctx.run.id), 'contact_sheet');
   const gridPath = path.join(outDir, `${sanitizeSlug(ctx.node.id)}_${gridLayout}.png`);
 
+  const productAsset = eff.bibleAssets.find((a) => String(a.asset_type) === 'product_plate');
   const subjectLabel =
     mode === 'product_keyframe'
-      ? String(ctx.launchParams.productName ?? 'Locked Product Plate')
+      ? String(
+          ctx.launchParams.productName ??
+            productAsset?.name ??
+            eff.episode?.title ??
+            'Locked Product Plate',
+        )
       : mode === 'paired_start_end'
         ? `${ctx.caseId} Paired Start-End Frames`
-        : `${ctx.caseId} Contact Sheet ${gridLayout}`;
+        : `${ctx.caseId} ${String(eff.series?.title ?? 'Contact Sheet')} ${gridLayout}`;
 
   const grid = await generateDemoContactSheetGrid({
     outPngPath: gridPath,
@@ -56,7 +173,7 @@ export async function executeContactSheetKeyframer(
     mode === 'paired_start_end'
       ? ['Shot 1 Start', 'Shot 1 End', 'Shot 2 Start', 'Shot 2 End']
       : mode === 'product_keyframe'
-        ? ['Product Hero Front', 'Condensation Macro', 'Tabletop Context', 'Clean Packshot']
+        ? ['Product Hero Front', 'Detail Macro', 'Tabletop Context', 'Clean Packshot']
         : undefined;
 
   const tiles = await sliceContactSheetGrid({
@@ -119,28 +236,104 @@ export async function executeContactSheetKeyframer(
 
 /**
  * Node #5: shot_prompt_director
- * Compiles structured JSON Prompt DNA + runs Pre-Flight Hard Validator.
+ * Compiles clean, jargon-free cinematic Google Flow Prompt DNA + runs Pre-Flight Hard Validator.
  */
 export async function executeShotPromptDirector(
   ctx: NodeExecutionContext,
 ): Promise<NodeExecutionResult> {
   const mode = String(ctx.node.config.mode ?? 'standard_shotlist');
+  const eff = resolveEffectiveRunContext(ctx);
   const upstreamList = Object.values(ctx.upstreamOutputs);
   const scriptOut = upstreamList.find((o) => Array.isArray(o.beats)) ?? {};
   const audioOut = upstreamList.find((o) => Array.isArray(o.timedBeats) || 'beatGrid' in o) ?? {};
   const bibleOut = upstreamList.find((o) => 'styleToken' in o) ?? {};
 
-  const beats = (audioOut.timedBeats ??
-    scriptOut.beats ?? [
-      { beatIndex: 1, shotCode: `${ctx.caseId}-SH01`, narration: 'Cảnh mở đầu thiết lập bối cảnh.', durationSec: 2.5 },
-      { beatIndex: 2, shotCode: `${ctx.caseId}-SH02`, narration: 'Cảnh cao trào giữ liên tục nhân vật.', durationSec: 2.5 },
-    ]) as Array<{ beatIndex?: number; shotCode?: string; narration?: string; durationSec?: number; estimatedDurationSec?: number }>;
+  const assets = collectOrderedBibleAssets(ctx, bibleOut, eff.bibleAssets);
+  const leadChar = assets.find((a) => a.assetType === 'character');
+  const primaryLoc = assets.find((a) => a.assetType === 'location');
 
-  const styleToken = String(bibleOut.styleToken ?? '35mm cinematic anamorphic realism');
-  const lightingLock = String(bibleOut.lightingLock ?? 'atmospheric cinematic key light');
-  const negativePrompt = String(bibleOut.negativePromptGlobal ?? 'watermark, blurry, morphing hands');
+  const epTitle = String(
+    eff.episode?.title ??
+      scriptOut.title ??
+      ctx.launchParams.topic ??
+      ctx.launchParams.projectTitle ??
+      eff.series?.title ??
+      'Cinematic Sequence',
+  );
 
   const isBeatSync = mode === 'beat_locked_muted' || ctx.caseId === 'C6';
+  const requestedShotCount = Math.max(
+    2,
+    Math.min(8, Number(ctx.launchParams.shotCount ?? ctx.node.config.shotCount ?? 5) || 5),
+  );
+
+  type BeatInput = {
+    beatIndex?: number;
+    shotCode?: string;
+    narration?: string;
+    visualHint?: string;
+    durationSec?: number;
+    estimatedDurationSec?: number;
+  };
+
+  let rawBeats = (audioOut.timedBeats ?? scriptOut.beats) as BeatInput[] | undefined;
+  if (!Array.isArray(rawBeats) || rawBeats.length === 0) {
+    if (isBeatSync) {
+      const beatGrid = audioOut.beatGrid as { bars?: Array<{ barIndex: number; startSec: number; endSec: number }> } | undefined;
+      const barCount = Math.max(3, Math.min(requestedShotCount, beatGrid?.bars?.length ?? 4));
+      const beatRoles = [
+        `High-impact opening establishing reveal of ${epTitle} locked cleanly to bar 1 downbeat`,
+        `Dynamic character silhouette and kinetic camera push accelerating toward the rhythmic drop`,
+        `Crisp geometric match-cut transition bridging foreground motion into dramatic climax`,
+        `Peak crescendo wide frame bursting with atmospheric light and suspended motion`,
+        `Resonant final hero hold fading smoothly on the closing downbeat`,
+      ];
+      rawBeats = Array.from({ length: barCount }, (_, idx) => ({
+        beatIndex: idx + 1,
+        shotCode: `${ctx.caseId}-SH${String(idx + 1).padStart(2, '0')}`,
+        narration: beatRoles[idx % beatRoles.length]!,
+        visualHint: beatRoles[idx % beatRoles.length]!,
+        durationSec: 2.5,
+      }));
+    } else {
+      rawBeats = [
+        {
+          beatIndex: 1,
+          shotCode: `${ctx.caseId}-SH01`,
+          narration: `Opening atmospheric establishing shot introducing ${epTitle} with strong foreground depth`,
+          durationSec: 4,
+        },
+        {
+          beatIndex: 2,
+          shotCode: `${ctx.caseId}-SH02`,
+          narration: `Focused character tension beat advancing the central conflict of ${epTitle}`,
+          durationSec: 4,
+        },
+        {
+          beatIndex: 3,
+          shotCode: `${ctx.caseId}-SH03`,
+          narration: `Dramatic turning point reveal building emotional momentum toward the cliffhanger`,
+          durationSec: 4,
+        },
+      ];
+    }
+  }
+
+  const styleToken = sanitizeFlowPrompt(
+    String(bibleOut.styleToken ?? eff.bible?.style_token ?? '35mm cinematic anamorphic realism'),
+  );
+  const lightingLock = sanitizeFlowPrompt(
+    String(bibleOut.lightingLock ?? eff.bible?.lighting_lock ?? 'atmospheric cinematic key lighting'),
+  );
+  const lensGrammar = sanitizeFlowPrompt(
+    String(bibleOut.lensGrammar ?? eff.bible?.lens_grammar ?? ''),
+  );
+  const negativePrompt = String(
+    bibleOut.negativePromptGlobal ??
+      eff.bible?.negative_prompt_global ??
+      'watermark, blurry, distorted text, morphing hands',
+  );
+
   const operationMode: ShotOperationMode = isBeatSync
     ? 'first_last_frame'
     : 'ingredients_to_video';
@@ -150,9 +343,50 @@ export async function executeShotPromptDirector(
       : ctx.caseId === 'C6'
         ? 'veo-3.1-fast-generate-001'
         : 'gemini-omni-1.2-flash';
-  const audioMode: AudioMode = isBeatSync ? 'lyria_bpm_grid' : 'voiceover_first';
-  const aspectRatio: AspectRatio =
-    ctx.caseId === 'C1' || ctx.caseId === 'C4' || ctx.caseId === 'C6' ? '16:9' : '9:16';
+  const audioMode: AudioMode = isBeatSync ? 'lyria_bpm_grid' : eff.audioMode;
+  const aspectRatio: AspectRatio = eff.aspectRatio;
+
+  const targetCount = Math.min(8, rawBeats.length);
+  const selectedBeats = rawBeats.slice(0, targetCount);
+
+  // Optional live Gemini shot direction enrichment when GEMINI_API_KEY is configured and mode is live/hybrid
+  let liveShotDirections: Array<{
+    subject?: string;
+    action?: string;
+    environment?: string;
+    lighting?: string;
+    cameraMovement?: CameraMovement;
+  }> = [];
+
+  const adapter = new DualGoogleAiAdapter(ctx.dataDir);
+  if (
+    ctx.executionMode !== 'dry_run' &&
+    !ctx.launchParams.preserveExistingShots &&
+    adapter.getCredentialStatus().hasGeminiApiKey
+  ) {
+    const liveRes = await adapter.generateJsonLive<{
+      shots?: Array<{
+        subject?: string;
+        action?: string;
+        environment?: string;
+        lighting?: string;
+        cameraMovement?: CameraMovement;
+      }>;
+    }>({
+      systemInstruction:
+        'You are a Google Flow Veo/Omni cinematographer. Return JSON {"shots":[{subject,action,environment,lighting,cameraMovement}]}. Write vivid natural English cinematography ONLY. NEVER use snake_case words like dolly_in or voiceover_first inside subject/action/environment/lighting.',
+      prompt: `Direct ${selectedBeats.length} cinematic shots for "${epTitle}" (${aspectRatio}, ${styleToken}). Characters: ${assets.map((a) => `${a.name}: ${a.promptToken}`).join(' | ') || 'Lead character'}. Beats:\n${selectedBeats.map((b, i) => `${i + 1}. ${b.narration ?? ''}`).join('\n')}`,
+      temperature: 0.45,
+    });
+    if (liveRes.ok && Array.isArray(liveRes.data?.shots)) {
+      liveShotDirections = liveRes.data.shots;
+      ctx.log(`Polished ${liveShotDirections.length} shot prompts via live Gemini (${liveRes.modelUsed}).`);
+    }
+  }
+
+  const cameraCycle: CameraMovement[] = isBeatSync
+    ? ['dolly_in', 'pan_right', 'tilt_up', 'orbit_slow', 'dolly_out', 'pan_left']
+    : ['dolly_in', 'pan_right', 'orbit_slow', 'tilt_down', 'dolly_out', 'handheld_micro'];
 
   const compiledShots: Array<{
     shotCode: string;
@@ -164,6 +398,7 @@ export async function executeShotPromptDirector(
     audioMode: AudioMode;
     cameraMovement: CameraMovement;
     referenceAssetCount: number;
+    referenceAssetIds: string[];
     hasLastFrame: boolean;
     productPlateLocked: boolean;
     promptDna: ShotPromptDna;
@@ -171,37 +406,83 @@ export async function executeShotPromptDirector(
 
   const now = new Date().toISOString();
 
-  for (let i = 0; i < Math.min(3, beats.length); i++) {
-    const beat = beats[i]!;
+  for (let i = 0; i < selectedBeats.length; i++) {
+    const beat = selectedBeats[i]!;
+    const liveDir = liveShotDirections[i];
     const shotCode = beat.shotCode ?? `${ctx.caseId}-SH${String(i + 1).padStart(2, '0')}`;
-    const camera: CameraMovement = i % 2 === 0 ? 'dolly_in' : 'pan_right';
-    const audioDirective = isBeatSync
-      ? 'No background music, muted ambience only (synced to Lyria 3.5 master track)'
-      : 'Ambient SFX only, no spoken dialogue or lip movement (voiceover_first TTS track)';
-    const durationSec = Math.max(2, Math.min(8, Number(beat.durationSec ?? beat.estimatedDurationSec ?? 2.5)));
+    const camera: CameraMovement = liveDir?.cameraMovement ?? cameraCycle[i % cameraCycle.length]!;
+    const durationSec = Math.max(
+      2,
+      Math.min(8, Number(beat.durationSec ?? beat.estimatedDurationSec ?? 4)),
+    );
+
+    const refAssets = pickRefAssetsForShot(assets, i, operationMode, modelId, false);
+    const refAssetIds = refAssets.map((a) => a.id);
+    const shotChar =
+      refAssets.find((a) => a.assetType === 'character') ?? leadChar;
+    const shotLoc =
+      refAssets.find((a) => a.assetType === 'location') ?? primaryLoc;
+
+    const subject = sanitizeFlowPrompt(
+      liveDir?.subject ||
+        (shotChar?.promptToken
+          ? `${shotChar.name.split('—')[0]?.trim()}, ${shotChar.promptToken}`
+          : `Expressive lead figure of ${epTitle}`),
+    ).replace(/\.$/, '');
+
+    const rawAction =
+      liveDir?.action ||
+      beat.visualHint ||
+      beat.narration ||
+      `advancing the visual climax of ${epTitle} with composed dramatic expression`;
+    const action = sanitizeFlowPrompt(rawAction).replace(/\.$/, '');
+
+    const environment = sanitizeFlowPrompt(
+      liveDir?.environment ||
+        shotLoc?.promptToken ||
+        shotLoc?.name ||
+        `atmospheric cinematic interior setting for ${epTitle}`,
+    ).replace(/\.$/, '');
+
+    const lighting = sanitizeFlowPrompt(liveDir?.lighting || lightingLock).replace(/\.$/, '');
+    const audioDirective = audioModeToCleanDirection(audioMode);
+
+    const compiledPrompt = compileCleanFlowPrompt({
+      aspectRatio,
+      cameraMovement: camera,
+      subject,
+      action,
+      environment,
+      lighting,
+      styleToken,
+      lensGrammar,
+      audioMode,
+      audioDirective,
+      productPlateLocked: false,
+      centerSafeFraming: eff.centerSafeFraming,
+    });
 
     const promptDna: ShotPromptDna = {
-      subject: `Primary visual subject for ${shotCode}`,
-      action: beat.narration ?? 'Cinematic visual progression matching episode beat',
-      environment: 'Locked scene location from Visual Bible with center-safe framing',
+      subject,
+      action,
+      environment,
       camera,
-      lighting: lightingLock,
+      lighting,
       styleToken,
       audioDirective,
       negativePrompt,
-      compiledPrompt: `${styleToken}, ${camera} shot: ${beat.narration ?? 'cinematic beat'}. Lighting: ${lightingLock}. ${audioDirective}.`,
+      compiledPrompt,
       compiledAt: now,
     };
 
-    // Enforce Pre-Flight Hard Validator (respecting Veo ref+lastFrame mutual exclusion!)
-    const refCount = operationMode === 'first_last_frame' ? 0 : 2;
+    const refCount = operationMode === 'first_last_frame' ? 0 : refAssetIds.length;
     const hasLastFrame = operationMode === 'first_last_frame';
     const validation = validateShotParameters({
       caseId: ctx.caseId,
       modelId,
       operationMode,
       aspectRatio,
-      resolution: modelId === 'veo-3.1-lite-generate-001' ? '720p' : '720p',
+      resolution: '720p',
       durationSec,
       audioMode,
       cameraMovement: camera,
@@ -233,6 +514,7 @@ export async function executeShotPromptDirector(
       audioMode,
       cameraMovement: camera,
       referenceAssetCount: refCount,
+      referenceAssetIds: refAssetIds,
       hasLastFrame,
       productPlateLocked: false,
       promptDna,
@@ -240,17 +522,231 @@ export async function executeShotPromptDirector(
   }
 
   ctx.log(
-    `Compiled & validated ${compiledShots.length} shots (${operationMode}, ${modelId}, ${audioMode}) with 0 hard Veo/FTC errors.`,
+    `Compiled & validated ${compiledShots.length} clean shot(s) (${operationMode}, ${modelId}, ${aspectRatio}, ${audioMode}, refs=${compiledShots.reduce((acc, s) => acc + s.referenceAssetIds.length, 0)}) with 0 hard Veo/FTC errors.`,
   );
 
   return {
     status: 'completed',
     output: {
       mode,
+      aspectRatio,
       shotCount: compiledShots.length,
       shots: compiledShots,
     },
   };
+}
+
+interface GeneratorShotJob {
+  id: string;
+  label: string;
+  prompt: string;
+  aspectRatio: AspectRatio;
+  durationSec: number;
+  camera: CameraMovement;
+  productPlateLocked: boolean;
+  operationMode: ShotOperationMode;
+  refCount: number;
+  referenceAssetIds: string[];
+  hasLastFrame: boolean;
+  audioMode: AudioMode;
+  promptDna?: ShotPromptDna;
+}
+
+function buildGeneratorJobs(
+  ctx: NodeExecutionContext,
+  mode: string,
+  branchRole: string,
+  pass2Strategy: string,
+  allowDefaultFallback: boolean,
+): GeneratorShotJob[] {
+  const eff = resolveEffectiveRunContext(ctx);
+  const upstreamList = Object.values(ctx.upstreamOutputs);
+  const splitOut = upstreamList.find((o) => Array.isArray(o.hooks)) ?? {};
+  const directorOut = upstreamList.find((o) => Array.isArray(o.shots)) ?? {};
+  const kfOut = upstreamList.find((o) => 'packagingLocked' in o) ?? {};
+  const bibleOut = upstreamList.find((o) => 'styleToken' in o) ?? {};
+  const assets = collectOrderedBibleAssets(ctx, bibleOut, eff.bibleAssets);
+
+  const styleToken = sanitizeFlowPrompt(
+    String(bibleOut.styleToken ?? eff.bible?.style_token ?? '35mm cinematic realism'),
+  );
+  const lightingLock = sanitizeFlowPrompt(
+    String(bibleOut.lightingLock ?? eff.bible?.lighting_lock ?? 'balanced studio key lighting'),
+  );
+  const negativePrompt = String(
+    bibleOut.negativePromptGlobal ??
+      eff.bible?.negative_prompt_global ??
+      'watermark, blurry, distorted text, morphing limbs',
+  );
+  const productAsset = assets.find((a) => a.assetType === 'product_plate');
+  const productName = String(
+    splitOut.productName ??
+      ctx.launchParams.productName ??
+      productAsset?.name ??
+      eff.episode?.title ??
+      'Featured Product',
+  );
+
+  const jobs: GeneratorShotJob[] = [];
+  const now = new Date().toISOString();
+
+  if (branchRole === 'ugc_hooks') {
+    const hooks = (splitOut.hooks as Array<{ id: string; hookText: string; durationSec?: number }>) ?? [
+      { id: 'hook_1', hookText: `Opening close-up reveal of ${productName} in crisp natural studio light`, durationSec: 2 },
+      { id: 'hook_2', hookText: `Lifestyle tabletop interaction highlighting ${productName} in daily use`, durationSec: 2 },
+    ];
+    for (const h of hooks.slice(0, 5)) {
+      const compiled = compileCleanFlowPrompt({
+        aspectRatio: eff.aspectRatio,
+        cameraMovement: 'dolly_in',
+        subject: productName,
+        action: sanitizeFlowPrompt(h.hookText),
+        environment: 'clean sunlit modern lifestyle tabletop',
+        lighting: lightingLock,
+        styleToken,
+        audioMode: 'voiceover_first',
+        productPlateLocked: false,
+        centerSafeFraming: eff.centerSafeFraming,
+      });
+      jobs.push({
+        id: h.id,
+        label: `C3 ${h.id.toUpperCase()}`,
+        prompt: compiled,
+        aspectRatio: eff.aspectRatio,
+        durationSec: Math.min(4, h.durationSec ?? 2),
+        camera: 'dolly_in',
+        productPlateLocked: false,
+        operationMode: 'text_to_video',
+        refCount: 0,
+        referenceAssetIds: productAsset ? [productAsset.id] : [],
+        hasLastFrame: false,
+        audioMode: 'voiceover_first',
+        promptDna: {
+          subject: productName,
+          action: sanitizeFlowPrompt(h.hookText).replace(/\.$/, ''),
+          environment: 'clean sunlit modern lifestyle tabletop',
+          camera: 'dolly_in',
+          lighting: lightingLock,
+          styleToken,
+          audioDirective: audioModeToCleanDirection('voiceover_first'),
+          negativePrompt,
+          compiledPrompt: compiled,
+          compiledAt: now,
+        },
+      });
+    }
+  } else if (branchRole === 'ugc_locked_body') {
+    const customCamera = (ctx.node.config.cameraMovement as CameraMovement) ?? 'dolly_in';
+    const hasExplicitOverride = typeof ctx.node.config.bodyPromptOverride === 'string';
+    const lockedBodyOut = splitOut.lockedProductBody as { promptDirective?: string } | undefined;
+    const prompt = hasExplicitOverride
+      ? String(ctx.node.config.bodyPromptOverride)
+      : lockedBodyOut?.promptDirective
+        ? sanitizeFlowPrompt(lockedBodyOut.promptDirective)
+        : compileCleanFlowPrompt({
+            aspectRatio: eff.aspectRatio,
+            cameraMovement: customCamera,
+            subject: productName,
+            action: 'clean studio product presentation with gentle ambient lighting movement',
+            environment: 'minimalist modern studio tabletop',
+            lighting: lightingLock,
+            styleToken,
+            audioMode: 'voiceover_first',
+            productPlateLocked: true,
+            centerSafeFraming: eff.centerSafeFraming,
+          });
+    const refIds = productAsset ? [productAsset.id] : [];
+    jobs.push({
+      id: 'locked_body_1',
+      label: 'C3 LOCKED PRODUCT BODY',
+      prompt,
+      aspectRatio: eff.aspectRatio,
+      durationSec: 2.5,
+      camera: customCamera,
+      productPlateLocked: Boolean(kfOut.packagingLocked ?? true),
+      operationMode: 'ingredients_to_video',
+      refCount: Math.max(1, refIds.length),
+      referenceAssetIds: refIds,
+      hasLastFrame: false,
+      audioMode: 'voiceover_first',
+      promptDna: {
+        subject: productName,
+        action: 'honest studio product presentation preserving original packaging',
+        environment: 'minimalist modern studio tabletop',
+        camera: customCamera,
+        lighting: lightingLock,
+        styleToken,
+        audioDirective: audioModeToCleanDirection('voiceover_first'),
+        negativePrompt,
+        compiledPrompt: prompt,
+        compiledAt: now,
+      },
+    });
+  } else if (Array.isArray(directorOut.shots) && directorOut.shots.length > 0) {
+    for (const s of directorOut.shots as Array<Record<string, unknown>>) {
+      const dna = (s.promptDna ?? {}) as Record<string, unknown>;
+      const refIds = Array.isArray(s.referenceAssetIds)
+        ? (s.referenceAssetIds as unknown[]).map((id) => String(id))
+        : [];
+      const compiled = sanitizeFlowPrompt(
+        String(
+          dna.compiledPrompt ??
+            compileCleanFlowPrompt({
+              aspectRatio: (s.aspectRatio as AspectRatio) ?? eff.aspectRatio,
+              cameraMovement: (s.cameraMovement as CameraMovement) ?? 'dolly_in',
+              subject: String(eff.episode?.title ?? 'Lead subject'),
+              action: 'expressive cinematic progression',
+              lighting: lightingLock,
+              styleToken,
+              audioMode: (s.audioMode as AudioMode) ?? eff.audioMode,
+            }),
+        ),
+      );
+      jobs.push({
+        id: String(s.shotCode ?? `shot_${jobs.length + 1}`),
+        label: String(s.shotCode ?? `SHOT ${jobs.length + 1}`),
+        prompt: compiled,
+        aspectRatio: (s.aspectRatio as AspectRatio) ?? eff.aspectRatio,
+        durationSec: Math.min(8, Number(s.durationSec ?? 2.5)),
+        camera: (s.cameraMovement as CameraMovement) ?? 'dolly_in',
+        productPlateLocked: Boolean(s.productPlateLocked ?? false),
+        operationMode: (s.operationMode as ShotOperationMode) ?? 'ingredients_to_video',
+        refCount: Number(s.referenceAssetCount ?? refIds.length),
+        referenceAssetIds: refIds,
+        hasLastFrame: Boolean(s.hasLastFrame ?? false),
+        audioMode: (s.audioMode as AudioMode) ?? eff.audioMode,
+        promptDna: dna.compiledPrompt ? (dna as unknown as ShotPromptDna) : undefined,
+      });
+    }
+  } else if (allowDefaultFallback) {
+    const compiled = compileCleanFlowPrompt({
+      aspectRatio: eff.aspectRatio,
+      cameraMovement: 'dolly_in',
+      subject: String(eff.episode?.title ?? eff.series?.title ?? `Cinematic ${ctx.caseId} scene`),
+      action: `high-craft visual sequence (${pass2Strategy.replace(/_/g, ' ')})`,
+      environment: String(assets.find((a) => a.assetType === 'location')?.promptToken ?? 'atmospheric cinematic set'),
+      lighting: lightingLock,
+      styleToken,
+      audioMode: eff.audioMode,
+      centerSafeFraming: eff.centerSafeFraming,
+    });
+    jobs.push({
+      id: `${ctx.node.id}_clip_1`,
+      label: `${ctx.caseId} ${mode === 'omni_standalone_upscale' ? 'MASTER 1080P' : 'CLIP 1'}`,
+      prompt: compiled,
+      aspectRatio: eff.aspectRatio,
+      durationSec: 2.5,
+      camera: 'dolly_in',
+      productPlateLocked: false,
+      operationMode: mode === 'omni_standalone_upscale' ? 'standalone_upscale' : 'text_to_video',
+      refCount: 0,
+      referenceAssetIds: [],
+      hasLastFrame: false,
+      audioMode: eff.audioMode,
+    });
+  }
+
+  return jobs;
 }
 
 /**
@@ -265,21 +761,22 @@ export async function executeApiVideoGenerator(
   const mode = String(ctx.node.config.mode ?? 'omni_master_720p_1080p');
   const branchRole = String(ctx.node.config.branchRole ?? 'standard');
   const modelId = (ctx.node.config.modelId as VideoModelId) ?? 'gemini-omni-1.2-flash';
-  const resolution = (ctx.node.config.resolution as Resolution) ?? (mode === 'omni_proxy_360p' ? '360p' : '720p');
+  const resolution =
+    (ctx.node.config.resolution as Resolution) ?? (mode === 'omni_proxy_360p' ? '360p' : '720p');
 
   const { artifactsDir } = resolveDataPaths(ctx.dataDir);
   const outDir = path.join(artifactsDir, 'runs', sanitizeSlug(ctx.run.id), sanitizeSlug(ctx.node.id));
   const adapter = new DualGoogleAiAdapter(ctx.dataDir);
 
-  const upstreamList = Object.values(ctx.upstreamOutputs);
-  const splitOut = upstreamList.find((o) => Array.isArray(o.hooks)) ?? {};
-  const directorOut = upstreamList.find((o) => Array.isArray(o.shots)) ?? {};
-  const kfOut = upstreamList.find((o) => 'packagingLocked' in o) ?? {};
-  const gateOut = upstreamList.find((o) => 'pass2Strategy' in o) ?? {};
-
+  const gateOut = Object.values(ctx.upstreamOutputs).find((o) => 'pass2Strategy' in o) ?? {};
   const pass2Strategy = String(
-    gateOut.pass2Strategy ?? ctx.launchParams.pass2Strategy ?? ctx.node.config.pass2Strategy ?? 'omni_standalone_upscale',
+    gateOut.pass2Strategy ??
+      ctx.launchParams.pass2Strategy ??
+      ctx.node.config.pass2Strategy ??
+      'omni_standalone_upscale',
   );
+
+  const jobs = buildGeneratorJobs(ctx, mode, branchRole, pass2Strategy, true);
 
   const generatedClips: Array<{
     id: string;
@@ -296,93 +793,6 @@ export async function executeApiVideoGenerator(
   }> = [];
   const artifacts: ExecutionArtifact[] = [];
   let totalCostUsd = 0;
-
-  // Build shot list for this generator node
-  const jobs: Array<{
-    id: string;
-    label: string;
-    prompt: string;
-    aspectRatio: AspectRatio;
-    durationSec: number;
-    camera: CameraMovement;
-    productPlateLocked: boolean;
-    operationMode: ShotOperationMode;
-    refCount: number;
-    hasLastFrame: boolean;
-    audioMode: AudioMode;
-  }> = [];
-
-  if (branchRole === 'ugc_hooks') {
-    const hooks = (splitOut.hooks as Array<{ id: string; hookText: string; durationSec?: number }>) ?? [
-      { id: 'hook_1', hookText: 'Hook 1 — Cận cảnh mở nắp sản phẩm', durationSec: 2 },
-      { id: 'hook_2', hookText: 'Hook 2 — Rót đá viên ánh sáng studio', durationSec: 2 },
-    ];
-    for (const h of hooks.slice(0, 5)) {
-      jobs.push({
-        id: h.id,
-        label: `C3 ${h.id.toUpperCase()}`,
-        prompt: `${h.hookText}. Ambient SFX only, no spoken dialogue or lip movement.`,
-        aspectRatio: '9:16',
-        durationSec: Math.min(3, h.durationSec ?? 2),
-        camera: 'dolly_in',
-        productPlateLocked: false,
-        operationMode: 'text_to_video',
-        refCount: 0,
-        hasLastFrame: false,
-        audioMode: 'voiceover_first',
-      });
-    }
-  } else if (branchRole === 'ugc_locked_body') {
-    const customCamera = (ctx.node.config.cameraMovement as CameraMovement) ?? 'dolly_in';
-    const customPrompt =
-      typeof ctx.node.config.bodyPromptOverride === 'string'
-        ? ctx.node.config.bodyPromptOverride
-        : 'Exact locked product from product_plate reference image, preserve original packaging unmodified, slow dolly_in across chilled studio tabletop, ambient SFX only, no spoken dialogue.';
-    jobs.push({
-      id: 'locked_body_1',
-      label: 'C3 LOCKED PRODUCT BODY',
-      prompt: customPrompt,
-      aspectRatio: '9:16',
-      durationSec: 2.5,
-      camera: customCamera,
-      productPlateLocked: Boolean(kfOut.packagingLocked ?? true),
-      operationMode: 'ingredients_to_video',
-      refCount: 1,
-      hasLastFrame: false,
-      audioMode: 'voiceover_first',
-    });
-  } else if (Array.isArray(directorOut.shots) && directorOut.shots.length > 0) {
-    for (const s of directorOut.shots as Array<Record<string, unknown>>) {
-      const dna = (s.promptDna ?? {}) as Record<string, unknown>;
-      jobs.push({
-        id: String(s.shotCode ?? `shot_${jobs.length + 1}`),
-        label: String(s.shotCode ?? `SHOT ${jobs.length + 1}`),
-        prompt: String(dna.compiledPrompt ?? 'Cinematic AI shot, ambient SFX only, no spoken dialogue.'),
-        aspectRatio: (s.aspectRatio as AspectRatio) ?? '16:9',
-        durationSec: Math.min(3, Number(s.durationSec ?? 2)),
-        camera: (s.cameraMovement as CameraMovement) ?? 'dolly_in',
-        productPlateLocked: Boolean(s.productPlateLocked ?? false),
-        operationMode: (s.operationMode as ShotOperationMode) ?? 'ingredients_to_video',
-        refCount: Number(s.referenceAssetCount ?? 0),
-        hasLastFrame: Boolean(s.hasLastFrame ?? false),
-        audioMode: (s.audioMode as AudioMode) ?? 'voiceover_first',
-      });
-    }
-  } else {
-    jobs.push({
-      id: `${ctx.node.id}_clip_1`,
-      label: `${ctx.caseId} ${mode === 'omni_standalone_upscale' ? 'MASTER 1080P' : 'CLIP 1'}`,
-      prompt: `Cinematic ${ctx.caseId} sequence (${pass2Strategy}), ambient SFX only, no spoken dialogue.`,
-      aspectRatio: ctx.caseId === 'C4' || ctx.caseId === 'C1' || ctx.caseId === 'C6' ? '16:9' : '9:16',
-      durationSec: 2.5,
-      camera: 'dolly_in',
-      productPlateLocked: false,
-      operationMode: mode === 'omni_standalone_upscale' ? 'standalone_upscale' : 'text_to_video',
-      refCount: 0,
-      hasLastFrame: false,
-      audioMode: 'voiceover_first',
-    });
-  }
 
   const colors = ['0x0f172a', '0x164e63', '0x312e81', '0x3f1d38', '0x14532d'];
 
@@ -437,18 +847,14 @@ export async function executeApiVideoGenerator(
 
     if (!usedLive) {
       const sampleTier: '360p' | '720p' | '1080p' =
-        mode === 'omni_standalone_upscale' || mode === 'veo_standard_master'
-          ? '720p'
-          : resolution === '360p'
-            ? '360p'
-            : '360p';
+        mode === 'omni_standalone_upscale' || mode === 'veo_standard_master' ? '720p' : '360p';
       await generateSampleTake({
         outPath: outMp4,
         label: job.label,
         subLabel: `${modelId} | ${resolution} | ${ctx.executionMode}`,
         aspectRatio: job.aspectRatio,
         resolutionTier: sampleTier,
-        durationSec: job.durationSec,
+        durationSec: Math.min(3, job.durationSec),
         backgroundColor: colors[i % colors.length],
         toneHz: 330 + i * 55,
         extractLastFramePath: outLastPng,
@@ -508,13 +914,6 @@ export async function executeApiVideoGenerator(
 
 /**
  * Node #8: flow_bridge_handoff (Google Flow Operation Node)
- * - Supports `enginePreference: 'google_flow_extension' | 'official_api_fallback'`
- *   (delegates to `executeApiVideoGenerator` when `'official_api_fallback'`).
- * - ALWAYS runs mandatory `validateShotParameters` (preserving C3 Zero-Redescription & rapid 360° spin block).
- * - Preserves `role: branchRole` (`ugc_hooks` / `ugc_locked_body`) so C3 Cartesian Matrix produces `variantCount >= 4`.
- * - Respects `pauseInDryRun: false` in `dry_run` (e.g. C3 fast dry-run), while ALWAYS pausing in `hybrid_flow_bridge`
- *   and pausing C2 (`pauseInDryRun: true`) in `dry_run` for Chrome Side-Panel / Bridge QA capture.
- * - Uses Windows case-safe `toArtifactUrlIfWithin` (fixing `d:\` vs `D:\` bug).
  */
 export async function executeFlowBridgeHandoff(
   ctx: NodeExecutionContext,
@@ -525,6 +924,7 @@ export async function executeFlowBridgeHandoff(
     return executeApiVideoGenerator(ctx);
   }
 
+  const eff = resolveEffectiveRunContext(ctx);
   const flowMode = String(ctx.node.config.flowMode ?? ctx.node.config.mode ?? 'flow_ingredients');
   const flowQualityTier = String(ctx.node.config.flowQualityTier ?? 'veo_3_1_lite_720p');
   const branchRole = String(ctx.node.config.branchRole ?? 'flow_bridge_take');
@@ -539,83 +939,7 @@ export async function executeFlowBridgeHandoff(
           ? '1080p'
           : '720p');
 
-  const upstreamList = Object.values(ctx.upstreamOutputs);
-  const splitOut = upstreamList.find((o) => Array.isArray(o.hooks)) ?? {};
-  const directorOut = upstreamList.find((o) => Array.isArray(o.shots)) ?? {};
-  const kfOut = upstreamList.find((o) => 'packagingLocked' in o) ?? {};
-
-  // Build shot jobs for mandatory Pre-Flight validation (C3 Zero-Redescription, rapid 360° spin, Veo/Flow mutual exclusion)
-  const jobs: Array<{
-    id: string;
-    label: string;
-    prompt: string;
-    aspectRatio: AspectRatio;
-    durationSec: number;
-    camera: CameraMovement;
-    productPlateLocked: boolean;
-    operationMode: ShotOperationMode;
-    refCount: number;
-    hasLastFrame: boolean;
-    audioMode: AudioMode;
-  }> = [];
-
-  if (branchRole === 'ugc_hooks') {
-    const hooks = (splitOut.hooks as Array<{ id: string; hookText: string; durationSec?: number }>) ?? [
-      { id: 'hook_1', hookText: 'Hook 1 — Cận cảnh mở nắp sản phẩm', durationSec: 2 },
-      { id: 'hook_2', hookText: 'Hook 2 — Rót đá viên ánh sáng studio', durationSec: 2 },
-    ];
-    for (const h of hooks.slice(0, 5)) {
-      jobs.push({
-        id: h.id,
-        label: `C3 ${h.id.toUpperCase()}`,
-        prompt: `${h.hookText}. Ambient SFX only, no spoken dialogue or lip movement.`,
-        aspectRatio: '9:16',
-        durationSec: Math.min(3, h.durationSec ?? 2),
-        camera: 'dolly_in',
-        productPlateLocked: false,
-        operationMode: 'text_to_video',
-        refCount: 0,
-        hasLastFrame: false,
-        audioMode: 'voiceover_first',
-      });
-    }
-  } else if (branchRole === 'ugc_locked_body') {
-    const customCamera = (ctx.node.config.cameraMovement as CameraMovement) ?? 'dolly_in';
-    const customPrompt =
-      typeof ctx.node.config.bodyPromptOverride === 'string'
-        ? ctx.node.config.bodyPromptOverride
-        : 'Exact locked product from product_plate reference image, preserve original packaging unmodified, slow dolly_in across chilled studio tabletop, ambient SFX only, no spoken dialogue.';
-    jobs.push({
-      id: 'locked_body_1',
-      label: 'C3 LOCKED PRODUCT BODY',
-      prompt: customPrompt,
-      aspectRatio: '9:16',
-      durationSec: 2.5,
-      camera: customCamera,
-      productPlateLocked: Boolean(kfOut.packagingLocked ?? true),
-      operationMode: 'ingredients_to_video',
-      refCount: 1,
-      hasLastFrame: false,
-      audioMode: 'voiceover_first',
-    });
-  } else if (Array.isArray(directorOut.shots) && directorOut.shots.length > 0) {
-    for (const s of directorOut.shots as Array<Record<string, unknown>>) {
-      const dna = (s.promptDna ?? {}) as Record<string, unknown>;
-      jobs.push({
-        id: String(s.shotCode ?? `shot_${jobs.length + 1}`),
-        label: String(s.shotCode ?? `SHOT ${jobs.length + 1}`),
-        prompt: String(dna.compiledPrompt ?? 'Cinematic Google Flow shot, ambient SFX only, no spoken dialogue.'),
-        aspectRatio: (s.aspectRatio as AspectRatio) ?? '16:9',
-        durationSec: Math.min(3, Number(s.durationSec ?? 2.5)),
-        camera: (s.cameraMovement as CameraMovement) ?? 'dolly_in',
-        productPlateLocked: Boolean(s.productPlateLocked ?? false),
-        operationMode: (s.operationMode as ShotOperationMode) ?? 'ingredients_to_video',
-        refCount: Number(s.referenceAssetCount ?? 0),
-        hasLastFrame: Boolean(s.hasLastFrame ?? false),
-        audioMode: (s.audioMode as AudioMode) ?? 'voiceover_first',
-      });
-    }
-  }
+  const jobs = buildGeneratorJobs(ctx, flowMode, branchRole, 'omni_standalone_upscale', false);
 
   // Mandatory Pre-Flight Hard Validator on EVERY job (never bypass C3/Veo/Flow rules!)
   for (const job of jobs) {
@@ -647,12 +971,15 @@ export async function executeFlowBridgeHandoff(
     }
   }
 
-  const episodeId = ctx.run.episodeId ?? ctx.workflow.episodeId;
-
-  // Ensure shots exist for this episode in DB so /bridge & Chrome Side Panel display concrete shots
-  if (episodeId) {
-    ensureEpisodeShotsExist(ctx, episodeId);
+  // Auto-create & attach a standalone draft episode if `episodeId` is null so `/bridge`
+  // NEVER returns HTTP 400 "No shot attached to this run"!
+  let episodeId = eff.episodeId;
+  if (!episodeId) {
+    episodeId = ensureStandaloneDraftEpisode(ctx);
   }
+
+  // Ensure real shots exist for this episode without overwriting user/Autopilot shots!
+  ensureEpisodeShotsExist(ctx, episodeId, jobs);
 
   // Pause logic:
   // - In `hybrid_flow_bridge`, ALWAYS pause for real Chrome Side-Panel / Google Flow capture.
@@ -712,7 +1039,7 @@ export async function executeFlowBridgeHandoff(
         subLabel: `Google Flow (${flowMode}) | ${resolution} | dry_run`,
         aspectRatio: job.aspectRatio,
         resolutionTier: '360p',
-        durationSec: job.durationSec,
+        durationSec: Math.min(3, job.durationSec),
         backgroundColor: colors[i % colors.length],
         toneHz: 330 + i * 55,
         extractLastFramePath: outLastPng,
@@ -748,7 +1075,8 @@ export async function executeFlowBridgeHandoff(
         enginePreference,
         branchRole,
         clips,
-        usesFlowUiRender: true,
+        dryRunAutoSample: true,
+        usesFlowUiRender: false,
       },
     };
   }
@@ -774,7 +1102,6 @@ export async function executeFlowBridgeHandoff(
       seenShots.add(sid);
       const fp = String(t.file_path);
       const lf = t.last_frame_path ? String(t.last_frame_path) : null;
-      // Windows case-safe containment helper (fixes d:\ vs D:\ drive-letter mismatch!)
       const url = toArtifactUrlIfWithin(artifactsDir, fp) ?? '';
       const lfUrl = toArtifactUrlIfWithin(artifactsDir, lf);
       clips.push({
@@ -798,7 +1125,7 @@ export async function executeFlowBridgeHandoff(
       outPath: mp4,
       label: `${ctx.caseId} FLOW BRIDGE TAKE`,
       subLabel: `Google Flow (${flowMode}) Local FFmpeg Sample`,
-      aspectRatio: ctx.caseId === 'C1' || ctx.caseId === 'C4' || ctx.caseId === 'C6' ? '16:9' : '9:16',
+      aspectRatio: eff.aspectRatio,
       resolutionTier: '360p',
       durationSec: 2.5,
       extractLastFramePath: png,
@@ -840,76 +1167,452 @@ export async function executeFlowBridgeHandoff(
   };
 }
 
-function ensureEpisodeShotsExist(ctx: NodeExecutionContext, episodeId: string): void {
-  const existing = (
-    ctx.db.prepare('SELECT COUNT(*) AS c FROM shots WHERE episode_id = ?').get(episodeId) as { c: number }
-  ).c;
-  if (existing > 0) return;
-
-  const directorOut = Object.values(ctx.upstreamOutputs).find((o) => Array.isArray(o.shots));
-  const shots = (directorOut?.shots as Array<Record<string, unknown>>) ?? [];
+/**
+ * Ensures standalone runs (`episodeId === null`) get a real draft episode attached to
+ * `workflow_runs.episode_id` so `/bridge` and Chrome Extension never fail with HTTP 400!
+ */
+function ensureStandaloneDraftEpisode(ctx: NodeExecutionContext): string {
   const now = new Date().toISOString();
-  const sceneId = `scene_${crypto.randomUUID().slice(0, 10)}`;
+  return withTransaction(ctx.db, () => {
+    // Re-check in case a parallel flow_bridge_handoff node already attached an episode
+    const currentRun = ctx.db
+      .prepare('SELECT episode_id FROM workflow_runs WHERE id = ?')
+      .get(ctx.run.id) as { episode_id: string | null } | undefined;
+    if (currentRun?.episode_id) {
+      ctx.run.episodeId = currentRun.episode_id;
+      return currentRun.episode_id;
+    }
 
-  ctx.db
-    .prepare(
-      `INSERT INTO scenes (id, episode_id, scene_number, time_of_day, mood, summary, narration_text, duration_sec)
-       VALUES (?, ?, 1, 'night', 'cinematic', 'Auto-generated scene from DAG', '', 12)`,
-    )
-    .run(sceneId, episodeId);
+    const eff = resolveEffectiveRunContext(ctx);
+    let channelId = eff.channelId;
+    let seriesId = eff.seriesId;
 
-  const insertShot = ctx.db.prepare(
-    `INSERT INTO shots (
-      id, scene_id, episode_id, shot_code, shot_index, operation_mode, model_id,
-      aspect_ratio, resolution, duration_sec, audio_mode, camera_movement,
-      reference_asset_ids_json, extend_step_count, center_safe_framing,
-      product_plate_locked, prompt_dna_json, status, estimated_cost_usd, created_at
-    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, '[]', 0, 1, 0, ?, 'awaiting_flow_bridge', 0.5, ?)`,
-  );
+    if (!seriesId && channelId) {
+      const existingSeries = ctx.db
+        .prepare('SELECT id FROM series WHERE channel_id = ? ORDER BY created_at DESC LIMIT 1')
+        .get(channelId) as { id?: string } | undefined;
+      seriesId = existingSeries?.id ?? null;
+    }
 
-  const list =
-    shots.length > 0
-      ? shots
-      : [
-          {
-            shotCode: `${ctx.caseId}-SH01`,
-            operationMode: 'ingredients_to_video',
-            modelId: 'google-flow-ui-manual',
-            aspectRatio: '9:16',
-            resolution: '720p',
-            durationSec: 4,
-            audioMode: 'voiceover_first',
+    if (!channelId) {
+      channelId = `ch_draft_${crypto.randomUUID().slice(0, 8)}`;
+      const chName = String(
+        ctx.launchParams.projectTitle ?? ctx.launchParams.topic ?? ctx.workflow.name ?? 'Studio Dự Án Mới',
+      ).slice(0, 80);
+      ctx.db
+        .prepare(
+          `INSERT INTO channels (
+            id, name, slug, niche, language, default_aspect_ratio, default_case_id,
+            target_platform, weekly_cadence_target, style_manifesto, created_at, updated_at
+          ) VALUES (?, ?, ?, 'general', 'vi-VN', ?, ?, 'youtube_shorts', 3, '', ?, ?)`,
+        )
+        .run(
+          channelId,
+          chName,
+          `${sanitizeSlug(chName, 'draft').toLowerCase()}-${channelId.slice(-4)}`,
+          eff.aspectRatio,
+          ctx.caseId,
+          now,
+          now,
+        );
+    }
+
+    if (!seriesId) {
+      seriesId = `series_draft_${crypto.randomUUID().slice(0, 8)}`;
+      const bibleRow = ctx.db
+        .prepare('SELECT id FROM visual_bibles WHERE channel_id = ? LIMIT 1')
+        .get(channelId) as { id?: string } | undefined;
+      let bibleId = bibleRow?.id ?? null;
+      if (!bibleId) {
+        bibleId = `bible_${seriesId.slice(-8)}`;
+        ctx.db
+          .prepare(
+            `INSERT INTO visual_bibles (
+              id, channel_id, name, style_token, lighting_lock, color_palette_json,
+              lens_grammar, audio_theme, negative_prompt_global, created_at, updated_at
+            ) VALUES (?, ?, ?, '35mm cinematic realism', 'Balanced atmospheric key lighting', '[]', '35mm cinematic', '', 'watermark, blurry', ?, ?)`,
+          )
+          .run(bibleId, channelId, `Visual Bible — ${ctx.workflow.name}`, now, now);
+      }
+
+      ctx.db
+        .prepare(
+          `INSERT INTO series (
+            id, channel_id, bible_id, title, premise, audio_mode, default_case_id,
+            aspect_ratio, target_duration_sec, center_safe_framing,
+            next_episode_tuning_json, created_at, updated_at
+          ) VALUES (?, ?, ?, ?, '', ?, ?, ?, 45, 1, NULL, ?, ?)`,
+        )
+        .run(
+          seriesId,
+          channelId,
+          bibleId,
+          String(ctx.launchParams.topic ?? ctx.workflow.name ?? 'Standalone Series').slice(0, 100),
+          eff.audioMode,
+          ctx.caseId,
+          eff.aspectRatio,
+          now,
+          now,
+        );
+    }
+
+    const prevEp = ctx.db
+      .prepare('SELECT COALESCE(MAX(episode_number), 0) AS maxEp FROM episodes WHERE series_id = ?')
+      .get(seriesId) as { maxEp: number };
+    const epNumber = prevEp.maxEp + 1;
+    const epId = `ep_draft_${crypto.randomUUID().slice(0, 8)}`;
+    const epTitle = String(
+      ctx.launchParams.topic ??
+        ctx.launchParams.productName ??
+        ctx.launchParams.projectTitle ??
+        `${ctx.workflow.name} — Tập ${epNumber}`,
+    ).slice(0, 120);
+
+    ctx.db
+      .prepare(
+        `INSERT INTO episodes (
+          id, series_id, episode_number, title, hook_text, synopsis, script_text,
+          thumbnail_title, status, state_in_json, state_out_json, hook_json,
+          anti_slop_report_json, human_audit_log_json, master_video_path, srt_path,
+          created_at, updated_at
+        ) VALUES (?, ?, ?, ?, '', '', '', 'TẬP MỚI', 'in_production', ?, NULL, NULL, NULL, '[]', NULL, NULL, ?, ?)`,
+      )
+      .run(
+        epId,
+        seriesId,
+        epNumber,
+        epTitle,
+        JSON.stringify({
+          episodeNumber: Math.max(0, epNumber - 1),
+          worldStateSummary: `Khởi tạo bản nháp cho ${epTitle}`,
+          characters: [],
+          activePlotThreads: [],
+          continuityFacts: [],
+          cliffhangerHook: '',
+        }),
+        now,
+        now,
+      );
+
+    ctx.db
+      .prepare('UPDATE workflow_runs SET episode_id = ?, updated_at = ? WHERE id = ?')
+      .run(epId, now, ctx.run.id);
+    ctx.run.episodeId = epId;
+    ctx.log(`Auto-attached standalone draft episode "${epTitle}" (${epId}) so /bridge has concrete shots.`);
+    return epId;
+  });
+}
+
+function ensureEpisodeShotsExist(
+  ctx: NodeExecutionContext,
+  episodeId: string,
+  currentNodeJobs: GeneratorShotJob[],
+): void {
+  const eff = resolveEffectiveRunContext(ctx);
+  const upstreamList = Object.values(ctx.upstreamOutputs);
+  const directorOut = upstreamList.find((o) => Array.isArray(o.shots));
+  const splitOut = upstreamList.find((o) => Array.isArray(o.hooks));
+  const bibleOut = upstreamList.find((o) => 'styleToken' in o) ?? {};
+  const assets = collectOrderedBibleAssets(ctx, bibleOut, eff.bibleAssets);
+
+  withTransaction(ctx.db, () => {
+    const existing = (
+      ctx.db.prepare('SELECT COUNT(*) AS c FROM shots WHERE episode_id = ?').get(episodeId) as { c: number }
+    ).c;
+
+    const wantsRegenerate =
+      ctx.launchParams.regenerateShots === true && ctx.launchParams.preserveExistingShots !== true;
+
+    if (existing > 0) {
+      if (!wantsRegenerate) {
+        // PRESERVE existing user / Autopilot shots!
+        return;
+      }
+      const takeCount = (
+        ctx.db
+          .prepare(
+            `SELECT COUNT(*) AS c FROM render_takes rt
+             JOIN shots s ON s.id = rt.shot_id
+             WHERE s.episode_id = ?`,
+          )
+          .get(episodeId) as { c: number }
+      ).c;
+      if (takeCount > 0) {
+        // Never overwrite shots that already have recorded takes!
+        return;
+      }
+      ctx.db.prepare('DELETE FROM shots WHERE episode_id = ?').run(episodeId);
+      ctx.db.prepare('DELETE FROM scenes WHERE episode_id = ?').run(episodeId);
+    }
+
+    const now = new Date().toISOString();
+    const sceneId = `scene_${crypto.randomUUID().slice(0, 10)}`;
+    const firstLocation = assets.find((a) => a.assetType === 'location');
+
+    ctx.db
+      .prepare(
+        `INSERT INTO scenes (id, episode_id, scene_number, location_asset_id, time_of_day, mood, summary, narration_text, duration_sec)
+         VALUES (?, ?, 1, ?, 'cinematic', 'dramatic', ?, ?, 24)`,
+      )
+      .run(
+        sceneId,
+        episodeId,
+        firstLocation?.id ?? null,
+        String(eff.episode?.title ?? ctx.workflow.name ?? 'Generated Scene'),
+        String(eff.episode?.script_text ?? ''),
+      );
+
+    const insertShot = ctx.db.prepare(
+      `INSERT INTO shots (
+        id, scene_id, episode_id, shot_code, shot_index, operation_mode, model_id,
+        aspect_ratio, resolution, duration_sec, audio_mode, camera_movement,
+        reference_asset_ids_json, extend_step_count, center_safe_framing,
+        product_plate_locked, prompt_dna_json, status, estimated_cost_usd, created_at
+      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, ?, ?, ?, 'awaiting_flow_bridge', 0.35, ?)`,
+    );
+
+    const styleToken = sanitizeFlowPrompt(
+      String(bibleOut.styleToken ?? eff.bible?.style_token ?? '35mm cinematic realism'),
+    );
+    const lightingLock = sanitizeFlowPrompt(
+      String(bibleOut.lightingLock ?? eff.bible?.lighting_lock ?? 'balanced cinematic key lighting'),
+    );
+    const negativePrompt = String(
+      bibleOut.negativePromptGlobal ??
+        eff.bible?.negative_prompt_global ??
+        'watermark, blurry, distorted text, morphing limbs',
+    );
+
+    // Source 1: shots from `shot_prompt_director`
+    const directorShots = (directorOut?.shots as Array<Record<string, unknown>> | undefined) ?? [];
+    if (directorShots.length > 0) {
+      directorShots.forEach((s, idx) => {
+        const refIds = Array.isArray(s.referenceAssetIds)
+          ? (s.referenceAssetIds as unknown[]).map((id) => String(id))
+          : pickRefAssetsForShot(
+              assets,
+              idx,
+              (s.operationMode as ShotOperationMode) ?? 'ingredients_to_video',
+              (s.modelId as VideoModelId) ?? 'google-flow-ui-manual',
+            ).map((a) => a.id);
+
+        insertShot.run(
+          `shot_${crypto.randomUUID().slice(0, 10)}`,
+          sceneId,
+          episodeId,
+          String(s.shotCode ?? `SH${String(idx + 1).padStart(2, '0')}`),
+          idx,
+          String(s.operationMode ?? 'ingredients_to_video'),
+          String(s.modelId ?? 'google-flow-ui-manual'),
+          String(s.aspectRatio ?? eff.aspectRatio),
+          String(s.resolution ?? '720p'),
+          Number(s.durationSec ?? 4),
+          String(s.audioMode ?? eff.audioMode),
+          String(s.cameraMovement ?? 'dolly_in'),
+          JSON.stringify(refIds),
+          eff.centerSafeFraming ? 1 : 0,
+          s.productPlateLocked ? 1 : 0,
+          JSON.stringify(s.promptDna ?? {}),
+          now,
+        );
+      });
+      return;
+    }
+
+    // Source 2: Case C3 (`ugc_hooks` + `ugc_locked_body` from `splitOut`)
+    if (splitOut && Array.isArray(splitOut.hooks)) {
+      const productAsset = assets.find((a) => a.assetType === 'product_plate');
+      const productName = String(
+        splitOut.productName ?? ctx.launchParams.productName ?? productAsset?.name ?? 'Featured Product',
+      );
+      const hooks = (splitOut.hooks as Array<{ id: string; hookText: string; durationSec?: number }>).slice(0, 5);
+      const lockedBody = splitOut.lockedProductBody as
+        | { id?: string; promptDirective?: string; narration?: string; durationSec?: number }
+        | undefined;
+
+      let shotIdx = 0;
+      for (const h of hooks) {
+        const compiled = compileCleanFlowPrompt({
+          aspectRatio: eff.aspectRatio,
+          cameraMovement: 'dolly_in',
+          subject: productName,
+          action: sanitizeFlowPrompt(h.hookText),
+          environment: 'sunlit minimalist studio tabletop',
+          lighting: lightingLock,
+          styleToken,
+          audioMode: 'voiceover_first',
+          productPlateLocked: false,
+          centerSafeFraming: eff.centerSafeFraming,
+        });
+        const dna: ShotPromptDna = {
+          subject: productName,
+          action: sanitizeFlowPrompt(h.hookText).replace(/\.$/, ''),
+          environment: 'sunlit minimalist studio tabletop',
+          camera: 'dolly_in',
+          lighting: lightingLock,
+          styleToken,
+          audioDirective: audioModeToCleanDirection('voiceover_first'),
+          negativePrompt,
+          compiledPrompt: compiled,
+          compiledAt: now,
+        };
+        insertShot.run(
+          `shot_${crypto.randomUUID().slice(0, 10)}`,
+          sceneId,
+          episodeId,
+          `C3-${h.id.toUpperCase()}`,
+          shotIdx++,
+          productAsset ? 'ingredients_to_video' : 'text_to_video',
+          'google-flow-ui-manual',
+          eff.aspectRatio,
+          '720p',
+          Math.min(4, Number(h.durationSec ?? 2.5)),
+          'voiceover_first',
+          'dolly_in',
+          JSON.stringify(productAsset ? [productAsset.id] : []),
+          eff.centerSafeFraming ? 1 : 0,
+          0,
+          JSON.stringify(dna),
+          now,
+        );
+      }
+
+      const bodyCompiled = lockedBody?.promptDirective
+        ? sanitizeFlowPrompt(lockedBody.promptDirective)
+        : compileCleanFlowPrompt({
+            aspectRatio: eff.aspectRatio,
             cameraMovement: 'dolly_in',
-            promptDna: {
-              subject: 'Lead character',
-              action: 'Opening beat',
-              environment: 'Locked location',
-              camera: 'dolly_in',
-              lighting: 'cinematic neon',
-              styleToken: '35mm anamorphic',
-              audioDirective: 'ambient SFX only, no spoken dialogue',
-              negativePrompt: 'watermark',
-              compiledPrompt: '35mm anamorphic dolly_in opening beat, ambient SFX only, no spoken dialogue.',
-              compiledAt: now,
-            },
-          },
-        ];
+            subject: productName,
+            action: 'honest studio product presentation keeping original packaging facing lens',
+            environment: 'minimalist modern studio tabletop',
+            lighting: lightingLock,
+            styleToken,
+            audioMode: 'voiceover_first',
+            productPlateLocked: true,
+            centerSafeFraming: eff.centerSafeFraming,
+          });
+      const bodyDna: ShotPromptDna = {
+        subject: productName,
+        action: 'honest studio product showcase preserving original packaging',
+        environment: 'minimalist modern studio tabletop',
+        camera: 'dolly_in',
+        lighting: lightingLock,
+        styleToken,
+        audioDirective: audioModeToCleanDirection('voiceover_first'),
+        negativePrompt,
+        compiledPrompt: bodyCompiled,
+        compiledAt: now,
+      };
+      insertShot.run(
+        `shot_${crypto.randomUUID().slice(0, 10)}`,
+        sceneId,
+        episodeId,
+        'C3-LOCKED-BODY',
+        shotIdx++,
+        'ingredients_to_video',
+        'google-flow-ui-manual',
+        eff.aspectRatio,
+        '720p',
+        Math.min(6, Number(lockedBody?.durationSec ?? 3)),
+        'voiceover_first',
+        'dolly_in',
+        JSON.stringify(productAsset ? [productAsset.id] : []),
+        eff.centerSafeFraming ? 1 : 0,
+        1,
+        JSON.stringify(bodyDna),
+        now,
+      );
+      return;
+    }
 
-  list.forEach((s, idx) => {
+    // Source 3: Current node jobs (if provided) or clean synthesized fallback shot
+    if (currentNodeJobs.length > 0) {
+      currentNodeJobs.forEach((job, idx) => {
+        const cleanPrompt = sanitizeFlowPrompt(job.prompt);
+        const dna: ShotPromptDna = job.promptDna ?? {
+          subject: job.label,
+          action: cleanPrompt,
+          environment: 'cinematic set',
+          camera: job.camera,
+          lighting: lightingLock,
+          styleToken,
+          audioDirective: audioModeToCleanDirection(job.audioMode),
+          negativePrompt,
+          compiledPrompt: cleanPrompt,
+          compiledAt: now,
+        };
+        insertShot.run(
+          `shot_${crypto.randomUUID().slice(0, 10)}`,
+          sceneId,
+          episodeId,
+          job.id,
+          idx,
+          job.operationMode,
+          'google-flow-ui-manual',
+          job.aspectRatio,
+          '720p',
+          job.durationSec,
+          job.audioMode,
+          job.camera,
+          JSON.stringify(job.referenceAssetIds),
+          eff.centerSafeFraming ? 1 : 0,
+          job.productPlateLocked ? 1 : 0,
+          JSON.stringify(dna),
+          now,
+        );
+      });
+      return;
+    }
+
+    // Clean final fallback shot (ZERO raw camera enum or boilerplate!)
+    const fallbackRefs = pickRefAssetsForShot(assets, 0, 'ingredients_to_video', 'google-flow-ui-manual');
+    const epTitle = String(eff.episode?.title ?? eff.series?.title ?? 'Cinematic Opening');
+    const lead = fallbackRefs.find((a) => a.assetType === 'character');
+    const loc = fallbackRefs.find((a) => a.assetType === 'location');
+    const subject = lead?.promptToken || `Expressive lead figure of ${epTitle}`;
+    const action = `entering the opening moment of ${epTitle} with composed cinematic presence`;
+    const environment = loc?.promptToken || `atmospheric setting for ${epTitle}`;
+    const compiledPrompt = compileCleanFlowPrompt({
+      aspectRatio: eff.aspectRatio,
+      cameraMovement: 'dolly_in',
+      subject,
+      action,
+      environment,
+      lighting: lightingLock,
+      styleToken,
+      audioMode: eff.audioMode,
+      centerSafeFraming: eff.centerSafeFraming,
+    });
+    const fallbackDna: ShotPromptDna = {
+      subject: sanitizeFlowPrompt(subject).replace(/\.$/, ''),
+      action: sanitizeFlowPrompt(action).replace(/\.$/, ''),
+      environment: sanitizeFlowPrompt(environment).replace(/\.$/, ''),
+      camera: 'dolly_in',
+      lighting: lightingLock,
+      styleToken,
+      audioDirective: audioModeToCleanDirection(eff.audioMode),
+      negativePrompt,
+      compiledPrompt,
+      compiledAt: now,
+    };
+
     insertShot.run(
       `shot_${crypto.randomUUID().slice(0, 10)}`,
       sceneId,
       episodeId,
-      String(s.shotCode ?? `SH0${idx + 1}`),
-      idx,
-      String(s.operationMode ?? 'ingredients_to_video'),
-      String(s.modelId ?? 'google-flow-ui-manual'),
-      String(s.aspectRatio ?? '9:16'),
-      String(s.resolution ?? '720p'),
-      Number(s.durationSec ?? 4),
-      String(s.audioMode ?? 'voiceover_first'),
-      String(s.cameraMovement ?? 'dolly_in'),
-      JSON.stringify(s.promptDna ?? {}),
+      `${ctx.caseId}-SH01`,
+      0,
+      'ingredients_to_video',
+      'google-flow-ui-manual',
+      eff.aspectRatio,
+      '720p',
+      4,
+      eff.audioMode,
+      'dolly_in',
+      JSON.stringify(fallbackRefs.map((a) => a.id)),
+      eff.centerSafeFraming ? 1 : 0,
+      0,
+      JSON.stringify(fallbackDna),
       now,
     );
   });
