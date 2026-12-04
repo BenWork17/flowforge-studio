@@ -18,6 +18,7 @@ import {
   FfprobeMetricsSchema,
   HookDiagnosisSchema,
   HumanAuditEntrySchema,
+  ImageModelIdSchema,
   NextEpisodeTuningSchema,
   PlatformAccountSchema,
   PlatformTypeSchema,
@@ -29,6 +30,7 @@ import {
   ShotOperationModeSchema,
   ShotPromptDnaSchema,
   ShotSchema,
+  ShotStatusSchema,
   VideoModelIdSchema,
   VisualBibleSchema,
 } from './domain';
@@ -88,6 +90,7 @@ export const MaskedSettingsResponseSchema = z.object({
   allowedDownloadsDir: z.string().optional(),
   extensionConnected: z.boolean().optional(),
   extensionLastSeenAt: z.string().nullable().optional(),
+  demoCleared: z.boolean().optional(),
 });
 export type MaskedSettingsResponse = z.infer<typeof MaskedSettingsResponseSchema>;
 
@@ -706,6 +709,300 @@ export const PostMortemResponseSchema = z.object({
   diagnostics: z.array(z.string()),
 });
 export type PostMortemResponse = z.infer<typeof PostMortemResponseSchema>;
+
+// ============================================================================
+// AI Autopilot ("AI Làm Dùm") Contracts (/api/ai/autopilot/*)
+// ============================================================================
+
+export const AutopilotModeSchema = z.enum(['new_series', 'next_episode']);
+export type AutopilotMode = z.infer<typeof AutopilotModeSchema>;
+
+export const AutopilotPlanRequestSchema = z.object({
+  mode: AutopilotModeSchema.default('new_series'),
+  topic: z.string().min(2),
+  caseId: CaseIdSchema.default('C2'),
+  aspectRatio: AspectRatioSchema.default('9:16'),
+  durationSec: z.number().int().min(15).max(300).default(45),
+  shotCount: z.number().int().min(3).max(8).default(5),
+  mood: z.string().default('kịch tính, giàu cảm xúc điện ảnh'),
+  audioMode: AudioModeSchema.default('voiceover_first'),
+  language: z.string().default('vi-VN'),
+  existingSeriesId: z.string().optional(),
+  existingChannelId: z.string().optional(),
+  customNotes: z.string().optional(),
+});
+export type AutopilotPlanRequest = z.infer<typeof AutopilotPlanRequestSchema>;
+
+export const AutopilotCharacterDraftSchema = z.object({
+  tempKey: z.string().min(1),
+  existingAssetId: z.string().optional(),
+  name: z.string().min(1),
+  assetType: BibleAssetTypeSchema.default('character'),
+  roleTag: z.string().default('LEAD'),
+  promptToken: z.string().default(''),
+  imagePrompt: z.string().default(''),
+  wardrobeLock: z.string().optional(),
+  tempImageUrl: z.string().optional(),
+  tempImagePath: z.string().optional(),
+});
+export type AutopilotCharacterDraft = z.infer<typeof AutopilotCharacterDraftSchema>;
+
+export const AutopilotShotDraftSchema = z.object({
+  shotCode: z.string().min(1),
+  title: z.string().default(''),
+  vietnameseNarration: z.string().default(''),
+  subject: z.string().min(1),
+  action: z.string().min(1),
+  environment: z.string().default(''),
+  cameraMovement: CameraMovementSchema.default('dolly_in'),
+  lighting: z.string().default('cinematic atmospheric key lighting'),
+  flowMode: ShotOperationModeSchema.default('ingredients_to_video'),
+  durationSec: z.number().min(2).max(15).default(6),
+  audioMode: AudioModeSchema.default('voiceover_first'),
+  referenceTempKeys: z.array(z.string()).default([]),
+  compiledPrompt: z.string().min(1),
+});
+export type AutopilotShotDraft = z.infer<typeof AutopilotShotDraftSchema>;
+
+export const AutopilotPlanResponseSchema = z.object({
+  modeUsed: z.enum(['live_gemini', 'smart_offline']),
+  modelUsed: z.string(),
+  warning: z.string().optional(),
+  channelName: z.string().min(1),
+  seriesTitle: z.string().min(1),
+  episodeTitle: z.string().min(1),
+  episodeNumber: z.number().int().min(1).default(1),
+  caseId: CaseIdSchema,
+  aspectRatio: AspectRatioSchema,
+  audioMode: AudioModeSchema,
+  styleToken: z.string(),
+  lightingLock: z.string(),
+  negativePromptGlobal: z.string(),
+  hookText: z.string(),
+  thumbnailText: z.string(),
+  scriptText: z.string(),
+  cliffhangerHook: z.string(),
+  stateIn: EpisodeStateLedgerSchema.optional(),
+  stateOutDraft: EpisodeStateLedgerSchema,
+  characters: z.array(AutopilotCharacterDraftSchema),
+  shots: z.array(AutopilotShotDraftSchema),
+  jargonLeaks: z.array(z.string()),
+});
+export type AutopilotPlanResponse = z.infer<typeof AutopilotPlanResponseSchema>;
+
+export const AutopilotExternalPromptRequestSchema = AutopilotPlanRequestSchema;
+export type AutopilotExternalPromptRequest = z.infer<typeof AutopilotExternalPromptRequestSchema>;
+
+export const AutopilotExternalPromptResponseSchema = z.object({
+  promptText: z.string(),
+  instructions: z.string(),
+  expectedRootKeys: z.array(z.string()),
+});
+export type AutopilotExternalPromptResponse = z.infer<typeof AutopilotExternalPromptResponseSchema>;
+
+export const AutopilotParseImportRequestSchema = z.object({
+  rawText: z.string().min(1),
+  fallbackRequest: AutopilotPlanRequestSchema.partial().optional(),
+});
+export type AutopilotParseImportRequest = z.infer<typeof AutopilotParseImportRequestSchema>;
+
+export const AutopilotRewriteShotRequestSchema = z.object({
+  shot: AutopilotShotDraftSchema,
+  instruction: z.string().min(1),
+  styleToken: z.string().optional(),
+  lightingLock: z.string().optional(),
+  aspectRatio: AspectRatioSchema.default('9:16'),
+  caseId: CaseIdSchema.default('C2'),
+  characters: z.array(AutopilotCharacterDraftSchema).optional(),
+});
+export type AutopilotRewriteShotRequest = z.infer<typeof AutopilotRewriteShotRequestSchema>;
+
+export const AutopilotRewriteShotResponseSchema = z.object({
+  modeUsed: z.enum(['live_gemini', 'smart_offline']),
+  modelUsed: z.string(),
+  warning: z.string().optional(),
+  shot: AutopilotShotDraftSchema,
+  jargonLeaks: z.array(z.string()),
+});
+export type AutopilotRewriteShotResponse = z.infer<typeof AutopilotRewriteShotResponseSchema>;
+
+export const AutopilotGenerateImageRequestSchema = z.object({
+  tempKey: z.string().min(1),
+  name: z.string().min(1),
+  prompt: z.string().min(2),
+  aspectRatio: AspectRatioSchema.default('9:16'),
+  modelId: ImageModelIdSchema.optional(),
+});
+export type AutopilotGenerateImageRequest = z.infer<typeof AutopilotGenerateImageRequestSchema>;
+
+export const AutopilotGenerateImageResponseSchema = z.object({
+  ok: z.boolean(),
+  liveOnlyRequired: z.boolean(),
+  modeUsed: z.enum(['live_gemini_image', 'live_only_required']),
+  modelUsed: z.string().nullable(),
+  tempKey: z.string(),
+  imageUrl: z.string().nullable(),
+  tempImagePath: z.string().nullable(),
+  cleanCopyPrompt: z.string(),
+  notice: z.string(),
+  error: z.string().optional(),
+});
+export type AutopilotGenerateImageResponse = z.infer<typeof AutopilotGenerateImageResponseSchema>;
+
+export const AutopilotCommitRequestSchema = z.object({
+  mode: AutopilotModeSchema.default('new_series'),
+  existingChannelId: z.string().optional(),
+  existingSeriesId: z.string().optional(),
+  existingBibleId: z.string().optional(),
+  channelName: z.string().min(1),
+  niche: z.string().default('serialized_drama'),
+  language: z.string().default('vi-VN'),
+  seriesTitle: z.string().min(1),
+  episodeTitle: z.string().min(1),
+  episodeNumber: z.number().int().min(1).default(1),
+  caseId: CaseIdSchema.default('C2'),
+  aspectRatio: AspectRatioSchema.default('9:16'),
+  durationSec: z.number().int().min(15).max(300).default(45),
+  audioMode: AudioModeSchema.default('voiceover_first'),
+  styleToken: z.string().default('35mm cinematic realism'),
+  lightingLock: z.string().default('balanced cinematic lighting'),
+  negativePromptGlobal: z.string().default('watermark, blurry, distorted text, morphing limbs'),
+  hookText: z.string().default(''),
+  thumbnailText: z.string().default(''),
+  scriptText: z.string().default(''),
+  cliffhangerHook: z.string().default(''),
+  stateIn: EpisodeStateLedgerSchema.optional(),
+  stateOutDraft: EpisodeStateLedgerSchema.optional(),
+  characters: z.array(AutopilotCharacterDraftSchema).default([]),
+  shots: z.array(AutopilotShotDraftSchema).min(1),
+  launchToFlow: z.boolean().default(true),
+  executionMode: ExecutionModeSchema.default('hybrid_flow_bridge'),
+});
+export type AutopilotCommitRequest = z.infer<typeof AutopilotCommitRequestSchema>;
+
+export const AutopilotCommitResponseSchema = z.object({
+  runId: z.string().nullable(),
+  workflowId: z.string(),
+  channelId: z.string(),
+  seriesId: z.string(),
+  episodeId: z.string(),
+  bibleId: z.string(),
+  assetIdByTempKey: z.record(z.string()),
+  shots: z.array(ShotSchema),
+  pausedForFlow: z.boolean(),
+});
+export type AutopilotCommitResponse = z.infer<typeof AutopilotCommitResponseSchema>;
+
+// ============================================================================
+// Full CRUD & Clean Workspace Contracts (Visual Bibles, Channels, Shots, Demo)
+// ============================================================================
+
+export const CreateVisualBibleRequestSchema = z.object({
+  channelId: z.string().min(1),
+  name: z.string().min(1),
+  styleToken: z.string().min(1).default('35mm cinematic realism, cohesive color grading'),
+  lightingLock: z.string().default('Balanced atmospheric cinematic lighting'),
+  colorPalette: z.array(z.string()).default([]),
+  lensGrammar: z.string().default('35mm anamorphic, shallow depth of field'),
+  audioTheme: z.string().default(''),
+  negativePromptGlobal: z.string().default('blurry, watermark, distorted text, morphing limbs'),
+});
+export type CreateVisualBibleRequest = z.infer<typeof CreateVisualBibleRequestSchema>;
+
+export const UpdateBibleAssetRequestSchema = z.object({
+  assetType: BibleAssetTypeSchema.optional(),
+  name: z.string().min(1).optional(),
+  roleTag: z.string().optional(),
+  promptToken: z.string().optional(),
+  wardrobeLock: z.string().optional(),
+  packagingLocked: z.boolean().optional(),
+  brandLabelExactText: z.string().optional(),
+  gridLayout: z.enum(['none', '2x2', '3x3']).optional(),
+});
+export type UpdateBibleAssetRequest = z.infer<typeof UpdateBibleAssetRequestSchema>;
+
+export const UpdateChannelRequestSchema = z.object({
+  name: z.string().min(1).optional(),
+  niche: z.string().min(1).optional(),
+  language: z.string().optional(),
+  defaultAspectRatio: AspectRatioSchema.optional(),
+  defaultCaseId: CaseIdSchema.optional(),
+  targetPlatform: PlatformTypeSchema.optional(),
+  weeklyCadenceTarget: z.number().int().min(1).max(7).optional(),
+  styleManifesto: z.string().optional(),
+});
+export type UpdateChannelRequest = z.infer<typeof UpdateChannelRequestSchema>;
+
+export const UpdateSeriesRequestSchema = z.object({
+  title: z.string().min(1).optional(),
+  premise: z.string().optional(),
+  bibleId: z.string().nullable().optional(),
+  audioMode: AudioModeSchema.optional(),
+  defaultCaseId: CaseIdSchema.optional(),
+  aspectRatio: AspectRatioSchema.optional(),
+  targetDurationSec: z.number().int().min(10).max(600).optional(),
+  centerSafeFraming: z.boolean().optional(),
+});
+export type UpdateSeriesRequest = z.infer<typeof UpdateSeriesRequestSchema>;
+
+export const CreateEpisodeShotRequestSchema = z.object({
+  shotCode: z.string().min(1).optional(),
+  shotIndex: z.number().int().min(0).optional(),
+  operationMode: ShotOperationModeSchema.default('ingredients_to_video'),
+  modelId: VideoModelIdSchema.default('google-flow-ui-manual'),
+  aspectRatio: AspectRatioSchema.default('9:16'),
+  resolution: ResolutionSchema.default('720p'),
+  durationSec: z.number().min(2).max(15).default(6),
+  audioMode: AudioModeSchema.default('voiceover_first'),
+  cameraMovement: CameraMovementSchema.default('dolly_in'),
+  referenceAssetIds: z.array(z.string()).default([]),
+  centerSafeFraming: z.boolean().default(true),
+  productPlateLocked: z.boolean().default(false),
+  subject: z.string().default(''),
+  action: z.string().default(''),
+  environment: z.string().default(''),
+  lighting: z.string().default('cinematic key lighting'),
+  styleToken: z.string().default('35mm cinematic realism'),
+  audioDirective: z.string().optional(),
+  negativePrompt: z.string().default('watermark, distorted text, morphing limbs'),
+  compiledPrompt: z.string().min(1),
+});
+export type CreateEpisodeShotRequest = z.infer<typeof CreateEpisodeShotRequestSchema>;
+
+export const UpdateShotRequestSchema = z.object({
+  shotCode: z.string().min(1).optional(),
+  shotIndex: z.number().int().min(0).optional(),
+  operationMode: ShotOperationModeSchema.optional(),
+  modelId: VideoModelIdSchema.optional(),
+  aspectRatio: AspectRatioSchema.optional(),
+  resolution: ResolutionSchema.optional(),
+  durationSec: z.number().min(2).max(15).optional(),
+  audioMode: AudioModeSchema.optional(),
+  cameraMovement: CameraMovementSchema.optional(),
+  referenceAssetIds: z.array(z.string()).optional(),
+  centerSafeFraming: z.boolean().optional(),
+  productPlateLocked: z.boolean().optional(),
+  subject: z.string().optional(),
+  action: z.string().optional(),
+  environment: z.string().optional(),
+  lighting: z.string().optional(),
+  styleToken: z.string().optional(),
+  audioDirective: z.string().optional(),
+  negativePrompt: z.string().optional(),
+  compiledPrompt: z.string().min(1).optional(),
+  status: ShotStatusSchema.optional(),
+});
+export type UpdateShotRequest = z.infer<typeof UpdateShotRequestSchema>;
+
+export const ClearDemoResponseSchema = z.object({
+  ok: z.boolean(),
+  demoCleared: z.boolean(),
+  deletedChannels: z.number().int().min(0),
+  deletedWorkflows: z.number().int().min(0),
+  remainingChannels: z.number().int().min(0),
+  message: z.string(),
+});
+export type ClearDemoResponse = z.infer<typeof ClearDemoResponseSchema>;
 
 // Re-export commonly paired types for convenience
 export {

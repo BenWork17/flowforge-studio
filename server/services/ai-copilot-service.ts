@@ -2,8 +2,12 @@ import fs from 'node:fs';
 import path from 'node:path';
 import type { DatabaseSync } from 'node:sqlite';
 import {
+  C3_ZERO_REDESCRIPTION_PHRASE,
+  audioModeToCleanDirection,
   calculateSeriesEconomics,
+  cameraMovementToPhrase,
   recommendCase,
+  sanitizeFlowPrompt,
   tokenizeNormalizedWords,
   validateCompliance,
   validateShotParameters,
@@ -123,17 +127,17 @@ const SAFETY_REFRAMING_RULES: Array<{
   },
   {
     pattern: /\b(360\s*(deg|degree|°)?\s*(rapid|fast|quick)?\s*(spin|orbit|rotation)|fast\s+360|rapid\s+orbit)\b/gi,
-    replacement: 'slow 15-degree studio dolly_in keeping product label facing lens',
-    reason: 'C3 Product Guard: thay xoay 360° nhanh bằng dolly_in chậm để không làm méo chữ nhãn.',
+    replacement: 'slow 15-degree studio dolly-in keeping product packaging facing lens',
+    reason: 'C3 Product Guard: thay xoay 360° nhanh bằng đẩy máy chậm 15 độ để không làm méo chữ nhãn.',
   },
   {
     pattern: /(xoay\s*360|quay\s*tròn\s*360)/gi,
-    replacement: 'dolly_in chậm 15 độ giữ thẳng mặt nhãn sản phẩm',
+    replacement: 'đẩy máy chậm 15 độ giữ thẳng mặt bao bì sản phẩm',
     reason: 'C3 Product Guard: tránh méo bao bì khi gắn Product Plate.',
   },
   {
     pattern: /\b(label\s+(says|reads)|logo\s+text|printed\s+text\s+on\s+(the\s+)?(bottle|box|can|package))[^.,;]*/gi,
-    replacement: 'exact locked product from product_plate reference image, preserve original packaging unmodified',
+    replacement: C3_ZERO_REDESCRIPTION_PHRASE,
     reason: 'C3 Zero-Redescription: không viết lại chữ nhãn bằng text prompt khi đã khóa Product Plate.',
   },
   {
@@ -154,18 +158,12 @@ export async function validateAndRepairPromptDna(
   overrideDataDir?: string,
 ): Promise<PromptValidateRepairResponse> {
   const t0 = Date.now();
-  const audioDirective =
-    req.audioMode === 'voiceover_first'
-      ? 'Ambient environmental SFX only, no spoken dialogue or lip movement (voiceover_first TTS track)'
-      : req.audioMode === 'lyria_bpm_grid'
-        ? 'No background music, muted ambience only (beat-locked to Lyria 3.5 track)'
-        : req.audioMode === 'native_dialogue_hero'
-          ? 'Single-speaker hero close-up dialogue (<=6s, TTS muted on this beat)'
-          : 'Atmospheric ambient SFX only';
+  const audioDirective = audioModeToCleanDirection(req.audioMode);
+  const cameraPhrase = cameraMovementToPhrase(req.cameraMovement);
 
   const baseCompiled =
     req.rawPromptOverride?.trim() ||
-    `${req.styleToken}, ${req.cameraMovement} shot of ${req.subject}, ${req.action}${
+    `${req.styleToken}, ${cameraPhrase} of ${req.subject}, ${req.action}${
       req.environment ? ` in ${req.environment}` : ''
     }. Lighting: ${req.lighting}. ${audioDirective}.`;
 
@@ -200,7 +198,15 @@ export async function validateAndRepairPromptDna(
         return rule.replacement;
       });
     }
+    if (req.productPlateLocked && req.cameraMovement === 'orbit_360_rapid') {
+      repairedPrompt = repairedPrompt.replace(
+        /\brapid\s+360-degree\s+orbit\b/gi,
+        'slow 15-degree studio dolly-in',
+      );
+    }
   }
+
+  repairedPrompt = sanitizeFlowPrompt(repairedPrompt);
 
   // Re-validate after deterministic auto-repair so UI reflects remaining hard API constraints
   const effectiveCamera =
@@ -248,10 +254,10 @@ export async function validateAndRepairPromptDna(
   let mode: 'dry_run' | 'live_gemini' = 'dry_run';
   if (adapter.getCredentialStatus().hasGeminiApiKey && req.autoRepairSafety) {
     const liveRefined = await adapter.generateTextLive(
-      `Refine this video generation prompt into 1 concise Veo/Omni-safe cinematic English sentence without adding spoken dialogue or rewriting locked packaging labels:\n${repairedPrompt}`,
+      `Refine this video generation prompt into 1 concise Veo/Omni-safe cinematic English sentence without adding spoken dialogue, raw snake_case camera tokens, or rewriting locked packaging labels:\n${repairedPrompt}`,
     );
     if (liveRefined && liveRefined.trim().length > 10) {
-      repairedPrompt = liveRefined.trim();
+      repairedPrompt = sanitizeFlowPrompt(liveRefined.trim());
       promptDna.compiledPrompt = repairedPrompt;
       mode = 'live_gemini';
     }
@@ -374,7 +380,7 @@ export async function diagnoseHook3Seconds(
       id: 'var_stakes',
       angle: 'Đặt Cược Thời Gian (High Stakes)',
       text: `Mười lăm giây quyết định: ${shortCore} sẽ thất bại hay lật ngược?`,
-      visualCue: 'Đồng hồ đếm nhịp nhẹ cùng góc máy dolly_in áp sát chủ thể.',
+      visualCue: 'Đồng hồ đếm nhịp nhẹ cùng góc máy đẩy chậm (slow dolly-in) áp sát chủ thể.',
       estimatedWords: tokenizeNormalizedWords(`Mười lăm giây quyết định: ${shortCore} sẽ thất bại hay lật ngược?`).length,
       expectedScore: 90,
     },

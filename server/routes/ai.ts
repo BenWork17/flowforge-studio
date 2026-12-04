@@ -4,6 +4,12 @@ import path from 'node:path';
 import type { DatabaseSync } from 'node:sqlite';
 import { Hono } from 'hono';
 import {
+  AutopilotCommitRequestSchema,
+  AutopilotExternalPromptRequestSchema,
+  AutopilotGenerateImageRequestSchema,
+  AutopilotParseImportRequestSchema,
+  AutopilotPlanRequestSchema,
+  AutopilotRewriteShotRequestSchema,
   ComplianceAuditRequestSchema,
   ExtractReferenceDnaRequestSchema,
   HookApplyRequestSchema,
@@ -11,6 +17,9 @@ import {
   PromptValidateRepairRequestSchema,
 } from '@shared/index';
 import { resolveDataPaths } from '../db/client';
+import { createDefaultExecutorRegistry } from '../engine/executors';
+import { WorkflowRunner } from '../engine/runner';
+import { globalSseHub, type RunSseHub } from '../engine/sse-hub';
 import {
   applyHookVariantToEpisode,
   diagnoseHook3Seconds,
@@ -18,10 +27,44 @@ import {
   runComplianceAuditWithDb,
   validateAndRepairPromptDna,
 } from '../services/ai-copilot-service';
+import {
+  buildExternalAiMetaPrompt,
+  commitAutopilotProject,
+  generateAutopilotCharacterImage,
+  parseAndImportExternalPlan,
+  planAutopilotProject,
+  rewriteAutopilotShot,
+} from '../services/autopilot-service';
 import { assertSafePathWithin, sanitizeSlug } from '../services/ffmpeg-service';
 
-export function createAiRoutes(db: DatabaseSync, overrideDataDir?: string): Hono {
+export interface AiRoutesDeps {
+  sseHub?: RunSseHub;
+  runner?: WorkflowRunner;
+}
+
+export function createAiRoutes(
+  db: DatabaseSync,
+  overrideDataDir?: string,
+  deps?: AiRoutesDeps,
+): Hono {
   const app = new Hono();
+  const sseHub = deps?.sseHub ?? globalSseHub;
+  let cachedRunner: WorkflowRunner | undefined = deps?.runner;
+  const getRunner = (): WorkflowRunner => {
+    if (!cachedRunner) {
+      cachedRunner = new WorkflowRunner(
+        db,
+        createDefaultExecutorRegistry(),
+        sseHub,
+        overrideDataDir,
+      );
+    }
+    return cachedRunner;
+  };
+
+  // ==========================================================================
+  // Existing AI Copilot Endpoints
+  // ==========================================================================
 
   app.post('/prompt/validate-and-repair', async (c) => {
     const body = await c.req.json().catch(() => ({}));
@@ -129,6 +172,99 @@ export function createAiRoutes(db: DatabaseSync, overrideDataDir?: string): Hono
       return c.json(result);
     } catch (err) {
       return c.json({ error: err instanceof Error ? err.message : String(err) }, 400);
+    }
+  });
+
+  // ==========================================================================
+  // AI Autopilot ("AI Làm Dùm") Endpoints (/api/ai/autopilot/*)
+  // ==========================================================================
+
+  app.post('/autopilot/plan', async (c) => {
+    const body = await c.req.json().catch(() => ({}));
+    const parsed = AutopilotPlanRequestSchema.safeParse(body);
+    if (!parsed.success) {
+      return c.json({ error: 'Invalid autopilot plan input', details: parsed.error.flatten() }, 400);
+    }
+    const result = await planAutopilotProject(db, parsed.data, overrideDataDir);
+    return c.json(result);
+  });
+
+  app.post('/autopilot/external-prompt', async (c) => {
+    const body = await c.req.json().catch(() => ({}));
+    const parsed = AutopilotExternalPromptRequestSchema.safeParse(body);
+    if (!parsed.success) {
+      return c.json(
+        { error: 'Invalid external prompt request', details: parsed.error.flatten() },
+        400,
+      );
+    }
+    const result = buildExternalAiMetaPrompt(parsed.data, db, overrideDataDir);
+    return c.json(result);
+  });
+
+  app.post('/autopilot/parse-import', async (c) => {
+    const body = await c.req.json().catch(() => ({}));
+    const parsed = AutopilotParseImportRequestSchema.safeParse(body);
+    if (!parsed.success) {
+      return c.json(
+        { error: 'Invalid parse-import request', details: parsed.error.flatten() },
+        400,
+      );
+    }
+    try {
+      const result = parseAndImportExternalPlan(db, parsed.data, overrideDataDir);
+      return c.json(result);
+    } catch (err) {
+      return c.json({ error: err instanceof Error ? err.message : String(err) }, 400);
+    }
+  });
+
+  app.post('/autopilot/rewrite-shot', async (c) => {
+    const body = await c.req.json().catch(() => ({}));
+    const parsed = AutopilotRewriteShotRequestSchema.safeParse(body);
+    if (!parsed.success) {
+      return c.json(
+        { error: 'Invalid rewrite-shot request', details: parsed.error.flatten() },
+        400,
+      );
+    }
+    const result = await rewriteAutopilotShot(db, parsed.data, overrideDataDir);
+    return c.json(result);
+  });
+
+  app.post('/autopilot/generate-image', async (c) => {
+    const body = await c.req.json().catch(() => ({}));
+    const parsed = AutopilotGenerateImageRequestSchema.safeParse(body);
+    if (!parsed.success) {
+      return c.json(
+        { error: 'Invalid generate-image request', details: parsed.error.flatten() },
+        400,
+      );
+    }
+    const result = await generateAutopilotCharacterImage(db, parsed.data, overrideDataDir);
+    return c.json(result);
+  });
+
+  app.post('/autopilot/commit', async (c) => {
+    const body = await c.req.json().catch(() => ({}));
+    const parsed = AutopilotCommitRequestSchema.safeParse(body);
+    if (!parsed.success) {
+      return c.json(
+        { error: 'Invalid autopilot commit payload', details: parsed.error.flatten() },
+        400,
+      );
+    }
+    try {
+      const result = await commitAutopilotProject(db, parsed.data, {
+        overrideDataDir,
+        sseHub,
+        runner: getRunner(),
+      });
+      return c.json(result, 201);
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : String(err);
+      const status = msg.toLowerCase().includes('security error') ? 403 : 400;
+      return c.json({ error: msg }, status);
     }
   });
 
