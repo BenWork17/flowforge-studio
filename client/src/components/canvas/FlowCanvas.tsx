@@ -98,6 +98,24 @@ export function validateDagKahn(nodes: WorkflowNode[], edges: WorkflowEdge[]): {
   return { valid: false, cycleNodeIds };
 }
 
+export function hasOverlappingNodes(
+  nodes: WorkflowNode[],
+  width = 300,
+  height = 136,
+  gap = 16,
+): boolean {
+  for (let i = 0; i < nodes.length; i++) {
+    const a = nodes[i]!;
+    for (let j = i + 1; j < nodes.length; j++) {
+      const b = nodes[j]!;
+      const overlapX = Math.abs(a.position.x - b.position.x) < width + gap;
+      const overlapY = Math.abs(a.position.y - b.position.y) < height + gap;
+      if (overlapX && overlapY) return true;
+    }
+  }
+  return false;
+}
+
 export function autoLayoutWithDagre(graph: WorkflowGraph): WorkflowGraph {
   const g = new dagre.graphlib.Graph();
   g.setDefaultEdgeLabel(() => ({}));
@@ -240,15 +258,42 @@ function FlowCanvasInner({
 
   const { screenToFlowPosition, fitView } = useReactFlow();
 
+  // Auto-space legacy/seeded workflows whose stored node positions overlap at 296px width
+  // without mutating server state until the user explicitly drags, auto-layouts, or saves.
+  const initialAutoLayout = useMemo(() => {
+    if (!hasOverlappingNodes(workflow.graph.nodes)) return null;
+    const laidOut = autoLayoutWithDagre(workflow.graph);
+    const origPosKeyById = new Map(
+      workflow.graph.nodes.map((n) => [n.id, `${n.position.x},${n.position.y}`]),
+    );
+    const spacedPosById = new Map(laidOut.nodes.map((n) => [n.id, n.position]));
+    return { origPosKeyById, spacedPosById };
+  }, [workflow.id, workflow.graph]);
+
+  const displayGraph = useMemo<WorkflowGraph>(() => {
+    if (!initialAutoLayout) return graph;
+    let changed = false;
+    const nodes = graph.nodes.map((n) => {
+      const origKey = initialAutoLayout.origPosKeyById.get(n.id);
+      const spaced = initialAutoLayout.spacedPosById.get(n.id);
+      if (origKey !== undefined && spaced && origKey === `${n.position.x},${n.position.y}`) {
+        changed = true;
+        return { ...n, position: spaced };
+      }
+      return n;
+    });
+    return changed ? { nodes, edges: graph.edges } : graph;
+  }, [graph, initialAutoLayout]);
+
   const kahn = useMemo(() => validateDagKahn(graph.nodes, graph.edges), [graph.nodes, graph.edges]);
 
   // Keep ReactFlow nodes in local state so ReactFlow v12 internal `measured` dimensions
   // are NEVER wiped on re-render (preventing visibility:hidden + edgeCount=0 + ResizeObserver loop!)
   const [rfNodes, setRfNodes] = useState<FlowCanvasNode[]>(() =>
-    buildRfNodes(graph.nodes, nodeExecutions, selectedNodeId),
+    buildRfNodes(displayGraph.nodes, nodeExecutions, selectedNodeId),
   );
   const [rfEdges, setRfEdges] = useState<Edge[]>(() =>
-    buildRfEdges(graph.edges, nodeExecutions, activeRun?.status),
+    buildRfEdges(displayGraph.edges, nodeExecutions, activeRun?.status),
   );
   const rfNodesRef = useRef<FlowCanvasNode[]>(rfNodes);
   rfNodesRef.current = rfNodes;
@@ -257,20 +302,20 @@ function FlowCanvasInner({
 
   // Sync external graph/execution/selection updates into ReactFlow while preserving `measured`
   useEffect(() => {
-    setRfNodes((prev) => buildRfNodes(graph.nodes, nodeExecutions, selectedNodeId, prev));
-  }, [graph.nodes, nodeExecutions, selectedNodeId]);
+    setRfNodes((prev) => buildRfNodes(displayGraph.nodes, nodeExecutions, selectedNodeId, prev));
+  }, [displayGraph.nodes, nodeExecutions, selectedNodeId]);
 
   useEffect(() => {
-    setRfEdges(buildRfEdges(graph.edges, nodeExecutions, activeRun?.status));
-  }, [graph.edges, nodeExecutions, activeRun?.status]);
+    setRfEdges(buildRfEdges(displayGraph.edges, nodeExecutions, activeRun?.status));
+  }, [displayGraph.edges, nodeExecutions, activeRun?.status]);
 
   // Refit view cleanly whenever switching between Workflows (C1/C2/C3/C4/C5/C6)
   useEffect(() => {
     const timer = window.setTimeout(() => {
       void fitView({ padding: 0.1, maxZoom: 1.15, duration: 220 });
-    }, 60);
+    }, 80);
     return () => window.clearTimeout(timer);
-  }, [workflow.id, fitView]);
+  }, [workflow.id, initialAutoLayout, fitView]);
 
   const handleNodesChange = useCallback(
     (changes: NodeChange<FlowCanvasNode>[]) => {
