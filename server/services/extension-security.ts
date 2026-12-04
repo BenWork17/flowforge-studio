@@ -616,6 +616,27 @@ export function validateIngestFilePath(
 ): ValidatedIngestFile {
   assertPathSyntaxSafe(rawFilePath);
 
+  const resolved = path.resolve(rawFilePath);
+  const roots = getAllowlistedRoots(overrideDataDir);
+
+  // Check allowlist boundary FIRST (before extension checks) to prevent any file/extension oracle outside roots
+  const preContained = roots.some((root) => {
+    try {
+      const realRoot = fs.existsSync(root) ? fs.realpathSync.native(root) : path.resolve(root);
+      return isRealPathWithinRoot(resolved, realRoot, false);
+    } catch {
+      return false;
+    }
+  });
+  if (!preContained) {
+    throw new ExtensionSecurityError(
+      403,
+      'PATH_OUTSIDE_ALLOWLIST',
+      'File path is outside allowlisted roots (data/flow-inbox, data/imports, or configured allowedDownloadsDir).',
+      'OUTSIDE_ROOTS',
+    );
+  }
+
   const lowerName = path.basename(rawFilePath).toLowerCase();
   if (TEMP_DOWNLOAD_EXTS.some((t) => lowerName.endsWith(t))) {
     throw new ExtensionSecurityError(
@@ -634,26 +655,7 @@ export function validateIngestFilePath(
     );
   }
 
-  const resolved = path.resolve(rawFilePath);
   if (!fs.existsSync(resolved)) {
-    // Check if it was even inside allowlisted roots before returning 404 vs 403
-    const roots = getAllowlistedRoots(overrideDataDir);
-    const matchesAnyRoot = roots.some((root) => {
-      try {
-        const realRoot = fs.existsSync(root) ? fs.realpathSync.native(root) : path.resolve(root);
-        return isRealPathWithinRoot(resolved, realRoot, false);
-      } catch {
-        return false;
-      }
-    });
-    if (!matchesAnyRoot) {
-      throw new ExtensionSecurityError(
-        403,
-        'PATH_OUTSIDE_ALLOWLIST',
-        'File path is outside allowlisted roots (data/flow-inbox, data/imports, or configured allowedDownloadsDir).',
-        'OUTSIDE_ROOTS',
-      );
-    }
     throw new ExtensionSecurityError(404, 'FILE_NOT_FOUND', `File not found: ${path.basename(resolved)}`);
   }
 
@@ -679,7 +681,6 @@ export function validateIngestFilePath(
 
   // Canonical containment check via fs.realpathSync.native() (defeats NTFS junctions & reparse points!)
   const realTarget = fs.realpathSync.native(resolved);
-  const roots = getAllowlistedRoots(overrideDataDir);
   let contained = false;
   for (const root of roots) {
     if (!fs.existsSync(root)) continue;
