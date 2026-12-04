@@ -1,0 +1,327 @@
+<!doctype html>
+<html lang="vi">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>FlowForge Companion — Google Flow Bridge</title>
+    <link rel="stylesheet" href="sidepanel.css" />
+  </head>
+  <body>
+    <div class="app-shell">
+      <!-- Sticky Top Header -->
+      <header class="app-header">
+        <div class="brand-group">
+          <img src="icons/icon48.png" alt="FlowForge" class="brand-logo" width="32" height="32" />
+          <div class="brand-text">
+            <h1 class="brand-title">FlowForge Companion</h1>
+            <p class="brand-sub">Google Flow Bridge · ToS-Safe</p>
+          </div>
+        </div>
+        <div class="header-actions">
+          <span id="connPill" class="status-pill status-idle" title="Trạng thái kết nối FlowForge Studio">
+            <span class="status-dot"></span>
+            <span id="connPillText">Chưa kết nối</span>
+          </span>
+          <button id="refreshBtn" type="button" class="icon-btn" title="Làm mới hàng đợi" aria-label="Làm mới hàng đợi">
+            ↻
+          </button>
+          <button id="settingsBtn" type="button" class="icon-btn" title="Cài đặt ghép nối" aria-label="Cài đặt ghép nối">
+            ⚙
+          </button>
+        </div>
+      </header>
+
+      <!-- Google Flow Tab Strip -->
+      <div class="flow-tab-strip">
+        <div class="flow-tab-info">
+          <span id="flowTabDot" class="tab-dot"></span>
+          <span id="flowTabStatus" class="flow-tab-text">Đang kiểm tra tab Google Flow...</span>
+        </div>
+        <button id="openFlowBtn" type="button" class="btn btn-chip">Mở Google Flow ↗</button>
+      </div>
+
+      <!-- Toast Notification -->
+      <div id="toastBanner" class="toast hidden" role="status" aria-live="polite"></div>
+
+      <!-- Main Scroll Area -->
+      <main class="main-scroll">
+        <!-- PAIRING / SETTINGS VIEW -->
+        <section id="pairingView" class="card pairing-card hidden" aria-label="Ghép nối FlowForge Studio">
+          <div class="card-header">
+            <div>
+              <h2 class="card-title">Ghép nối với FlowForge Studio</h2>
+              <p class="card-desc">
+                Dán Pairing Token 64 ký tự hex từ trang <strong>Cài đặt (/settings)</strong> hoặc
+                <strong>Cầu nối (/bridge)</strong> của FlowForge Studio cục bộ.
+              </p>
+            </div>
+          </div>
+
+          <div id="pairedSummaryBox" class="paired-summary hidden">
+            <div class="paired-summary-row">
+              <span class="badge badge-success">Đã ghép nối</span>
+              <span id="pairedServerLabel" class="mono-sm">http://127.0.0.1:3001</span>
+            </div>
+            <div class="paired-summary-actions">
+              <button id="backToWorkbenchBtn" type="button" class="btn btn-secondary btn-sm">
+                Quay lại Bàn làm việc
+              </button>
+              <button id="disconnectBtn" type="button" class="btn btn-danger-ghost btn-sm">
+                Ngắt kết nối
+              </button>
+            </div>
+          </div>
+
+          <form id="pairingForm" class="form-stack">
+            <div class="field">
+              <label for="serverUrlInput" class="field-label">Địa chỉ FlowForge Studio (Localhost)</label>
+              <input
+                id="serverUrlInput"
+                type="url"
+                class="input mono-input"
+                value="http://127.0.0.1:3001"
+                placeholder="http://127.0.0.1:3001"
+                autocomplete="off"
+                spellcheck="false"
+                required
+              />
+              <p id="serverUrlHint" class="field-hint">
+                Khuyên dùng <code>http://127.0.0.1:3001</code> để tránh lỗi phân giải IPv6 trên Windows.
+              </p>
+            </div>
+
+            <div class="field">
+              <label for="extTokenInput" class="field-label">
+                Pairing Token (<code>X-FlowForge-Ext-Token</code>)
+              </label>
+              <div class="input-with-btn">
+                <input
+                  id="extTokenInput"
+                  type="password"
+                  class="input mono-input"
+                  placeholder="Dán chuỗi 64 ký tự hex..."
+                  autocomplete="off"
+                  spellcheck="false"
+                  required
+                />
+                <button id="toggleTokenVisBtn" type="button" class="btn btn-ghost btn-sm">Hiện</button>
+              </div>
+              <p class="field-hint">
+                Token chỉ lưu trong <code>chrome.storage.local</code> và luôn gửi qua HTTP header, không bao giờ nằm trên URL.
+              </p>
+            </div>
+
+            <div id="pairingError" class="alert alert-error hidden"></div>
+
+            <div class="form-actions">
+              <button id="connectBtn" type="submit" class="btn btn-primary btn-full">
+                Kết nối &amp; Kiểm tra Heartbeat
+              </button>
+              <button id="openStudioSettingsBtn" type="button" class="btn btn-secondary btn-full">
+                Mở trang /settings của FlowForge ↗
+              </button>
+            </div>
+          </form>
+        </section>
+
+        <!-- WORKBENCH VIEW -->
+        <div id="workbenchView" class="workbench-stack hidden">
+          <!-- Auto-Ingest Error / Allowlist Banner -->
+          <section id="catchErrorCard" class="card alert-card alert-warn hidden" aria-live="assertive">
+            <div class="alert-card-head">
+              <strong id="catchErrorTitle">Không thể tự động nạp tệp vừa tải</strong>
+              <button id="dismissErrorBtn" type="button" class="close-btn" aria-label="Đóng cảnh báo">×</button>
+            </div>
+            <p id="catchErrorMsg" class="alert-card-body"></p>
+            <div class="alert-card-meta mono-sm" id="catchErrorFile"></div>
+            <div class="alert-card-actions">
+              <button id="openAllowlistSettingsBtn" type="button" class="btn btn-secondary btn-sm">
+                Mở Cài đặt thư mục FlowForge ↗
+              </button>
+              <button id="openRecentFromErrorBtn" type="button" class="btn btn-ghost btn-sm">
+                Xem danh sách file đã tải
+              </button>
+            </div>
+          </section>
+
+          <!-- Freshly Caught Take Card -->
+          <section id="caughtTakeCard" class="card caught-card hidden" aria-live="polite">
+            <div class="caught-header">
+              <div class="caught-title-row">
+                <span class="badge badge-orange">Vừa bắt video</span>
+                <strong id="caughtShotLabel" class="caught-shot-code">S01</strong>
+                <span id="caughtSourceBadge" class="badge badge-neutral">Auto-Catch</span>
+              </div>
+              <button id="dismissCaughtBtn" type="button" class="close-btn" aria-label="Đóng thẻ">×</button>
+            </div>
+
+            <div class="caught-body">
+              <div class="caught-thumb-wrap">
+                <img id="caughtLastFrameImg" class="caught-thumb hidden" alt="Last frame vừa trích xuất" />
+                <div id="caughtThumbFallback" class="caught-thumb-fallback">Đang tải frame...</div>
+                <button id="copyCaughtFrameBtn" type="button" class="thumb-copy-btn hidden">
+                  Copy PNG
+                </button>
+              </div>
+              <div class="caught-info">
+                <div id="caughtFileName" class="caught-filename" title=""></div>
+                <div id="caughtMetrics" class="caught-metrics"></div>
+                <div id="caughtNextNotice" class="caught-next hidden"></div>
+              </div>
+            </div>
+
+            <div class="caught-actions">
+              <button id="approveCaughtBtn" type="button" class="btn btn-primary btn-sm">
+                Duyệt Take
+              </button>
+              <button id="resumeCaughtBtn" type="button" class="btn btn-success btn-sm">
+                Tiếp tục DAG
+              </button>
+              <button id="toggleReassignBtn" type="button" class="btn btn-secondary btn-sm">
+                Đổi Shot
+              </button>
+              <button id="undoCaughtBtn" type="button" class="btn btn-danger-ghost btn-sm">
+                Hoàn tác
+              </button>
+            </div>
+
+            <div id="reassignRow" class="reassign-row hidden">
+              <select id="reassignShotSelect" class="select select-sm" aria-label="Chọn shot mới"></select>
+              <button id="confirmReassignBtn" type="button" class="btn btn-primary btn-sm">Chuyển</button>
+            </div>
+          </section>
+
+          <!-- Empty Queue State -->
+          <section id="emptyQueueCard" class="card empty-card hidden">
+            <div class="empty-icon">🎬</div>
+            <h2 class="empty-title">Chưa có Run nào đang chờ Google Flow</h2>
+            <p class="empty-desc">
+              Chạy một Case trên FlowForge Studio ở chế độ <strong>Google Flow Bridge</strong>, danh sách shot sẽ tự động xuất hiện ngay tại đây theo thời gian thực.
+            </p>
+            <div class="empty-actions">
+              <button id="openStudioBtn" type="button" class="btn btn-primary btn-sm">
+                Mở FlowForge Studio ↗
+              </button>
+              <button id="retryQueueBtn" type="button" class="btn btn-secondary btn-sm">
+                Làm mới hàng đợi
+              </button>
+            </div>
+          </section>
+
+          <!-- Active Queue & Shot Workbench -->
+          <div id="activeQueueArea" class="workbench-stack hidden">
+            <!-- Run Selector Bar -->
+            <section class="card run-bar-card">
+              <div class="run-bar-top">
+                <label for="runSelect" class="section-label">Luồng đang tạm dừng chờ Google Flow</label>
+                <span id="syncModeBadge" class="badge badge-live">Live SSE</span>
+              </div>
+              <div class="run-select-row">
+                <select id="runSelect" class="select" aria-label="Chọn Run đang chờ"></select>
+                <button id="resumeRunBtn" type="button" class="btn btn-success btn-sm" title="Tiếp tục chạy DAG của Run này">
+                  Tiếp tục DAG
+                </button>
+              </div>
+              <div id="shotPillsContainer" class="shot-pills" role="tablist" aria-label="Danh sách Shots"></div>
+            </section>
+
+            <!-- Active Shot Card -->
+            <section id="activeShotCard" class="card shot-card">
+              <div class="shot-card-head">
+                <div class="shot-head-left">
+                  <span id="shotCodeTitle" class="shot-code-lg">S01</span>
+                  <span id="flowModeBadge" class="badge badge-orange">Ingredients</span>
+                </div>
+                <span id="shotStatusBadge" class="badge badge-neutral">Chờ video</span>
+              </div>
+
+              <div id="shotMetaChips" class="meta-chips"></div>
+
+              <!-- Armed Auto-Catch Control -->
+              <div id="armBox" class="arm-box arm-off">
+                <div class="arm-box-left">
+                  <div class="arm-title-row">
+                    <span id="armIndicatorDot" class="arm-dot"></span>
+                    <strong id="armStatusTitle">Auto-Catch đang tắt</strong>
+                    <span id="armCountdown" class="countdown-badge hidden">30:00</span>
+                  </div>
+                  <p id="armStatusDesc" class="arm-desc">
+                    Bật trước khi bấm tải video từ Google Flow để tự động bắt vào shot này (tự tắt sau 30 phút).
+                  </p>
+                </div>
+                <button id="toggleArmBtn" type="button" class="btn btn-arm">Bật Auto-Catch</button>
+              </div>
+
+              <!-- Compiled Prompt Block -->
+              <div class="prompt-section">
+                <div class="prompt-header">
+                  <span class="section-label">Compiled Flow Prompt</span>
+                  <div class="prompt-header-right">
+                    <span id="promptCharCount" class="muted-xs">0 ký tự</span>
+                    <button id="copyPromptMiniBtn" type="button" class="link-btn">Copy</button>
+                  </div>
+                </div>
+                <div id="promptTextBox" class="prompt-box" tabindex="0"></div>
+                <div id="negativePromptBox" class="negative-prompt hidden"></div>
+
+                <div class="prompt-cta-row">
+                  <button id="fillPromptBtn" type="button" class="btn btn-primary btn-lg btn-full">
+                    Điền Prompt vào Google Flow
+                  </button>
+                </div>
+                <p class="tos-note">
+                  ToS-Safe: Chỉ hỗ trợ điền ô nhập prompt theo thao tác bấm của bạn — không tự bấm Generate hay vượt CAPTCHA.
+                </p>
+              </div>
+
+              <!-- Ingredients & Previous Shot Last Frame Strip -->
+              <div class="assets-section">
+                <div class="assets-header">
+                  <span class="section-label">Ingredients &amp; Last Frame của Shot trước</span>
+                  <span id="assetsCountLabel" class="muted-xs">0 ảnh</span>
+                </div>
+                <div id="assetsStrip" class="assets-strip"></div>
+              </div>
+
+              <!-- Existing Takes on This Shot -->
+              <div id="shotTakesSection" class="takes-section hidden">
+                <div class="assets-header">
+                  <span class="section-label">Takes đã nạp cho Shot này</span>
+                  <span id="shotTakesCount" class="muted-xs">0 takes</span>
+                </div>
+                <div id="shotTakesList" class="takes-list"></div>
+              </div>
+            </section>
+          </div>
+
+          <!-- Manual Catch Recent Downloads Drawer -->
+          <section class="card drawer-card">
+            <button
+              id="toggleRecentDrawerBtn"
+              type="button"
+              class="drawer-toggle"
+              aria-expanded="false"
+              aria-controls="recentDownloadsBody"
+            >
+              <span class="drawer-toggle-left">
+                <span class="drawer-icon">📥</span>
+                <span>Bắt file vừa tải thủ công (Downloads)</span>
+              </span>
+              <span id="recentDrawerChevron" class="chevron">▸</span>
+            </button>
+
+            <div id="recentDownloadsBody" class="drawer-body hidden">
+              <div class="drawer-toolbar">
+                <span class="muted-xs">Hỗ trợ .mp4, .webm, .mov, .gif ngay cả khi tắt Auto-Catch</span>
+                <button id="refreshDownloadsBtn" type="button" class="link-btn">Tải lại</button>
+              </div>
+              <div id="recentDownloadsList" class="downloads-list"></div>
+            </div>
+          </section>
+        </div>
+      </main>
+    </div>
+
+    <script src="sidepanel.js" type="module"></script>
+  </body>
+</html>

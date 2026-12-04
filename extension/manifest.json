@@ -1,0 +1,54 @@
+{
+  "manifest_version": 3,
+  "name": "FlowForge Companion — Google Flow Bridge",
+  "short_name": "FlowForge",
+  "version": "1.0.0",
+  "description": "Trợ lý Side Panel đồng bộ Prompt, Ingredients, Last Frame và tự động bắt video tải về an toàn (ToS-Safe) giữa FlowForge Studio và Google Flow.",
+  "content_security_policy": {
+    "extension_pages": "script-src 'self'; object-src 'self';"
+  },
+  "permissions": [
+    "sidePanel",
+    "downloads",
+    "storage",
+    "activeTab",
+    "tabs"
+  ],
+  "host_permissions": [
+    "https://flow.google/*",
+    "https://flow.google.com/*",
+    "https://labs.google/*",
+    "http://127.0.0.1:3001/*"
+  ],
+  "background": {
+    "service_worker": "background.js",
+    "type": "module"
+  },
+  "side_panel": {
+    "default_path": "sidepanel.html"
+  },
+  "action": {
+    "default_title": "Mở FlowForge Companion",
+    "default_icon": {
+      "16": "icons/icon16.png",
+      "48": "icons/icon48.png",
+      "128": "icons/icon128.png"
+    }
+  },
+  "icons": {
+    "16": "icons/icon16.png",
+    "48": "icons/icon48.png",
+    "128": "icons/icon128.png"
+  },
+  "content_scripts": [
+    {
+      "matches": [
+        "https://flow.google/*",
+        "https://flow.google.com/*",
+        "https://labs.google/fx/*"
+      ],
+      "js": ["content.js"],
+      "run_at": "document_idle"
+    }
+  ]
+}
