@@ -189,23 +189,37 @@ export const useStudioStore = create<StudioState>((set, get) => ({
   applySseEvent: (evt) => {
     if (evt.type === 'heartbeat') return;
 
+    const currentRun = get().activeRun;
+
     if (evt.type === 'run_snapshot') {
-      set({
-        activeRun: evt.run,
-        activeNodeExecutions: toNodeExecutionMap(evt.nodeExecutions),
+      if (currentRun && evt.run.id !== currentRun.id) return;
+      set((s) => {
+        if (s.activeRun && evt.run.id !== s.activeRun.id) return s;
+        return {
+          activeRun: evt.run,
+          activeNodeExecutions: toNodeExecutionMap(evt.nodeExecutions),
+        };
       });
       return;
     }
 
+    if ('runId' in evt && evt.runId && currentRun && evt.runId !== currentRun.id) {
+      return;
+    }
+
     if (evt.type === 'run_status') {
-      set((s) => ({
-        activeRun: s.activeRun ? { ...s.activeRun, status: evt.status, updatedAt: evt.timestamp } : null,
-      }));
+      set((s) => {
+        if (evt.runId && s.activeRun && evt.runId !== s.activeRun.id) return s;
+        return {
+          activeRun: s.activeRun ? { ...s.activeRun, status: evt.status, updatedAt: evt.timestamp } : null,
+        };
+      });
       return;
     }
 
     if (evt.type === 'node_started') {
       set((s) => {
+        if (evt.runId && s.activeRun && evt.runId !== s.activeRun.id) return s;
         const prev = s.activeNodeExecutions[evt.nodeId];
         const next: NodeExecution = prev
           ? {
@@ -241,6 +255,7 @@ export const useStudioStore = create<StudioState>((set, get) => ({
 
     if (evt.type === 'node_log') {
       set((s) => {
+        if (evt.runId && s.activeRun && evt.runId !== s.activeRun.id) return s;
         const prev = s.activeNodeExecutions[evt.nodeId];
         if (!prev) return s;
         return {
@@ -258,6 +273,7 @@ export const useStudioStore = create<StudioState>((set, get) => ({
 
     if (evt.type === 'node_paused_human') {
       set((s) => {
+        if (evt.runId && s.activeRun && evt.runId !== s.activeRun.id) return s;
         const prev = s.activeNodeExecutions[evt.nodeId];
         const next: NodeExecution = prev
           ? {
@@ -295,6 +311,7 @@ export const useStudioStore = create<StudioState>((set, get) => ({
 
     if (evt.type === 'node_completed') {
       set((s) => {
+        if (evt.runId && s.activeRun && evt.runId !== s.activeRun.id) return s;
         const prev = s.activeNodeExecutions[evt.nodeId];
         const next: NodeExecution = prev
           ? {
@@ -332,6 +349,7 @@ export const useStudioStore = create<StudioState>((set, get) => ({
 
     if (evt.type === 'node_failed') {
       set((s) => {
+        if (evt.runId && s.activeRun && evt.runId !== s.activeRun.id) return s;
         const prev = s.activeNodeExecutions[evt.nodeId];
         if (!prev) return s;
         return {
@@ -350,33 +368,39 @@ export const useStudioStore = create<StudioState>((set, get) => ({
     }
 
     if (evt.type === 'run_completed') {
-      set((s) => ({
-        activeRun: s.activeRun
-          ? {
-              ...s.activeRun,
-              status: 'completed',
-              totalEstimatedCostUsd: evt.totalEstimatedCostUsd,
-              finishedAt: evt.timestamp,
-              updatedAt: evt.timestamp,
-            }
-          : null,
-      }));
+      set((s) => {
+        if (evt.runId && s.activeRun && evt.runId !== s.activeRun.id) return s;
+        return {
+          activeRun: s.activeRun
+            ? {
+                ...s.activeRun,
+                status: 'completed',
+                totalEstimatedCostUsd: evt.totalEstimatedCostUsd,
+                finishedAt: evt.timestamp,
+                updatedAt: evt.timestamp,
+              }
+            : null,
+        };
+      });
       void get().refreshBridgeQueue();
       return;
     }
 
     if (evt.type === 'run_failed') {
-      set((s) => ({
-        activeRun: s.activeRun
-          ? {
-              ...s.activeRun,
-              status: 'failed',
-              errorMessage: evt.errorMessage,
-              finishedAt: evt.timestamp,
-              updatedAt: evt.timestamp,
-            }
-          : null,
-      }));
+      set((s) => {
+        if (evt.runId && s.activeRun && evt.runId !== s.activeRun.id) return s;
+        return {
+          activeRun: s.activeRun
+            ? {
+                ...s.activeRun,
+                status: 'failed',
+                errorMessage: evt.errorMessage,
+                finishedAt: evt.timestamp,
+                updatedAt: evt.timestamp,
+              }
+            : null,
+        };
+      });
     }
   },
 }));

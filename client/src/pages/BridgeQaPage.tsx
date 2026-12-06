@@ -2,15 +2,16 @@ import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import {
   AlertTriangle,
   Archive,
-  ArrowRightLeft,
   Check,
   CheckCircle2,
   ChevronDown,
   ChevronUp,
   Clapperboard,
+  Columns2,
   Copy,
   Download,
   ExternalLink,
+  Eye,
   Film,
   FolderInput,
   FolderOpen,
@@ -20,6 +21,7 @@ import {
   Play,
   Plus,
   Puzzle,
+  Radio,
   RefreshCw,
   RotateCcw,
   Save,
@@ -28,7 +30,6 @@ import {
   Sliders,
   Sparkles,
   Trash2,
-  Undo2,
   Upload,
   Webhook,
   X,
@@ -36,34 +37,26 @@ import {
 import type {
   BridgeQueueIngredient,
   BridgeQueueItem,
+  BridgeShot,
+  BridgeTake,
   CameraMovement,
   FlowImportResponse,
   ShotOperationMode,
+  ShotTransitionType,
 } from '@shared/index';
 import {
   cameraMovementToPhrase,
   findPromptJargonLeaks,
   sanitizeFlowPrompt,
 } from '@shared/prompt-sanitizer';
+import { MultiTakeComparePanel } from '@/components/bridge/MultiTakeComparePanel';
+import { NleFinishingPanel } from '@/components/bridge/NleFinishingPanel';
+import { VisionQaRetakeCard } from '@/components/bridge/VisionQaRetakeCard';
 import { api, resolveArtifactUrl, type BridgeInboxStatus } from '@/lib/api';
 import { FLOW_MODE_LABELS } from '@/lib/flow-modes';
 import { navigateTo, useRoute } from '@/lib/router';
+import { subscribeBridgeStream } from '@/lib/sse';
 import { useStudioStore } from '@/lib/store';
-
-type AxisKey =
-  | 'character_identity'
-  | 'wardrobe_props'
-  | 'lighting_palette'
-  | 'camera_motion'
-  | 'artifacts_text_warp';
-
-const AXIS_DEFINITIONS: Array<{ key: AxisKey; label: string; hint: string }> = [
-  { key: 'character_identity', label: '1. Nhận diện nhân vật', hint: 'Khuôn mặt, tóc, tỷ lệ cơ thể khớp Bible' },
-  { key: 'wardrobe_props', label: '2. Trang phục & đạo cụ', hint: 'Không biến dạng trang phục, đạo cụ, sản phẩm' },
-  { key: 'lighting_palette', label: '3. Ánh sáng & bảng màu', hint: 'Khớp Lighting Lock và nhiệt màu cảnh trước' },
-  { key: 'camera_motion', label: '4. Chuyển động camera', hint: 'Mượt, không giật hoặc xoay 360° vỡ hình' },
-  { key: 'artifacts_text_warp', label: '5. Sạch lỗi vật lý / chữ', hint: 'Không thừa ngón tay, không méo nhãn / watermark' },
-];
 
 const CAMERA_OPTIONS: Array<{ value: CameraMovement; label: string }> = [
   { value: 'dolly_in', label: 'Đẩy máy chậm (slow dolly-in)' },
@@ -89,6 +82,12 @@ const SHOT_OP_MODE_OPTIONS: Array<{ value: ShotOperationMode; label: string }> =
   { value: 'flow_scenebuilder', label: 'Flow Scenebuilder' },
 ];
 
+const TRANSITION_OPTIONS: Array<{ value: ShotTransitionType; label: string }> = [
+  { value: 'cut', label: 'Cắt thẳng (Cut)' },
+  { value: 'fade', label: 'Mờ dần (Fade)' },
+  { value: 'dissolve', label: 'Hòa cảnh (Dissolve)' },
+];
+
 const ASSET_TYPE_SHORT_VI: Record<string, string> = {
   character: 'Nhân vật',
   location: 'Bối cảnh',
@@ -106,8 +105,7 @@ const FOLDER_PICKER_ATTRS = {
 } as React.InputHTMLAttributes<HTMLInputElement>;
 
 type ImporterTab = 'takeout_zip' | 'folder_upload' | 'local_folder';
-type QueueShot = BridgeQueueItem['shots'][number];
-type QueueTake = QueueShot['takes'][number];
+type WorkspaceTab = 'takes' | 'vision_qa' | 'nle_finishing';
 
 export function BridgeQaPage(): React.ReactElement {
   const route = useRoute();
@@ -123,13 +121,19 @@ export function BridgeQaPage(): React.ReactElement {
   const [queue, setQueue] = useState<BridgeQueueItem[]>([]);
   const [inbox, setInbox] = useState<BridgeInboxStatus | null>(null);
   const [loading, setLoading] = useState(true);
+  const [bridgeSseLive, setBridgeSseLive] = useState(false);
+
   const [selectedRunKey, setSelectedRunKey] = useState<string>('');
   const [selectedShotId, setSelectedShotId] = useState<string>('');
+  const [selectedTakeId, setSelectedTakeId] = useState<string>('');
+  const [workspaceTab, setWorkspaceTab] = useState<WorkspaceTab>('takes');
   const [copiedShotId, setCopiedShotId] = useState<string | null>(null);
 
   // Inline Shot Editor & Add/Delete Shot state
   const [editingShotId, setEditingShotId] = useState<string | null>(null);
   const [editPrompt, setEditPrompt] = useState('');
+  const [editNarrationVi, setEditNarrationVi] = useState('');
+  const [editTransition, setEditTransition] = useState<ShotTransitionType>('cut');
   const [editCamera, setEditCamera] = useState<CameraMovement>('dolly_in');
   const [editDuration, setEditDuration] = useState(6);
   const [editFlowMode, setEditFlowMode] = useState<ShotOperationMode>('ingredients_to_video');
@@ -138,6 +142,7 @@ export function BridgeQaPage(): React.ReactElement {
 
   const [showAddShotForm, setShowAddShotForm] = useState(false);
   const [newShotCode, setNewShotCode] = useState('');
+  const [newShotNarrationVi, setNewShotNarrationVi] = useState('');
   const [newShotPrompt, setNewShotPrompt] = useState('');
   const [newShotCamera, setNewShotCamera] = useState<CameraMovement>('dolly_in');
   const [newShotDuration, setNewShotDuration] = useState(6);
@@ -148,17 +153,20 @@ export function BridgeQaPage(): React.ReactElement {
   // Actions state
   const [generatingSample, setGeneratingSample] = useState(false);
   const [uploadingTake, setUploadingTake] = useState(false);
-  const [auditingTake, setAuditingTake] = useState(false);
   const [approvingShot, setApprovingShot] = useState(false);
   const [resuming, setResuming] = useState(false);
   const [confirmIncompleteMaster, setConfirmIncompleteMaster] = useState(false);
   const [rerolling, setRerolling] = useState(false);
-  const [undoingTake, setUndoingTake] = useState(false);
-  const [reassigningTake, setReassigningTake] = useState(false);
-  const [reassignTargetShotId, setReassignTargetShotId] = useState('');
   const [dragOver, setDragOver] = useState(false);
 
-  // Google Flow Project / Video Importer state (collapsible so active run is front-and-center)
+  const [directorNotes, setDirectorNotes] = useState('');
+  const [checkedChecklist, setCheckedChecklist] = useState<string[]>([
+    'ffprobe_verified',
+    'continuity_checked',
+    'vn_watermark_reviewed',
+  ]);
+
+  // Google Flow Project / Video Importer state (collapsible so active run stays uncluttered)
   const [showImporter, setShowImporter] = useState(false);
   const [importerTab, setImporterTab] = useState<ImporterTab>('takeout_zip');
   const [importSeriesId, setImportSeriesId] = useState<string>('');
@@ -169,6 +177,8 @@ export function BridgeQaPage(): React.ReactElement {
   const [importing, setImporting] = useState(false);
   const [importResult, setImportResult] = useState<FlowImportResponse | null>(null);
   const [zipDragOver, setZipDragOver] = useState(false);
+
+  const importerRef = useRef<HTMLElement | null>(null);
 
   const allSeries = useMemo(
     () => channels.flatMap((c) => c.series.map((s) => ({ ...s, channelName: c.name }))),
@@ -185,30 +195,20 @@ export function BridgeQaPage(): React.ReactElement {
     }
   }, [allSeries, importSeriesId]);
 
+  const geminiConfigured = Boolean(
+    health?.tracks.geminiApiConfigured || settings?.geminiApiConfigured,
+  );
   const extConnected = Boolean(extensionStatus?.connected && !extensionStatus?.stale);
   const extArmed = Boolean(extConnected && extensionStatus?.armedState?.armed);
   const allowedDownloadsDir =
     extensionStatus?.allowedDownloadsDir || settings?.allowedDownloadsDir || 'Downloads';
 
-  // Honest Manual 5-Axis Rubric Sliders
-  const [manualScores, setManualScores] = useState<Record<AxisKey, number>>({
-    character_identity: 8.5,
-    wardrobe_props: 8.0,
-    lighting_palette: 8.5,
-    camera_motion: 8.0,
-    artifacts_text_warp: 8.5,
-  });
-  const [directorNotes, setDirectorNotes] = useState('');
-  const [checkedChecklist, setCheckedChecklist] = useState<string[]>([
-    'ffprobe_verified',
-    'continuity_checked',
-    'vn_watermark_reviewed',
-  ]);
-
   const queryRunId = route.params.get('runId');
   const appliedQueryRunIdRef = useRef<string | null>(null);
   const selectedRunKeyRef = useRef<string>('');
   selectedRunKeyRef.current = selectedRunKey;
+  const editingFlagRef = useRef<boolean>(false);
+  editingFlagRef.current = Boolean(editingShotId || showAddShotForm);
 
   const loadBridgeData = useCallback(
     async (silent = false): Promise<void> => {
@@ -259,15 +259,40 @@ export function BridgeQaPage(): React.ReactElement {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [queryRunId]);
 
-  // Live lightweight polling every 5s so clips caught by Chrome Extension appear automatically!
+  // Real-time Web-UI Bridge SSE (/api/bridge/stream) replacing 5s polling loop!
   useEffect(() => {
-    const timer = window.setInterval(() => {
-      if (!editingShotId && !showAddShotForm) {
-        void loadBridgeData(true);
+    let debounceTimer: number | null = null;
+
+    const scheduleSilentRefresh = (): void => {
+      if (editingFlagRef.current) return;
+      if (debounceTimer !== null) {
+        window.clearTimeout(debounceTimer);
       }
-    }, 5000);
-    return () => window.clearInterval(timer);
-  }, [editingShotId, showAddShotForm, loadBridgeData]);
+      debounceTimer = window.setTimeout(() => {
+        debounceTimer = null;
+        if (!editingFlagRef.current) {
+          void loadBridgeData(true);
+        }
+      }, 150);
+    };
+
+    const handle = subscribeBridgeStream(
+      (evt) => {
+        if (evt.type === 'heartbeat' || evt.type === 'connected') return;
+        scheduleSilentRefresh();
+      },
+      {
+        onStatusChange: (connected) => setBridgeSseLive(connected),
+      },
+    );
+
+    return () => {
+      if (debounceTimer !== null) {
+        window.clearTimeout(debounceTimer);
+      }
+      handle.close();
+    };
+  }, [loadBridgeData]);
 
   const activeItem: BridgeQueueItem | null = useMemo(() => {
     if (selectedRunKey) {
@@ -299,23 +324,40 @@ export function BridgeQaPage(): React.ReactElement {
     }
   }, [activeItem, selectedShotId]);
 
-  const activeShot: QueueShot | null = useMemo(
+  const activeShot: BridgeShot | null = useMemo(
     () => activeItem?.shots.find((s) => s.id === selectedShotId) ?? activeItem?.shots[0] ?? null,
     [activeItem, selectedShotId],
   );
 
-  const latestTake: QueueTake | null = useMemo(() => {
+  // Active Take resolves: explicitly picked take -> selectedTakeId (Winner) -> latest non-rejected -> latest take
+  const activeTake: BridgeTake | null = useMemo(() => {
     if (!activeShot || activeShot.takes.length === 0) return null;
-    return activeShot.takes[activeShot.takes.length - 1] ?? null;
-  }, [activeShot]);
+    if (selectedTakeId) {
+      const exact = activeShot.takes.find((t) => t.id === selectedTakeId);
+      if (exact) return exact;
+    }
+    if (activeShot.selectedTakeId) {
+      const winner = activeShot.takes.find((t) => t.id === activeShot.selectedTakeId);
+      if (winner) return winner;
+    }
+    const nonRejected = [...activeShot.takes].reverse().find((t) => t.status !== 'rejected');
+    return nonRejected ?? activeShot.takes[activeShot.takes.length - 1] ?? null;
+  }, [activeShot, selectedTakeId]);
 
-  // Prefer server-computed videoUrl / lastFrameUrl BEFORE falling back to resolveArtifactUrl(filePath)
-  const latestVideoSrc = latestTake
-    ? latestTake.videoUrl || resolveArtifactUrl(latestTake.filePath)
-    : '';
-  const latestLastFrameSrc = latestTake
-    ? latestTake.lastFrameUrl || resolveArtifactUrl(latestTake.lastFramePath)
-    : '';
+  useEffect(() => {
+    if (!activeShot) {
+      setSelectedTakeId('');
+      return;
+    }
+    if (!activeShot.takes.some((t) => t.id === selectedTakeId)) {
+      const nextDefault =
+        activeShot.takes.find((t) => t.id === activeShot.selectedTakeId)?.id ??
+        [...activeShot.takes].reverse().find((t) => t.status !== 'rejected')?.id ??
+        activeShot.takes[activeShot.takes.length - 1]?.id ??
+        '';
+      setSelectedTakeId(nextDefault);
+    }
+  }, [activeShot, selectedTakeId]);
 
   // Map ingredient IDs -> real metadata + thumbnails
   const ingredientsById = useMemo(() => {
@@ -326,13 +368,17 @@ export function BridgeQaPage(): React.ReactElement {
     return map;
   }, [activeItem?.ingredients]);
 
-  // Shot completion progress metrics for the active run
+  // Shot completion progress metrics for the active run (ignores rejected-only shots!)
   const shotStats = useMemo(() => {
     const shots = activeItem?.shots ?? [];
     const total = shots.length;
-    const withClip = shots.filter((s) => s.takes.length > 0).length;
+    const withClip = shots.filter(
+      (s) =>
+        (s.selectedTakeId && s.takes.some((t) => t.id === s.selectedTakeId)) ||
+        s.takes.some((t) => t.status !== 'rejected'),
+    ).length;
     const approved = shots.filter(
-      (s) => s.status === 'approved' || s.takes.some((t) => t.status === 'approved'),
+      (s) => s.status === 'approved' || Boolean(s.selectedTakeId),
     ).length;
     return {
       total,
@@ -342,9 +388,22 @@ export function BridgeQaPage(): React.ReactElement {
     };
   }, [activeItem?.shots]);
 
-  const startEditShot = (shot: QueueShot): void => {
+  const isGate3PostStitch = Boolean(
+    activeItem &&
+      activeItem.nodeType === 'human_approval_gate' &&
+      (activeItem.episodeMasterVideoUrl ||
+        activeItem.episodeBurnedMasterVideoUrl ||
+        activeItem.caseId === 'C1' ||
+        activeItem.caseId === 'C6' ||
+        activeItem.nodeId.toLowerCase().includes('gate3') ||
+        activeItem.nodeId.toLowerCase().includes('g3')),
+  );
+
+  const startEditShot = (shot: BridgeShot): void => {
     setEditingShotId(shot.id);
     setEditPrompt(shot.promptDna.compiledPrompt);
+    setEditNarrationVi(shot.narrationVi ?? '');
+    setEditTransition(shot.transitionType ?? 'cut');
     setEditCamera(shot.cameraMovement);
     setEditDuration(shot.durationSec);
     setEditFlowMode(shot.operationMode);
@@ -358,6 +417,9 @@ export function BridgeQaPage(): React.ReactElement {
       const cleanedPrompt = sanitizeFlowPrompt(editPrompt);
       await api.updateShot(activeShot.id, {
         compiledPrompt: cleanedPrompt || editPrompt.trim(),
+        narrationVi: editNarrationVi.trim(),
+        subtitleText: editNarrationVi.trim(),
+        transitionType: editTransition,
         cameraMovement: editCamera,
         durationSec: editDuration,
         operationMode: editFlowMode,
@@ -368,7 +430,7 @@ export function BridgeQaPage(): React.ReactElement {
       pushToast({
         tone: 'success',
         title: `Đã cập nhật Shot ${activeShot.shotCode}`,
-        description: 'Prompt mới đã đồng bộ tự động sang Chrome Side-Panel Extension.',
+        description: 'Prompt & lời dẫn tiếng Việt đã đồng bộ sang Side-Panel và NLE Finishing.',
       });
     } catch (err) {
       pushToast({
@@ -400,6 +462,8 @@ export function BridgeQaPage(): React.ReactElement {
         audioMode: activeShot?.audioMode ?? 'voiceover_first',
         cameraMovement: newShotCamera,
         referenceAssetIds: [],
+        narrationVi: newShotNarrationVi.trim() || undefined,
+        subtitleText: newShotNarrationVi.trim() || undefined,
         centerSafeFraming: true,
         productPlateLocked: activeItem.caseId === 'C3',
         subject: '',
@@ -412,6 +476,7 @@ export function BridgeQaPage(): React.ReactElement {
       });
       setShowAddShotForm(false);
       setNewShotCode('');
+      setNewShotNarrationVi('');
       setNewShotPrompt('');
       await loadBridgeData(false);
       setSelectedShotId(created.id);
@@ -431,7 +496,7 @@ export function BridgeQaPage(): React.ReactElement {
     }
   };
 
-  const handleDeleteShot = async (shot: QueueShot): Promise<void> => {
+  const handleDeleteShot = async (shot: BridgeShot): Promise<void> => {
     setDeletingShotId(shot.id);
     try {
       await api.deleteShot(shot.id);
@@ -472,11 +537,12 @@ export function BridgeQaPage(): React.ReactElement {
     setGeneratingSample(true);
     try {
       const res = await api.generateSampleTake(activeItem.runId, activeShot?.id);
+      setSelectedTakeId(res.take.id);
       await loadBridgeData(false);
       pushToast({
         tone: 'info',
-        title: 'FFmpeg local đã tạo clip mẫu test thử & tách last_frame.png',
-        description: res.message ?? `Take #${res.take.takeNumber} sẵn sàng kiểm thử 5 trục.`,
+        title: `FFmpeg local đã tạo Take v${res.take.takeNumber} & tách last_frame.png`,
+        description: res.message ?? 'Sẵn sàng so sánh A/B, cắt Warp Trim và kiểm định 3-Frame QA.',
       });
     } catch (err) {
       pushToast({
@@ -494,10 +560,11 @@ export function BridgeQaPage(): React.ReactElement {
     setUploadingTake(true);
     try {
       const res = await api.uploadBridgeTake(activeItem.runId, file, activeShot?.id);
+      setSelectedTakeId(res.take.id);
       await loadBridgeData(false);
       pushToast({
         tone: 'success',
-        title: `Đã nạp ${file.name} (Take #${res.take.takeNumber})`,
+        title: `Đã nạp ${file.name} (Take v${res.take.takeNumber})`,
         description: 'FFmpeg đã tự động đo ffprobe metadata và tách last_frame.png.',
       });
     } catch (err) {
@@ -511,41 +578,13 @@ export function BridgeQaPage(): React.ReactElement {
     }
   };
 
-  const handleRunAudit = async (): Promise<void> => {
-    if (!latestTake) return;
-    setAuditingTake(true);
-    try {
-      const res = await api.auditTake(latestTake.id, {
-        manualScores,
-        notes: directorNotes,
-        useLiveVisionIfAvailable: Boolean(health?.tracks.geminiApiConfigured),
-      });
-      await loadBridgeData(false);
-      pushToast({
-        tone: 'success',
-        title:
-          res.audit.mode === 'live_gemini_vision'
-            ? `Gemini Vision chấm ${res.audit.overallScore?.toFixed(1) ?? 'N/A'}/10`
-            : `Đã lưu bảng chấm Đạo diễn (${res.audit.overallScore?.toFixed(1) ?? 'N/A'}/10) + ffprobe thật`,
-        description: res.audit.honestNotice,
-      });
-    } catch (err) {
-      pushToast({
-        tone: 'error',
-        title: 'Kiểm định Take thất bại',
-        description: err instanceof Error ? err.message : '',
-      });
-    } finally {
-      setAuditingTake(false);
-    }
-  };
-
-  // Button 1: Approve THIS Shot only & auto-advance to next unapproved shot
+  // Approve THIS Shot (and mark activeTake as selected Winner) & auto-advance to next unapproved shot
   const handleApproveCurrentShot = async (): Promise<void> => {
-    if (!latestTake || !activeItem) return;
+    if (!activeTake || !activeItem) return;
     setApprovingShot(true);
     try {
-      await api.approveTake(latestTake.id, directorNotes);
+      await api.selectTake(activeTake.id);
+      await api.approveTake(activeTake.id, directorNotes);
       const nextUnapproved = activeItem.shots.find(
         (s) => s.id !== activeShot?.id && s.status !== 'approved',
       );
@@ -555,10 +594,10 @@ export function BridgeQaPage(): React.ReactElement {
       }
       pushToast({
         tone: 'success',
-        title: `Đã duyệt Shot ${activeShot?.shotCode ?? ''}!`,
+        title: `Đã duyệt Shot ${activeShot?.shotCode ?? ''} (Winner: v${activeTake.takeNumber})!`,
         description: nextUnapproved
           ? `Tự động chuyển sang ${nextUnapproved.shotCode} tiếp theo.`
-          : 'Tất cả shot đã sẵn sàng! Bạn có thể bấm "Hoàn tất & Ghép MasterVideo".',
+          : 'Tất cả shot đã sẵn sàng! Bạn có thể sang tab Hậu Kỳ NLE hoặc bấm "Hoàn tất & Ghép MasterVideo".',
       });
     } catch (err) {
       pushToast({
@@ -571,67 +610,19 @@ export function BridgeQaPage(): React.ReactElement {
     }
   };
 
-  // Button 2: Finish Gate & Resume DAG to assemble MasterVideo
-  const handleFinishAndAssembleMaster = async (): Promise<void> => {
-    if (!activeItem) return;
-    if (
-      activeItem.nodeType === 'flow_bridge_handoff' &&
-      shotStats.missingClips > 0 &&
-      !confirmIncompleteMaster
-    ) {
-      setConfirmIncompleteMaster(true);
-      pushToast({
-        tone: 'warning',
-        title: `Còn ${shotStats.missingClips}/${shotStats.total} shot chưa có clip video`,
-        description:
-          'Bấm "Vẫn ghép Master ngay" nếu bạn chắc chắn muốn tiếp tục, hoặc nạp thêm clip từ Google Flow cho các shot còn thiếu.',
-      });
-      return;
-    }
-
-    setResuming(true);
-    setConfirmIncompleteMaster(false);
-    try {
-      if (latestTake && latestTake.status !== 'approved') {
-        await api.approveTake(latestTake.id, directorNotes);
-      }
-      const res = await api.resumeRun(activeItem.runId, {
-        nodeId: activeItem.nodeId,
-        decision: 'approved',
-        reviewer: 'Director QA',
-        notes: directorNotes || 'Đã duyệt các Shot & ghép MasterVideo tại /bridge',
-        checkedItems: checkedChecklist,
-      });
-      await loadBridgeData(false);
-      pushToast({
-        tone: 'success',
-        title: 'Đã hoàn tất duyệt & Ghép MasterVideo!',
-        description: `Trạng thái Run hiện tại: ${res.run.status}. Kiểm tra MasterVideo tại /distribution.`,
-      });
-      if (res.run.status === 'completed') {
-        navigateTo('/distribution');
-      }
-    } catch (err) {
-      pushToast({
-        tone: 'error',
-        title: 'Hoàn tất & ghép MasterVideo thất bại',
-        description: err instanceof Error ? err.message : '',
-      });
-    } finally {
-      setResuming(false);
-    }
-  };
-
   const handleTriggerReroll = async (): Promise<void> => {
-    if (!latestTake) return;
+    if (!activeTake) return;
     setRerolling(true);
     try {
-      await api.rerollTake(latestTake.id, directorNotes || 'Đạo diễn yêu cầu re-roll take v2/v3');
+      await api.rerollTake(
+        activeTake.id,
+        directorNotes || `Đạo diễn yêu cầu tạo lại take v${activeTake.takeNumber + 1}`,
+      );
       await loadBridgeData(false);
       pushToast({
         tone: 'warning',
-        title: `Đã gắn cờ Re-roll (v${latestTake.takeNumber + 1})`,
-        description: 'Tạo take mới từ Google Flow và tải lên thay thế.',
+        title: `Đã đánh dấu loại Take v${activeTake.takeNumber} & mở Re-roll (v${activeTake.takeNumber + 1})`,
+        description: 'Tạo take mới trên Google Flow hoặc mở tab Vision QA để dùng Surgical Retake Prompt.',
       });
     } catch (err) {
       pushToast({
@@ -644,49 +635,66 @@ export function BridgeQaPage(): React.ReactElement {
     }
   };
 
-  const handleUndoIngest = async (): Promise<void> => {
-    if (!latestTake) return;
-    setUndoingTake(true);
-    try {
-      const res = await api.undoTakeIngest(latestTake.id);
-      await loadBridgeData(false);
+  // Finish Gate & Resume DAG to assemble MasterVideo or Publish Sign-off
+  const handleFinishAndAssembleMaster = async (): Promise<void> => {
+    if (!activeItem) return;
+    if (
+      activeItem.nodeType === 'flow_bridge_handoff' &&
+      shotStats.missingClips > 0 &&
+      !confirmIncompleteMaster
+    ) {
+      setConfirmIncompleteMaster(true);
       pushToast({
-        tone: 'info',
-        title: `Đã hoàn tác Take #${latestTake.takeNumber}`,
-        description: `Shot trở về trạng thái ${res.shotStatus}. Bạn có thể bắt lại clip khác từ Google Flow.`,
+        tone: 'warning',
+        title: `Còn ${shotStats.missingClips}/${shotStats.total} shot chưa có clip hợp lệ`,
+        description:
+          'Bấm "Vẫn Hoàn Tất & Ghép Master Ngay" nếu bạn chắc chắn muốn tiếp tục, hoặc nạp thêm clip từ Google Flow.',
       });
-    } catch (err) {
-      pushToast({
-        tone: 'error',
-        title: 'Hoàn tác Take thất bại',
-        description: err instanceof Error ? err.message : 'Không thể gọi undo-ingest.',
-      });
-    } finally {
-      setUndoingTake(false);
+      return;
     }
-  };
 
-  const handleReassignTake = async (): Promise<void> => {
-    if (!latestTake || !reassignTargetShotId || reassignTargetShotId === activeShot?.id) return;
-    setReassigningTake(true);
+    setResuming(true);
+    setConfirmIncompleteMaster(false);
     try {
-      const res = await api.reassignTake(latestTake.id, { targetShotId: reassignTargetShotId });
+      if (
+        activeItem.nodeType === 'flow_bridge_handoff' &&
+        activeTake &&
+        activeTake.status !== 'approved' &&
+        activeTake.status !== 'rejected'
+      ) {
+        await api.approveTake(activeTake.id, directorNotes);
+      }
+      const res = await api.resumeRun(activeItem.runId, {
+        nodeId: activeItem.nodeId,
+        decision: 'approved',
+        reviewer: 'Director QA',
+        notes:
+          directorNotes ||
+          (activeItem.nodeType === 'human_approval_gate'
+            ? 'Đạo diễn ký duyệt Gate 3 hoàn tất phát hành tại /bridge'
+            : 'Đã duyệt các Shot & ghép MasterVideo tại /bridge'),
+        checkedItems: checkedChecklist,
+      });
       await loadBridgeData(false);
-      setSelectedShotId(res.targetShotId);
-      setReassignTargetShotId('');
       pushToast({
         tone: 'success',
-        title: `Đã chuyển Take #${latestTake.takeNumber} sang ${res.targetShotCode}`,
-        description: 'Metadata shot và trạng thái kiểm định đã được cập nhật.',
+        title:
+          activeItem.nodeType === 'human_approval_gate'
+            ? 'Đã ký duyệt Gate & Hoàn tất Tập phim!'
+            : 'Đã hoàn tất duyệt & Ghép MasterVideo!',
+        description: `Trạng thái Run hiện tại: ${res.run.status}. Kiểm tra MasterVideo & PublishKit tại /distribution.`,
       });
+      if (res.run.status === 'completed') {
+        navigateTo('/distribution');
+      }
     } catch (err) {
       pushToast({
         tone: 'error',
-        title: 'Chuyển Shot cho Take thất bại',
-        description: err instanceof Error ? err.message : 'Không thể gọi reassign.',
+        title: 'Hoàn tất & tiếp tục DAG thất bại',
+        description: err instanceof Error ? err.message : '',
       });
     } finally {
-      setReassigningTake(false);
+      setResuming(false);
     }
   };
 
@@ -711,7 +719,7 @@ export function BridgeQaPage(): React.ReactElement {
         tone: 'warning',
         title: 'Tệp Takeout ZIP vượt quá giới hạn 250 MB',
         description:
-          'Hãy giải nén tệp ZIP này trên máy rồi chuyển sang tab "Chọn thư mục clip" hoặc "Quét thư mục cục bộ" để nhập không giới hạn dung lượng.',
+          'Hãy giải nén tệp ZIP này trên máy rồi chuyển sang tab "Chọn thư mục clip" hoặc "Quét thư mục cục bộ".',
       });
       return;
     }
@@ -797,10 +805,16 @@ export function BridgeQaPage(): React.ReactElement {
   };
 
   const editPromptLeaks = editingShotId ? findPromptJargonLeaks(editPrompt) : [];
+  const startFramePreviewSrc = activeShot
+    ? resolveArtifactUrl(activeShot.startFrameUrl || activeShot.previousLastFrameUrl || '')
+    : '';
+  const startFrameIsHeroAnchor = Boolean(activeShot?.startFrameUrl);
+  const refCapVeo = activeItem?.refCapVeo ?? 3;
+  const refCapOmni = activeItem?.refCapOmni ?? 6;
 
   return (
     <div className="w-full space-y-6 font-sans text-[#0F172A]">
-      {/* Top Chrome Extension Pairing & Live Armed Status Bar */}
+      {/* Top Chrome Extension Pairing + Real-Time Web-UI Bridge SSE Bar */}
       <section className={extConnected ? 'border-beam p-5' : 'glass-card p-5'}>
         <div className="relative z-[2] flex flex-wrap items-center justify-between gap-4">
           <div className="flex min-w-0 items-start gap-3.5">
@@ -824,25 +838,33 @@ export function BridgeQaPage(): React.ReactElement {
                     }`}
                   />
                   {extConnected
-                    ? 'Chrome Side-Panel Extension · Đã ghép nối (tự đồng bộ mỗi 5s)'
+                    ? 'Chrome Side-Panel Extension · Đã ghép nối'
                     : 'Chrome Side-Panel Extension · Chưa kết nối'}
                 </span>
+
+                {/* Real-Time Bridge SSE Indicator */}
+                <span
+                  className={`inline-flex items-center gap-1.5 rounded-[6px] border px-2.5 py-0.5 font-mono text-[13px] font-bold ${
+                    bridgeSseLive
+                      ? 'border-[#A7F3D0] bg-[#ECFDF5] text-[#047857]'
+                      : 'border-[#E2E8F0] bg-[#F8FAFC] text-[#475569]'
+                  }`}
+                >
+                  <Radio className="h-3.5 w-3.5" />
+                  <span>{bridgeSseLive ? 'SSE Trực Tuyến' : 'SSE Đang kết nối...'}</span>
+                </span>
+
                 {extArmed && (
                   <span className="inline-flex items-center gap-1.5 rounded-[6px] border border-[#EA580C] bg-[#FF5A1F] px-2.5 py-0.5 font-mono text-[13px] font-bold text-white">
                     <span className="h-2 w-2 rounded-full bg-white" />
                     Armed: {extensionStatus?.armedState?.shotCode ?? 'Shot'}
                   </span>
                 )}
-                {extensionStatus?.pairedExtensionId && (
-                  <span className="rounded-[6px] border border-[#E2E8F0] bg-white px-2.5 py-0.5 font-mono text-[13px] font-semibold text-[#475569]">
-                    ID: {extensionStatus.pairedExtensionId.slice(0, 12)}…
-                  </span>
-                )}
               </div>
               <p className="mt-1 text-[14.5px] leading-snug text-[#475569]">
                 {extConnected
-                  ? `An toàn ToS 100% — 1-Click điền Prompt vào flow.google + tự bắt clip .mp4 tải về vào thư mục cấp phép (${allowedDownloadsDir}).`
-                  : 'Cài tiện ích Chrome MV3 tại d:\\google-flow\\extension và dán Pairing Token trong /settings để điền Prompt 1 chạm & tự bắt clip tải về.'}
+                  ? `An toàn ToS 100% — Đồng bộ SSE tức thì (/api/bridge/stream) khi Extension bắt clip .mp4 vào (${allowedDownloadsDir}).`
+                  : 'Cài tiện ích Chrome MV3 tại d:\\google-flow\\extension và dán Pairing Token trong /settings để điền Prompt 1 chạm & tự bắt clip tức thì.'}
               </p>
             </div>
           </div>
@@ -869,7 +891,7 @@ export function BridgeQaPage(): React.ReactElement {
         </div>
       </section>
 
-      {/* Main Full-Width Grid: Left 4-col Queue & Watch-Folder | Right 8-col Flow Companion & 5-Axis QA */}
+      {/* Main Full-Width Grid: Left 4-col Queue & Manual Watch-Folder | Right 8-col Flow Bridge + NLE Studio */}
       <div className="grid grid-cols-1 gap-6 xl:grid-cols-12">
         {/* Left Column: Paused Human Runs Inbox */}
         <section className="glass-card flex flex-col space-y-5 p-6 xl:col-span-4">
@@ -884,7 +906,7 @@ export function BridgeQaPage(): React.ReactElement {
                   <span className="font-mono text-[#C2410C] tabular-nums">{queue.length}</span>)
                 </h2>
                 <p className="mt-0.5 text-[14px] text-[#475569]">
-                  Tự làm mới khi Extension bắt được clip mới
+                  Cập nhật tức thì qua SSE khi có clip hoặc Retake
                 </p>
               </div>
             </div>
@@ -892,7 +914,7 @@ export function BridgeQaPage(): React.ReactElement {
               type="button"
               onClick={() => void loadBridgeData(false)}
               className="btn-secondary min-h-[40px] shrink-0 px-3 py-2"
-              title="Làm mới hàng đợi"
+              title="Làm mới hàng đợi thủ công"
             >
               <RefreshCw className={`h-4 w-4 ${loading ? 'animate-spin' : ''}`} />
             </button>
@@ -905,7 +927,8 @@ export function BridgeQaPage(): React.ReactElement {
                 Chưa có phiên nào đang chờ Google Flow
               </div>
               <p className="mt-1.5 text-[15px] leading-relaxed text-[#475569]">
-                Mở <strong className="font-mono text-[#C2410C]">AI Tạo Phim (/autopilot)</strong> để tạo kịch bản &amp; đẩy thẳng sang đây trong 1 chạm, hoặc chạy từ <strong className="font-mono text-[#0F172A]">/studio</strong>.
+                Mở <strong className="font-mono text-[#C2410C]">AI Tạo Phim (/autopilot)</strong> để tạo kịch bản &amp; đẩy thẳng sang đây trong 1 chạm, hoặc chạy từ{' '}
+                <strong className="font-mono text-[#0F172A]">/studio</strong>.
               </p>
               <div className="mt-4 flex flex-wrap justify-center gap-2.5">
                 <button
@@ -930,7 +953,10 @@ export function BridgeQaPage(): React.ReactElement {
               {queue.map((item) => {
                 const key = `${item.runId}:${item.nodeId}`;
                 const active = activeItem && `${activeItem.runId}:${activeItem.nodeId}` === key;
-                const clipsCount = item.shots.filter((s) => s.takes.length > 0).length;
+                const clipsCount = item.shots.filter(
+                  (s) =>
+                    Boolean(s.selectedTakeId) || s.takes.some((t) => t.status !== 'rejected'),
+                ).length;
                 return (
                   <button
                     key={key}
@@ -947,7 +973,8 @@ export function BridgeQaPage(): React.ReactElement {
                   >
                     <div className="flex flex-wrap items-center justify-between gap-2">
                       <span className="rounded-[6px] border border-[#FED7AA] bg-[#FFF7ED] px-2.5 py-0.5 font-mono text-[13px] font-bold text-[#C2410C]">
-                        {item.caseId} · {item.nodeType === 'flow_bridge_handoff' ? 'GOOGLE FLOW' : 'HUMAN GATE'}
+                        {item.caseId} ·{' '}
+                        {item.nodeType === 'flow_bridge_handoff' ? 'GOOGLE FLOW' : 'HUMAN GATE'}
                       </span>
                       <div className="flex items-center gap-1.5">
                         {item.n8nWaiting && (
@@ -966,6 +993,11 @@ export function BridgeQaPage(): React.ReactElement {
                     </div>
                     <div className="mt-1 flex flex-wrap items-center gap-1.5 text-[14px] text-[#475569]">
                       <span className="truncate">{item.episodeTitle ?? `Node: ${item.nodeId}`}</span>
+                      {item.branchRole && item.branchRole !== 'main' && (
+                        <span className="rounded-[5px] border border-[#BAE6FD] bg-[#F0F9FF] px-2 py-0.5 font-mono text-[13px] font-semibold text-[#0369A1]">
+                          {item.branchRole}
+                        </span>
+                      )}
                       {item.flowMode && (
                         <span className="rounded-[5px] border border-[#E2E8F0] bg-[#F8FAFC] px-2 py-0.5 text-[13px] font-semibold text-[#C2410C]">
                           {FLOW_MODE_LABELS[item.flowMode] ?? item.flowMode}
@@ -978,15 +1010,15 @@ export function BridgeQaPage(): React.ReactElement {
             </div>
           )}
 
-          {/* Watch-Folder Status Panel */}
+          {/* Honest Local Inbox Folder Panel (Replaces misleading fake "ACTIVE 750ms") */}
           <div className="mt-auto rounded-[12px] border border-[#E2E8F0] bg-white/85 p-4 text-[14.5px]">
-            <div className="flex items-center justify-between gap-2">
+            <div className="flex flex-wrap items-center justify-between gap-2">
               <span className="flex items-center gap-2 font-bold text-[#0F172A]">
                 <FolderSearch className="h-5 w-5 text-[#EA580C]" />
-                Watch-Folder Cục Bộ
+                Thư Mục Cục Bộ (Flow Inbox)
               </span>
-              <span className="rounded-[6px] border border-[#A7F3D0] bg-[#ECFDF5] px-2.5 py-0.5 font-mono text-[13px] font-bold text-[#047857]">
-                {inbox?.watching ? 'ACTIVE · 750ms' : 'READY'}
+              <span className="rounded-[6px] border border-[#E2E8F0] bg-[#F8FAFC] px-2.5 py-0.5 font-mono text-[13px] font-bold text-[#475569]">
+                Quét thư mục thủ công
               </span>
             </div>
             <div className="mt-2 truncate font-mono text-sm font-semibold text-[#C2410C]">
@@ -1013,14 +1045,81 @@ export function BridgeQaPage(): React.ReactElement {
                 ))}
               </div>
             )}
+            <button
+              type="button"
+              onClick={() => {
+                setShowImporter(true);
+                setImporterTab('local_folder');
+                window.setTimeout(() => {
+                  importerRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+                }, 80);
+              }}
+              className="btn-secondary mt-3 min-h-[38px] w-full text-[13.5px]"
+            >
+              <FolderSearch className="h-4 w-4 text-[#EA580C]" />
+              <span>Quét thư mục thủ công ngay</span>
+            </button>
           </div>
         </section>
 
-        {/* Right Column: Flow Companion Panel + Editable Shots + Real Ingredient Thumbnails + Split QA */}
+        {/* Right Column: Active Run Header + Gate 3 Banner + Shot Selector/Prompt + 3-Tab Tier-1 Studio */}
         <div className="space-y-6 xl:col-span-8">
           {activeItem ? (
             <>
-              {/* Flow Companion Pack, Progress Strip & Editable Shotlist */}
+              {/* C1/C6 Gate 3 Post-Stitch UX Banner */}
+              {isGate3PostStitch && (
+                <section className="border-beam p-5">
+                  <div className="relative z-[2] flex flex-wrap items-center justify-between gap-4">
+                    <div className="flex min-w-0 items-start gap-3">
+                      <div className="flex h-11 w-11 shrink-0 items-center justify-center rounded-[10px] border border-[#A7F3D0] bg-[#ECFDF5] text-[#047857]">
+                        <CheckCircle2 className="h-6 w-6" />
+                      </div>
+                      <div className="min-w-0">
+                        <div className="flex flex-wrap items-center gap-2">
+                          <span className="rounded-[6px] border border-[#A7F3D0] bg-[#ECFDF5] px-2.5 py-0.5 font-mono text-[13px] font-bold text-[#047857]">
+                            GATE 3 · CHỜ KÝ DUYỆT PHÁT HÀNH
+                          </span>
+                          <span className="font-mono text-[13px] font-semibold text-[#C2410C]">
+                            {activeItem.caseId} · {activeItem.nodeId}
+                          </span>
+                        </div>
+                        <h3 className="mt-1 font-display text-lg font-bold text-[#0F172A]">
+                          MasterVideo.mp4 đã được FFmpeg ghép xong — đang chờ Đạo diễn ký duyệt cuối!
+                        </h3>
+                        <p className="mt-1 text-[14.5px] leading-relaxed text-[#475569]">
+                          Bạn có thể xem lại video hoặc tinh chỉnh giọng đọc / phụ đề .ass ở tab{' '}
+                          <strong>Hậu Kỳ NLE</strong>, sau đó bấm{' '}
+                          <strong>&ldquo;Phê Duyệt Gate &amp; Hoàn Tất&rdquo;</strong> ở thanh cuối trang để lưu sổ cái State[N] và xuất PublishKit sang /distribution.
+                        </p>
+                      </div>
+                    </div>
+
+                    <div className="flex flex-wrap items-center gap-2.5">
+                      <button
+                        type="button"
+                        onClick={() => setWorkspaceTab('nle_finishing')}
+                        className="btn-secondary min-h-[42px] shrink-0 whitespace-nowrap px-4 py-2 text-[14px]"
+                      >
+                        <Film className="h-4 w-4 text-[#EA580C]" />
+                        <span>Xem MasterVideo ở Hậu Kỳ NLE</span>
+                      </button>
+                      <button
+                        type="button"
+                        disabled={resuming}
+                        onClick={() => void handleFinishAndAssembleMaster()}
+                        className="btn-primary min-h-[42px] shrink-0 whitespace-nowrap px-4 py-2 text-[14px]"
+                      >
+                        <CheckCircle2 className="h-4 w-4" />
+                        <span>
+                          {resuming ? 'Đang ký duyệt...' : 'Ký Duyệt Gate 3 Ngay'}
+                        </span>
+                      </button>
+                    </div>
+                  </div>
+                </section>
+              )}
+
+              {/* Active Run & Editable Shotlist Card */}
               <section className="glass-card space-y-5 p-6">
                 <div className="flex flex-wrap items-center justify-between gap-4 border-b border-[#E2E8F0] pb-4">
                   <div>
@@ -1032,7 +1131,6 @@ export function BridgeQaPage(): React.ReactElement {
                         {activeItem.workflowName}
                       </h2>
                     </div>
-                    {/* Shot Progress Counter */}
                     <div className="mt-2 flex flex-wrap items-center gap-2.5 text-[14.5px]">
                       <span
                         className={`rounded-[6px] border px-2.5 py-0.5 font-mono text-[13.5px] font-bold tabular-nums ${
@@ -1081,9 +1179,8 @@ export function BridgeQaPage(): React.ReactElement {
                       {activeItem.shots.map((shot) => {
                         const sel = shot.id === activeShot?.id;
                         const isApproved =
-                          shot.status === 'approved' ||
-                          shot.takes.some((t) => t.status === 'approved');
-                        const hasClip = shot.takes.length > 0;
+                          shot.status === 'approved' || Boolean(shot.selectedTakeId);
+                        const validTakes = shot.takes.filter((t) => t.status !== 'rejected').length;
                         return (
                           <button
                             key={shot.id}
@@ -1110,12 +1207,12 @@ export function BridgeQaPage(): React.ReactElement {
                               className={`rounded-[5px] px-1.5 py-0.5 text-[13px] ${
                                 sel
                                   ? 'bg-white/20 text-white'
-                                  : hasClip
+                                  : validTakes > 0
                                     ? 'bg-[#FFF7ED] text-[#C2410C]'
                                     : 'bg-[#F1F5F9] text-[#64748B]'
                               }`}
                             >
-                              {shot.takes.length} clip
+                              {shot.takes.length} take
                             </span>
                           </button>
                         );
@@ -1192,6 +1289,13 @@ export function BridgeQaPage(): React.ReactElement {
                           className="input-control min-h-[40px] font-mono text-[14px]"
                         />
                       </div>
+                      <input
+                        type="text"
+                        value={newShotNarrationVi}
+                        onChange={(e) => setNewShotNarrationVi(e.target.value)}
+                        placeholder="Lời dẫn Tiếng Việt / Phụ đề cho shot này (tùy chọn)..."
+                        className="input-control w-full text-[14px]"
+                      />
                       <textarea
                         rows={3}
                         required
@@ -1219,15 +1323,14 @@ export function BridgeQaPage(): React.ReactElement {
                     </form>
                   )}
 
-                  {/* Active Shot Detail & Inline Editor */}
+                  {/* Active Shot Detail & Inline Editor (includes narrationVi + startFrameUrl!) */}
                   {activeShot && (
                     <div className="space-y-4 rounded-[12px] border border-[#E2E8F0] bg-white/92 p-5">
                       {editingShotId === activeShot.id ? (
-                        /* Inline Shot Editor */
                         <div className="space-y-4">
                           <div className="flex items-center justify-between border-b border-[#E2E8F0] pb-3">
                             <span className="font-display text-base font-bold text-[#C2410C]">
-                              Chỉnh sửa Shot {activeShot.shotCode} (đồng bộ thẳng sang Chrome Extension)
+                              Chỉnh sửa Shot {activeShot.shotCode} (đồng bộ sang Extension &amp; NLE)
                             </span>
                             <button
                               type="button"
@@ -1238,7 +1341,7 @@ export function BridgeQaPage(): React.ReactElement {
                             </button>
                           </div>
 
-                          <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
+                          <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-4">
                             <div>
                               <label className="mb-1 block text-[13.5px] font-semibold text-[#475569]">
                                 Chế độ Google Flow
@@ -1273,6 +1376,24 @@ export function BridgeQaPage(): React.ReactElement {
                             </div>
                             <div>
                               <label className="mb-1 block text-[13.5px] font-semibold text-[#475569]">
+                                Chuyển cảnh (Transition)
+                              </label>
+                              <select
+                                value={editTransition}
+                                onChange={(e) =>
+                                  setEditTransition(e.target.value as ShotTransitionType)
+                                }
+                                className="input-control min-h-[40px] w-full text-[14px]"
+                              >
+                                {TRANSITION_OPTIONS.map((o) => (
+                                  <option key={o.value} value={o.value}>
+                                    {o.label}
+                                  </option>
+                                ))}
+                              </select>
+                            </div>
+                            <div>
+                              <label className="mb-1 block text-[13.5px] font-semibold text-[#475569]">
                                 Thời lượng (giây)
                               </label>
                               <input
@@ -1284,6 +1405,20 @@ export function BridgeQaPage(): React.ReactElement {
                                 className="input-control min-h-[40px] w-full font-mono text-[14px] tabular-nums"
                               />
                             </div>
+                          </div>
+
+                          {/* Editable Vietnamese Narration (narrationVi) */}
+                          <div>
+                            <label className="mb-1.5 block text-[14px] font-semibold text-[#0F172A]">
+                              Lời dẫn Tiếng Việt / Phụ đề (.ass &amp; TTS) cho Shot {activeShot.shotCode}
+                            </label>
+                            <textarea
+                              rows={2}
+                              value={editNarrationVi}
+                              onChange={(e) => setEditNarrationVi(e.target.value)}
+                              placeholder="Lời dẫn tiếng Việt đọc đè & đốt phụ đề .ass cho cảnh quay này..."
+                              className="input-control w-full text-[14.5px] leading-relaxed"
+                            />
                           </div>
 
                           <div>
@@ -1318,7 +1453,7 @@ export function BridgeQaPage(): React.ReactElement {
                           {(activeItem.ingredients ?? []).length > 0 && (
                             <div className="space-y-2">
                               <div className="text-[13.5px] font-semibold text-[#475569]">
-                                Chọn ảnh Ingredients đính kèm Shot này:
+                                Chọn ảnh Ingredients đính kèm Shot này (Veo ≤{refCapVeo} · Omni ≤{refCapOmni}):
                               </div>
                               <div className="flex flex-wrap gap-2">
                                 {(activeItem.ingredients ?? []).map((ing) => {
@@ -1332,7 +1467,7 @@ export function BridgeQaPage(): React.ReactElement {
                                         setEditRefIds((prev) =>
                                           prev.includes(ing.id)
                                             ? prev.filter((id) => id !== ing.id)
-                                            : [...prev, ing.id].slice(0, 6),
+                                            : [...prev, ing.id].slice(0, refCapOmni),
                                         )
                                       }
                                       className={`inline-flex min-h-[38px] cursor-pointer items-center gap-2 rounded-[8px] border px-2.5 py-1 text-[13.5px] font-semibold ${
@@ -1377,8 +1512,8 @@ export function BridgeQaPage(): React.ReactElement {
                           </div>
                         </div>
                       ) : (
-                        /* Read Mode with Edit / Delete / Copy + Real Ingredient Thumbnails */
                         <>
+                          {/* Shot Read Header */}
                           <div className="flex flex-wrap items-center justify-between gap-3">
                             <div className="flex flex-wrap items-center gap-2 font-mono text-[13.5px] tabular-nums">
                               <span className="text-base font-bold text-[#C2410C]">
@@ -1442,16 +1577,63 @@ export function BridgeQaPage(): React.ReactElement {
                             </div>
                           </div>
 
-                          <p className="rounded-[10px] border border-[#E2E8F0] bg-[#F8FAFC] p-4 font-mono text-[14px] leading-relaxed text-[#0F172A]">
-                            {activeShot.promptDna.compiledPrompt}
-                          </p>
+                          {/* Shot Vietnamese Narration (if present) */}
+                          {(activeShot.narrationVi || activeShot.subtitleText) && (
+                            <div className="rounded-[10px] border border-[#BAE6FD] bg-[#F0F9FF]/75 px-4 py-3 text-[14.5px] leading-relaxed text-[#0F172A]">
+                              <span className="mr-2 font-mono text-[13px] font-bold text-[#0369A1]">
+                                LỜI DẪN VI:
+                              </span>
+                              <span>{activeShot.narrationVi || activeShot.subtitleText}</span>
+                            </div>
+                          )}
 
-                          {/* REAL Ingredient Thumbnails + Vietnamese Names (Replaces raw ✓ asset_linh_char!) */}
+                          {/* Compiled Prompt + Optional Start Frame / Ep N Hero Frame Thumbnail */}
+                          <div className="grid grid-cols-1 gap-3 lg:grid-cols-12">
+                            <p
+                              className={`rounded-[10px] border border-[#E2E8F0] bg-[#F8FAFC] p-4 font-mono text-[14px] leading-relaxed text-[#0F172A] ${
+                                startFramePreviewSrc ? 'lg:col-span-8' : 'lg:col-span-12'
+                              }`}
+                            >
+                              {activeShot.promptDna.compiledPrompt}
+                            </p>
+
+                            {startFramePreviewSrc && (
+                              <div className="flex flex-col justify-between rounded-[10px] border border-[#A7F3D0] bg-[#ECFDF5]/65 p-3 lg:col-span-4">
+                                <div className="flex items-center justify-between gap-2 text-[13px] font-bold text-[#047857]">
+                                  <span>
+                                    {startFrameIsHeroAnchor
+                                      ? 'Start Frame · Hero Frame Tập N'
+                                      : 'Start Frame · Last Frame Shot Trước'}
+                                  </span>
+                                </div>
+                                <img
+                                  src={startFramePreviewSrc}
+                                  alt="Start Frame Anchor"
+                                  className="mt-2 h-28 w-full rounded-[8px] border border-[#A7F3D0] bg-[#0F172A] object-contain"
+                                />
+                                <a
+                                  href={startFramePreviewSrc}
+                                  download={`${activeShot.shotCode}-start-frame.png`}
+                                  className="mt-2 inline-flex items-center justify-center gap-1.5 rounded-[7px] border border-[#A7F3D0] bg-white px-2.5 py-1 text-[13px] font-bold text-[#047857] hover:bg-[#ECFDF5]"
+                                >
+                                  <Download className="h-3.5 w-3.5" />
+                                  <span>Lưu PNG Khung Đầu</span>
+                                </a>
+                              </div>
+                            )}
+                          </div>
+
+                          {/* Real Ingredient Thumbnails + Ref Cap Info */}
                           <div className="space-y-2.5 border-t border-[#E2E8F0] pt-3.5">
                             <div className="flex flex-wrap items-center justify-between gap-2 text-[14px]">
-                              <span className="font-bold text-[#0F172A]">
-                                Ảnh Nhân Vật &amp; Bối Cảnh đính kèm Shot này (Ingredients):
-                              </span>
+                              <div className="flex flex-wrap items-center gap-2">
+                                <span className="font-bold text-[#0F172A]">
+                                  Ảnh Nhân Vật &amp; Bối Cảnh (Ingredients):
+                                </span>
+                                <span className="rounded-[6px] border border-[#E2E8F0] bg-[#F8FAFC] px-2 py-0.5 font-mono text-[13px] font-semibold text-[#475569] tabular-nums">
+                                  Veo ≤{refCapVeo} · Omni ≤{refCapOmni}
+                                </span>
+                              </div>
                               <button
                                 type="button"
                                 onClick={() => navigateTo('/bible')}
@@ -1478,13 +1660,17 @@ export function BridgeQaPage(): React.ReactElement {
                                           roleTag: 'Tài sản',
                                           previewUrl: '',
                                           promptToken: '',
+                                          isShotReferenced: true,
                                         },
                                     )
-                                  : (activeItem.ingredients ?? []).slice(0, 6)
+                                  : (activeItem.ingredients ?? []).slice(0, refCapOmni)
                                 ).map((ing) => {
                                   const thumbUrl = resolveArtifactUrl(ing.previewUrl);
                                   const typeLabel =
                                     ASSET_TYPE_SHORT_VI[ing.assetType] ?? ing.assetType;
+                                  const isShotRef =
+                                    ing.isShotReferenced ??
+                                    activeShot.referenceAssetIds.includes(ing.id);
                                   return (
                                     <div
                                       key={ing.id}
@@ -1505,13 +1691,19 @@ export function BridgeQaPage(): React.ReactElement {
                                         <div className="truncate text-[14px] font-bold text-[#0F172A]">
                                           {ing.name}
                                         </div>
-                                        <div className="mt-0.5 flex items-center gap-1.5 text-[13px] text-[#475569]">
+                                        <div className="mt-0.5 flex flex-wrap items-center gap-1.5 text-[13px] text-[#475569]">
                                           <span className="rounded-[5px] border border-[#FED7AA] bg-white px-1.5 py-0.5 font-mono text-[13px] font-semibold text-[#C2410C]">
                                             {typeLabel}
                                           </span>
-                                          {!thumbUrl && (
-                                            <span className="truncate text-[#C2410C]">Chưa có ảnh</span>
-                                          )}
+                                          <span
+                                            className={`rounded-[5px] border px-1.5 py-0.5 font-mono text-[13px] font-semibold ${
+                                              isShotRef
+                                                ? 'border-[#A7F3D0] bg-[#ECFDF5] text-[#047857]'
+                                                : 'border-[#E2E8F0] bg-white text-[#64748B]'
+                                            }`}
+                                          >
+                                            {isShotRef ? 'Shot Ref' : 'Bible'}
+                                          </span>
                                         </div>
                                       </div>
                                     </div>
@@ -1526,7 +1718,7 @@ export function BridgeQaPage(): React.ReactElement {
                   )}
                 </div>
 
-                {/* Take Ingest Zone: REAL Google Flow MP4 Upload is PRIMARY; FFmpeg sample is subtle secondary ghost */}
+                {/* Take Ingest Dropzone */}
                 <div
                   onDragOver={(e) => {
                     e.preventDefault();
@@ -1550,16 +1742,8 @@ export function BridgeQaPage(): React.ReactElement {
                       Nạp Clip MP4 tải từ Google Flow cho {activeShot?.shotCode ?? 'Shot hiện tại'}
                     </div>
                     <p className="mt-1 text-[14.5px] leading-relaxed text-[#475569]">
-                      Chrome Extension tự động bắt clip khi bạn tải về từ Google Flow — hoặc kéo-thả / chọn file{' '}
-                      <code className="font-mono font-semibold text-[#0F172A]">.mp4</code> trực tiếp tại đây để tự chạy{' '}
-                      <code className="rounded-[6px] border border-[#FED7AA] bg-[#FFF7ED] px-1.5 py-0.5 font-mono text-[13.5px] font-semibold text-[#C2410C]">
-                        ffprobe
-                      </code>{' '}
-                      &amp; trích{' '}
-                      <code className="rounded-[6px] border border-[#A7F3D0] bg-[#ECFDF5] px-1.5 py-0.5 font-mono text-[13.5px] font-semibold text-[#047857]">
-                        last_frame.png
-                      </code>
-                      .
+                      Chrome Extension tự động bắt clip qua SSE — hoặc kéo-thả / chọn tệp{' '}
+                      <code className="font-mono font-semibold text-[#0F172A]">.mp4</code> tại đây (hỗ trợ nạp nhiều take v1, v2, v3 để so sánh A/B).
                     </p>
                   </div>
                   <div className="flex flex-wrap items-center gap-2.5">
@@ -1581,248 +1765,96 @@ export function BridgeQaPage(): React.ReactElement {
                       type="button"
                       disabled={generatingSample}
                       onClick={() => void handleGenerateSampleTake()}
-                      title="Chỉ dùng để kiểm thử luồng hậu kỳ FFmpeg cục bộ khi chưa có clip Google Flow"
+                      title="Tạo clip mẫu FFmpeg local để kiểm thử So Sánh A/B, Trim & NLE Finishing"
                       className="btn-ghost min-h-[42px] shrink-0 whitespace-nowrap border border-[#E2E8F0] px-3.5 py-2 text-[13.5px] text-[#475569]"
                     >
                       <Play className="h-3.5 w-3.5" />
                       <span>
-                        {generatingSample
-                          ? 'Đang tạo mẫu...'
-                          : 'Test thử bằng clip FFmpeg'}
+                        {generatingSample ? 'Đang tạo mẫu...' : 'Test thử bằng clip FFmpeg'}
                       </span>
                     </button>
                   </div>
                 </div>
               </section>
 
-              {/* Preview + Honest Continuity Drift Auditor + SEPARATE "Duyệt Shot này" vs "Hoàn tất & Ghép MasterVideo" */}
+              {/* Tier-1 3-Tab Studio Workspace: Multi-Take A/B & Trim | 3-Frame Vision QA & Retake | NLE Finishing */}
               <section className="glass-card space-y-5 p-6">
+                {/* Clean 3-Tab Switcher (Zero Overlap 1024px..1920px) */}
                 <div className="flex flex-wrap items-center justify-between gap-3 border-b border-[#E2E8F0] pb-4">
-                  <div className="flex items-center gap-2.5">
-                    <Sliders className="h-5 w-5 text-[#EA580C]" />
-                    <h3 className="font-display text-xl font-bold tracking-[-0.02em] text-[#0F172A]">
-                      Kiểm Định Liên Tục 5 Trục &amp; Duyệt Từng Shot
-                    </h3>
-                  </div>
-                  <span
-                    className={`rounded-[6px] border px-3 py-1 font-mono text-[13px] font-bold ${
-                      health?.tracks.geminiApiConfigured
-                        ? 'border-[#A7F3D0] bg-[#ECFDF5] text-[#047857]'
-                        : 'border-[#FED7AA] bg-[#FFF7ED] text-[#C2410C]'
-                    }`}
-                  >
-                    {health?.tracks.geminiApiConfigured
-                      ? 'LIVE · GEMINI VISION'
-                      : 'FFPROBE THẬT + ĐẠO DIỄN TỰ CHẤM'}
-                  </span>
-                </div>
-
-                {/* Real Take Video + Real last_frame.png (Prefers videoUrl/lastFrameUrl!) */}
-                {latestTake ? (
-                  <div className="grid grid-cols-1 gap-5 md:grid-cols-2">
-                    <div className="space-y-3 rounded-[12px] border border-[#E2E8F0] bg-white/90 p-4">
-                      <div className="flex items-center justify-between text-[14.5px]">
-                        <span className="flex items-center gap-2 font-bold text-[#0F172A]">
-                          <Film className="h-4 w-4 text-[#EA580C]" />
-                          Take #{latestTake.takeNumber} ({latestTake.status})
-                        </span>
-                        <span className="font-mono text-sm font-semibold text-[#475569] tabular-nums">
-                          {latestTake.resolution} · {latestTake.durationSec}s
-                        </span>
-                      </div>
-                      <video
-                        key={latestVideoSrc}
-                        src={latestVideoSrc}
-                        controls
-                        className="h-56 w-full rounded-[12px] border border-[#E2E8F0] bg-[#0F172A] object-contain"
-                      />
-                      {/* 1-Click Undo Ingest & Optional Reassign Shot */}
-                      <div className="flex flex-wrap items-center justify-between gap-2 border-t border-[#E2E8F0] pt-3">
+                  <div className="flex flex-wrap items-center gap-1.5 rounded-[10px] border border-[#E2E8F0] bg-[#F1F5F9]/90 p-1">
+                    {(
+                      [
+                        {
+                          id: 'takes' as WorkspaceTab,
+                          label: `1. So Sánh Take & Cắt Lỗi AI (${activeShot?.takes.length ?? 0})`,
+                          icon: Columns2,
+                        },
+                        {
+                          id: 'vision_qa' as WorkspaceTab,
+                          label: '2. Kiểm Định 3-Frame QA & Retake',
+                          icon: Eye,
+                        },
+                        {
+                          id: 'nle_finishing' as WorkspaceTab,
+                          label: '3. Hậu Kỳ NLE · TTS & MasterVideo',
+                          icon: Sliders,
+                        },
+                      ] as const
+                    ).map((t) => {
+                      const TabIcon = t.icon;
+                      const active = workspaceTab === t.id;
+                      return (
                         <button
+                          key={t.id}
                           type="button"
-                          disabled={undoingTake}
-                          onClick={() => void handleUndoIngest()}
-                          className="inline-flex min-h-[38px] cursor-pointer items-center gap-1.5 rounded-[8px] border border-[#FED7AA] bg-[#FFF7ED] px-3 py-1.5 text-[13.5px] font-semibold text-[#C2410C] transition-colors hover:border-[#FF5A1F] hover:bg-[#FFEDD5] disabled:opacity-50"
+                          onClick={() => setWorkspaceTab(t.id)}
+                          className={`inline-flex min-h-[40px] cursor-pointer items-center gap-2 rounded-[8px] px-3.5 py-1.5 text-[14px] font-bold transition-all ${
+                            active
+                              ? 'bg-gradient-to-b from-[#FF5A1F] to-[#EA580C] text-white shadow-xs'
+                              : 'text-[#475569] hover:bg-white hover:text-[#0F172A]'
+                          }`}
                         >
-                          <Undo2 className="h-4 w-4" />
-                          <span>{undoingTake ? 'Đang hoàn tác...' : 'Hoàn tác (Undo)'}</span>
+                          <TabIcon className="h-4 w-4 shrink-0" />
+                          <span>{t.label}</span>
                         </button>
-                        {activeItem.shots.length > 1 && (
-                          <div className="flex items-center gap-1.5">
-                            <select
-                              value={reassignTargetShotId}
-                              onChange={(e) => setReassignTargetShotId(e.target.value)}
-                              aria-label="Chọn shot đích để chuyển take"
-                              className="input-control min-h-[38px] px-2.5 py-1 font-mono text-[13px]"
-                            >
-                              <option value="">Chuyển sang shot...</option>
-                              {activeItem.shots
-                                .filter((s) => s.id !== activeShot?.id)
-                                .map((s) => (
-                                  <option key={s.id} value={s.id}>
-                                    {s.shotCode}
-                                  </option>
-                                ))}
-                            </select>
-                            <button
-                              type="button"
-                              disabled={!reassignTargetShotId || reassigningTake}
-                              onClick={() => void handleReassignTake()}
-                              className="btn-secondary min-h-[38px] px-2.5 py-1 text-[13px]"
-                              title="Chuyển Take này sang Shot khác"
-                            >
-                              <ArrowRightLeft className="h-4 w-4" />
-                            </button>
-                          </div>
-                        )}
-                      </div>
-                    </div>
-
-                    <div className="space-y-3 rounded-[12px] border border-[#E2E8F0] bg-white/90 p-4">
-                      <div className="flex items-center justify-between text-[14.5px]">
-                        <span className="flex items-center gap-2 font-bold text-[#047857]">
-                          <ImageIcon className="h-4 w-4" />
-                          last_frame.png (FFmpeg trích thật)
-                        </span>
-                        <span className="font-mono text-sm font-semibold text-[#475569]">
-                          Match-Cut Anchor
-                        </span>
-                      </div>
-                      {latestLastFrameSrc ? (
-                        <div className="overflow-hidden rounded-[12px] border border-[#E2E8F0] bg-[#F8FAFC]">
-                          <img
-                            src={latestLastFrameSrc}
-                            alt="Last Frame extracted by FFmpeg"
-                            className="h-56 w-full object-contain"
-                          />
-                        </div>
-                      ) : (
-                        <div className="flex h-56 items-center justify-center rounded-[12px] border border-dashed border-[#CBD5E1] bg-[#F8FAFC] text-[15px] text-[#475569]">
-                          Chưa có last_frame.png
-                        </div>
-                      )}
-                    </div>
-                  </div>
-                ) : (
-                  <div className="rounded-[12px] border border-[#FED7AA] bg-[#FFF7ED]/95 p-4 text-[15px] leading-relaxed text-[#C2410C]">
-                    Chưa có clip video nào cho <strong>{activeShot?.shotCode ?? 'shot này'}</strong>. Hãy tạo clip trên{' '}
-                    <a
-                      href="https://flow.google/"
-                      target="_blank"
-                      rel="noreferrer"
-                      className="font-bold underline"
-                    >
-                      Google Flow
-                    </a>{' '}
-                    (Chrome Side-Panel sẽ tự bắt khi bạn tải xuống) hoặc kéo-thả tệp{' '}
-                    <code className="rounded-[6px] border border-[#FED7AA] bg-white px-1.5 py-0.5 font-mono text-[13.5px] font-semibold">
-                      .mp4
-                    </code>{' '}
-                    vào khung tải lên phía trên.
-                  </div>
-                )}
-
-                {/* ffprobe Real Metrics Strip (if available) */}
-                {latestTake?.auditReport?.ffprobeMetrics && (
-                  <div className="grid grid-cols-2 gap-3 rounded-[12px] border border-[#BAE6FD] bg-[#F0F9FF]/75 p-4 font-mono tabular-nums sm:grid-cols-5">
-                    <div className="rounded-[10px] border border-[#E2E8F0] bg-white p-3">
-                      <span className="block text-[13px] font-semibold text-[#475569]">ĐỘ PHÂN GIẢI</span>
-                      <span className="mt-1 block text-[15px] font-bold text-[#047857]">
-                        {latestTake.auditReport.ffprobeMetrics.width}×{latestTake.auditReport.ffprobeMetrics.height}
-                      </span>
-                    </div>
-                    <div className="rounded-[10px] border border-[#E2E8F0] bg-white p-3">
-                      <span className="block text-[13px] font-semibold text-[#475569]">THỜI LƯỢNG</span>
-                      <span className="mt-1 block text-[15px] font-bold text-[#0369A1]">
-                        {latestTake.auditReport.ffprobeMetrics.durationSec.toFixed(2)}s
-                      </span>
-                    </div>
-                    <div className="rounded-[10px] border border-[#E2E8F0] bg-white p-3">
-                      <span className="block text-[13px] font-semibold text-[#475569]">FPS / CODEC</span>
-                      <span className="mt-1 block text-[15px] font-bold text-[#0F172A]">
-                        {latestTake.auditReport.ffprobeMetrics.fps.toFixed(1)} · {latestTake.auditReport.ffprobeMetrics.codec}
-                      </span>
-                    </div>
-                    <div className="rounded-[10px] border border-[#E2E8F0] bg-white p-3">
-                      <span className="block text-[13px] font-semibold text-[#475569]">AUDIO TRACK</span>
-                      <span
-                        className={`mt-1 block text-[15px] font-bold ${
-                          latestTake.auditReport.ffprobeMetrics.hasAudio
-                            ? 'text-[#047857]'
-                            : 'text-[#C2410C]'
-                        }`}
-                      >
-                        {latestTake.auditReport.ffprobeMetrics.hasAudio ? 'Có âm thanh' : 'Im lặng'}
-                      </span>
-                    </div>
-                    <div className="rounded-[10px] border border-[#E2E8F0] bg-white p-3">
-                      <span className="block text-[13px] font-semibold text-[#475569]">DUNG LƯỢNG</span>
-                      <span className="mt-1 block text-[15px] font-bold text-[#0F172A]">
-                        {(latestTake.auditReport.ffprobeMetrics.fileSizeBytes / 1024).toFixed(1)} KB
-                      </span>
-                    </div>
-                  </div>
-                )}
-
-                {/* 5-Axis Director Rubric Sliders */}
-                <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
-                  {AXIS_DEFINITIONS.map((axis) => (
-                    <div
-                      key={axis.key}
-                      className="rounded-[12px] border border-[#E2E8F0] bg-white/85 p-4"
-                    >
-                      <div className="flex items-center justify-between text-[15px]">
-                        <span className="font-bold text-[#0F172A]">{axis.label}</span>
-                        <span className="font-mono text-base font-bold text-[#C2410C] tabular-nums">
-                          {manualScores[axis.key].toFixed(1)} / 10
-                        </span>
-                      </div>
-                      <input
-                        type="range"
-                        min={0}
-                        max={10}
-                        step={0.5}
-                        value={manualScores[axis.key]}
-                        onChange={(e) =>
-                          setManualScores((prev) => ({ ...prev, [axis.key]: Number(e.target.value) }))
-                        }
-                        className="range-orange mt-3 w-full"
-                      />
-                      <div className="mt-1.5 text-[14px] text-[#475569]">{axis.hint}</div>
-                    </div>
-                  ))}
-                  <div className="flex flex-col justify-between rounded-[12px] border border-[#E2E8F0] bg-white/85 p-4">
-                    <div>
-                      <label className="block text-[15px] font-bold text-[#0F172A]">
-                        Ghi chú Đạo diễn / Yêu cầu sửa Drift
-                      </label>
-                      <textarea
-                        rows={2}
-                        value={directorNotes}
-                        onChange={(e) => setDirectorNotes(e.target.value)}
-                        placeholder="VD: Khớp khuôn mặt và ánh sáng tốt, duyệt ghép Master..."
-                        className="input-control mt-2 w-full px-3.5 py-2.5 text-[15px]"
-                      />
-                    </div>
-                    {latestTake && (
-                      <button
-                        type="button"
-                        disabled={auditingTake}
-                        onClick={() => void handleRunAudit()}
-                        className="btn-secondary mt-3 min-h-[42px] w-full text-[14.5px]"
-                      >
-                        <ShieldCheck className="h-4 w-4" />
-                        <span>
-                          {auditingTake
-                            ? 'Đang kiểm định...'
-                            : health?.tracks.geminiApiConfigured
-                              ? 'Chạy Gemini Vision 5-Axis Audit'
-                              : 'Lưu Chấm 5 Trục + Đo ffprobe'}
-                        </span>
-                      </button>
-                    )}
+                      );
+                    })}
                   </div>
                 </div>
+
+                {/* Tab 1: Multi-Take A/B Compare & Precision Warp Trimmer */}
+                {workspaceTab === 'takes' && activeShot && (
+                  <MultiTakeComparePanel
+                    shot={activeShot}
+                    allShots={activeItem.shots}
+                    activeTakeId={activeTake?.id ?? ''}
+                    onSelectActiveTakeId={(id) => setSelectedTakeId(id)}
+                    onRefresh={() => loadBridgeData(false)}
+                    onShotChanged={(newShotId) => setSelectedShotId(newShotId)}
+                  />
+                )}
+
+                {/* Tab 2: 3-Frame Bible-Anchored Vision QA & Surgical Retake */}
+                {workspaceTab === 'vision_qa' && activeShot && (
+                  <VisionQaRetakeCard
+                    shot={activeShot}
+                    take={activeTake}
+                    ingredients={activeItem.ingredients ?? []}
+                    geminiConfigured={geminiConfigured}
+                    directorNotes={directorNotes}
+                    onDirectorNotesChange={setDirectorNotes}
+                    onRefresh={() => loadBridgeData(false)}
+                  />
+                )}
+
+                {/* Tab 3: Vietnamese TTS / BGM Ducking / Burned .ass NLE Finishing Studio */}
+                {workspaceTab === 'nle_finishing' && (
+                  <NleFinishingPanel
+                    item={activeItem}
+                    geminiConfigured={geminiConfigured}
+                    onRefresh={() => loadBridgeData(false)}
+                  />
+                )}
 
                 {/* Progress Warning if missing clips before Master assembly */}
                 {confirmIncompleteMaster && shotStats.missingClips > 0 && (
@@ -1831,9 +1863,9 @@ export function BridgeQaPage(): React.ReactElement {
                       <AlertTriangle className="mt-0.5 h-5 w-5 shrink-0 text-[#DC2626]" />
                       <div>
                         <strong>
-                          Cảnh báo: Mới có {shotStats.withClip}/{shotStats.total} shot có clip video!
+                          Cảnh báo: Mới có {shotStats.withClip}/{shotStats.total} shot có clip hợp lệ!
                         </strong>{' '}
-                        Các shot chưa có clip sẽ bị thiếu hoặc dùng khung tạm khi ghép MasterVideo. Bạn có chắc chắn muốn ghép ngay không?
+                        Các shot chưa có clip (hoặc đã bị loại hết take) sẽ bị thiếu khi ghép MasterVideo. Bạn có chắc chắn muốn tiếp tục không?
                       </div>
                     </div>
                     <button
@@ -1846,7 +1878,7 @@ export function BridgeQaPage(): React.ReactElement {
                   </div>
                 )}
 
-                {/* Director Checklist & SEPARATE Approve Shot vs Finish & Assemble MasterVideo */}
+                {/* Always-Available Director Sign-off Checklist & Separate Per-Shot vs Resume DAG Controls */}
                 <div className="space-y-4 border-t border-[#E2E8F0] pt-5">
                   <div className="flex flex-wrap gap-4 text-[15px] text-[#0F172A]">
                     {[
@@ -1869,7 +1901,7 @@ export function BridgeQaPage(): React.ReactElement {
                   <div className="flex flex-wrap items-center justify-between gap-3">
                     {/* Per-Shot Decision Buttons */}
                     <div className="flex flex-wrap items-center gap-2.5">
-                      {latestTake && (
+                      {activeTake && (
                         <>
                           <button
                             type="button"
@@ -1880,31 +1912,36 @@ export function BridgeQaPage(): React.ReactElement {
                             <RotateCcw className="h-4 w-4" />
                             <span>
                               {rerolling
-                                ? 'Đang tạo Re-roll...'
-                                : `Yêu cầu Re-roll (v${latestTake.takeNumber + 1})`}
+                                ? 'Đang đánh dấu loại...'
+                                : `Loại v${activeTake.takeNumber} & Re-roll (v${activeTake.takeNumber + 1})`}
                             </span>
                           </button>
 
                           <button
                             type="button"
-                            disabled={approvingShot || latestTake.status === 'approved'}
+                            disabled={
+                              approvingShot ||
+                              (activeShot?.selectedTakeId === activeTake.id &&
+                                activeTake.status === 'approved')
+                            }
                             onClick={() => void handleApproveCurrentShot()}
                             className="inline-flex min-h-[44px] shrink-0 cursor-pointer items-center gap-2 whitespace-nowrap rounded-[8px] border border-[#A7F3D0] bg-[#ECFDF5] px-4 py-2 text-[14.5px] font-bold text-[#047857] transition-colors hover:bg-[#D1FAE5] disabled:cursor-not-allowed disabled:opacity-60"
                           >
                             <Check className="h-4 w-4" />
                             <span>
-                              {latestTake.status === 'approved'
-                                ? `Đã duyệt ${activeShot?.shotCode ?? 'Shot'}`
+                              {activeShot?.selectedTakeId === activeTake.id &&
+                              activeTake.status === 'approved'
+                                ? `Đã duyệt ${activeShot?.shotCode ?? 'Shot'} (v${activeTake.takeNumber})`
                                 : approvingShot
                                   ? 'Đang duyệt Shot...'
-                                  : `Duyệt Shot này (${activeShot?.shotCode ?? ''})`}
+                                  : `Duyệt Shot này (Winner v${activeTake.takeNumber})`}
                             </span>
                           </button>
                         </>
                       )}
                     </div>
 
-                    {/* Final Run Resume & MasterVideo Assembly Button */}
+                    {/* Final Run Resume & MasterVideo Assembly / Gate Sign-off Button */}
                     <button
                       type="button"
                       disabled={resuming}
@@ -1930,14 +1967,14 @@ export function BridgeQaPage(): React.ReactElement {
             </>
           ) : (
             <div className="glass-card p-10 text-center text-[15px] text-[#475569]">
-              Chọn một mục đang chờ duyệt ở cột trái để thao tác Flow Companion Bridge &amp; Kiểm định 5 trục.
+              Chọn một mục đang chờ duyệt ở cột trái để mở Phòng So Sánh Take, Kiểm Định 3-Frame Vision QA &amp; Hậu Kỳ NLE.
             </div>
           )}
         </div>
       </div>
 
       {/* Collapsible Google Flow Takeout / Folder / Multi-Clip Importer Hub (3 Real Import Modes) */}
-      <section className="glass-card p-6">
+      <section ref={importerRef} className="glass-card p-6">
         <button
           type="button"
           onClick={() => setShowImporter((v) => !v)}
@@ -1973,7 +2010,6 @@ export function BridgeQaPage(): React.ReactElement {
 
         {showImporter && (
           <div className="mt-5 space-y-5 border-t border-[#E2E8F0] pt-5">
-            {/* 3 Mode Switcher Pills */}
             <div className="flex flex-wrap items-center gap-1.5 rounded-[10px] border border-[#E2E8F0] bg-[#F1F5F9]/85 p-1">
               {(
                 [
@@ -2003,7 +2039,6 @@ export function BridgeQaPage(): React.ReactElement {
             </div>
 
             <div className="grid grid-cols-1 gap-5 xl:grid-cols-12">
-              {/* Target Series / Episode Destination (4 cols) */}
               <div className="space-y-3.5 rounded-[12px] border border-[#E2E8F0] bg-white/85 p-4 xl:col-span-4">
                 <div className="text-[15px] font-bold text-[#0F172A]">Đích nhập vào thư viện</div>
                 <div>
@@ -2064,7 +2099,6 @@ export function BridgeQaPage(): React.ReactElement {
                 )}
               </div>
 
-              {/* Active Importer Mode Panel (8 cols) */}
               <div className="xl:col-span-8">
                 {importerTab === 'takeout_zip' && (
                   <div

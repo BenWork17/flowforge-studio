@@ -61,18 +61,17 @@ export function DistributionPage(): React.ReactElement {
     'tier1_api_direct' | 'tier2_webhook' | 'tier3_publish_kit_zip'
   >('tier3_publish_kit_zip');
 
-  // Post-Mortem Analytics Loop Form
-  const [pmViews, setPmViews] = useState(42800);
-  const [pmCtr, setPmCtr] = useState(5.2);
-  const [pmHookRate, setPmHookRate] = useState(54.0);
-  const [pmAvd, setPmAvd] = useState(46.5);
-  const [pmDropSec, setPmDropSec] = useState(3.8);
-  const [pmConversions, setPmConversions] = useState(14);
-  const [pmNotes, setPmNotes] = useState(
-    'Người xem rớt ở giây thứ 4 khi chữ giới thiệu chậm; cần đẩy hành động lên 0.0s và rút ngắn Hook dưới 10 từ.',
-  );
+  // Post-Mortem Analytics Loop Form (honest defaults: 0 / empty — never fake demo metrics!)
+  const [pmViews, setPmViews] = useState(0);
+  const [pmCtr, setPmCtr] = useState(0);
+  const [pmHookRate, setPmHookRate] = useState(0);
+  const [pmAvd, setPmAvd] = useState(0);
+  const [pmDropSec, setPmDropSec] = useState(0);
+  const [pmConversions, setPmConversions] = useState(0);
+  const [pmNotes, setPmNotes] = useState('');
   const [submittingPm, setSubmittingPm] = useState(false);
   const [pmResult, setPmResult] = useState<PostMortemResponse | null>(null);
+  const [videoVariant, setVideoVariant] = useState<'burned' | 'clean'>('burned');
 
   const allEpisodes = useMemo(
     () =>
@@ -147,6 +146,14 @@ export function DistributionPage(): React.ReactElement {
       setPmAvd(activeJob.metrics.avgViewDurationPct);
       setPmDropSec(activeJob.metrics.dropOffSecond);
       setPmConversions(activeJob.metrics.conversionCount);
+    } else {
+      setPmViews(0);
+      setPmCtr(0);
+      setPmHookRate(0);
+      setPmAvd(0);
+      setPmDropSec(0);
+      setPmConversions(0);
+      setPmNotes('');
     }
 
     const srtSource = activeJob.srtUrl || activeJob.srtPath || activeEpisodeMeta?.srtPath;
@@ -160,11 +167,31 @@ export function DistributionPage(): React.ReactElement {
     }
   }, [activeJob, activeEpisodeMeta?.srtPath]);
 
-  const activeVideoUrl = resolveArtifactUrl(
-    activeJob?.videoUrl || activeJob?.videoPath || activeEpisodeMeta?.masterVideoPath || '',
+  const activeCleanVideoUrl = resolveArtifactUrl(
+    activeJob?.videoUrl ||
+      activeJob?.videoPath ||
+      activeEpisodeMeta?.masterVideoUrl ||
+      activeEpisodeMeta?.masterVideoPath ||
+      '',
   );
+  const activeBurnedVideoUrl = resolveArtifactUrl(
+    activeJob?.burnedVideoUrl ||
+      activeEpisodeMeta?.burnedMasterVideoUrl ||
+      activeEpisodeMeta?.burnedMasterVideoPath ||
+      '',
+  );
+  const activeVideoUrl =
+    videoVariant === 'burned' && activeBurnedVideoUrl
+      ? activeBurnedVideoUrl
+      : activeCleanVideoUrl || activeBurnedVideoUrl;
   const activeSrtUrl = resolveArtifactUrl(
     activeJob?.srtUrl || activeJob?.srtPath || activeEpisodeMeta?.srtPath || '',
+  );
+  const activeAssUrl = resolveArtifactUrl(
+    activeJob?.assUrl ||
+      activeEpisodeMeta?.subtitlesAssUrl ||
+      activeEpisodeMeta?.subtitlesAssPath ||
+      '',
   );
 
   const handleRunComplianceAudit = async (): Promise<void> => {
@@ -188,7 +215,10 @@ export function DistributionPage(): React.ReactElement {
         platformAccountId: activeJob.platformAccountId ?? undefined,
         privacyStatus: activeJob.privacyStatus,
         commercialDisclosure: activeJob.commercialDisclosure,
-        usesFlowUiRender: false,
+        usesFlowUiRender: Boolean(
+          activeJob.usesFlowUiRender ??
+            (activeJob.complianceFlags ? !activeJob.complianceFlags.vnWatermarkSafe : false),
+        ),
         targetMarketVietnam: activeJob.regionCode === 'VN',
         centerSafeFraming: activeEpisodeMeta?.centerSafeFraming ?? true,
         audioMode: activeEpisodeMeta?.audioMode ?? 'voiceover_first',
@@ -243,7 +273,8 @@ export function DistributionPage(): React.ReactElement {
       pushToast({
         tone: 'success',
         title: 'Đã tải PublishKit.zip',
-        description: 'Gồm MasterVideo.mp4, phụ đề .srt tiếng Việt, metadata JSON & EDL.',
+        description:
+          'Gồm MasterVideo.mp4 (sạch), bản đốt phụ đề .ass (nếu có), phụ đề .srt/.ass, metadata JSON & EDL.',
       });
     } catch (err) {
       pushToast({
@@ -424,22 +455,43 @@ export function DistributionPage(): React.ReactElement {
                 </div>
               </div>
 
-              {/* Video Player + SRT Preview Grid */}
+              {/* Video Player + Clean vs Subtitled Switcher + SRT/ASS & PublishKit Bundle */}
               <div className="grid grid-cols-1 gap-5 lg:grid-cols-12">
-                <div className="space-y-2.5 lg:col-span-7">
-                  <div className="flex items-center justify-between text-[14.5px]">
+                <div className="space-y-3 lg:col-span-7">
+                  <div className="flex flex-wrap items-center justify-between gap-2 text-[14.5px]">
                     <span className="flex items-center gap-2 font-bold text-[#0F172A]">
                       <Film className="h-4 w-4 text-[#EA580C]" />
-                      Trình phát MasterVideo.mp4 (FFmpeg local ghép thật)
+                      <span>
+                        {videoVariant === 'burned' && activeBurnedVideoUrl
+                          ? 'MasterVideo Đốt Phụ Đề (.ass)'
+                          : 'MasterVideo.mp4 (Bản Sạch)'}
+                      </span>
                     </span>
-                    {activeVideoUrl && (
-                      <a
-                        href={activeVideoUrl}
-                        download
-                        className="font-mono text-sm font-bold text-[#C2410C] hover:underline"
-                      >
-                        Tải MP4 trực tiếp
-                      </a>
+                    {activeCleanVideoUrl && activeBurnedVideoUrl && (
+                      <div className="inline-flex rounded-[7px] border border-[#E2E8F0] bg-[#F1F5F9] p-0.5">
+                        <button
+                          type="button"
+                          onClick={() => setVideoVariant('burned')}
+                          className={`cursor-pointer rounded-[6px] px-2.5 py-1 text-[13px] font-bold ${
+                            videoVariant === 'burned'
+                              ? 'bg-[#FF5A1F] text-white'
+                              : 'text-[#475569] hover:text-[#0F172A]'
+                          }`}
+                        >
+                          Đốt phụ đề
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => setVideoVariant('clean')}
+                          className={`cursor-pointer rounded-[6px] px-2.5 py-1 text-[13px] font-bold ${
+                            videoVariant === 'clean'
+                              ? 'bg-[#FF5A1F] text-white'
+                              : 'text-[#475569] hover:text-[#0F172A]'
+                          }`}
+                        >
+                          Bản sạch
+                        </button>
+                      </div>
                     )}
                   </div>
                   {activeVideoUrl ? (
@@ -456,10 +508,64 @@ export function DistributionPage(): React.ReactElement {
                         Chưa có file MasterVideo.mp4 cho lệnh phân phối này
                       </div>
                       <p className="mt-1.5 text-[14.5px] leading-relaxed text-[#475569]">
-                        Chạy hoàn tất 1 Workflow tại /studio (hoặc duyệt qua /bridge) để FFmpeg local ghép xuất MasterVideo.mp4 + phụ đề .srt tiếng Việt.
+                        Chạy hoàn tất 1 Workflow tại /studio hoặc Render Hậu Kỳ NLE tại /bridge để FFmpeg xuất MasterVideo.mp4 + phụ đề .srt/.ass tiếng Việt.
                       </p>
                     </div>
                   )}
+
+                  {/* Direct Download Links + Accurate PublishKit.zip Bundle Contents Badge */}
+                  <div className="space-y-2 rounded-[10px] border border-[#E2E8F0] bg-[#F8FAFC] p-3">
+                    <div className="flex flex-wrap items-center gap-2 text-[13.5px]">
+                      {activeCleanVideoUrl && (
+                        <a
+                          href={activeCleanVideoUrl}
+                          download
+                          className="rounded-[6px] border border-[#FED7AA] bg-[#FFF7ED] px-2.5 py-1 font-mono text-[13px] font-bold text-[#C2410C] hover:bg-[#FFEDD5]"
+                        >
+                          ↓ MP4 Sạch
+                        </a>
+                      )}
+                      {activeBurnedVideoUrl && (
+                        <a
+                          href={activeBurnedVideoUrl}
+                          download
+                          className="rounded-[6px] border border-[#A7F3D0] bg-[#ECFDF5] px-2.5 py-1 font-mono text-[13px] font-bold text-[#047857] hover:bg-[#D1FAE5]"
+                        >
+                          ↓ MP4 Đốt Phụ Đề (.ass)
+                        </a>
+                      )}
+                      {activeSrtUrl && (
+                        <a
+                          href={activeSrtUrl}
+                          download
+                          className="rounded-[6px] border border-[#BAE6FD] bg-[#F0F9FF] px-2.5 py-1 font-mono text-[13px] font-bold text-[#0369A1] hover:bg-[#E0F2FE]"
+                        >
+                          ↓ .srt
+                        </a>
+                      )}
+                      {activeAssUrl && (
+                        <a
+                          href={activeAssUrl}
+                          download
+                          className="rounded-[6px] border border-[#E2E8F0] bg-white px-2.5 py-1 font-mono text-[13px] font-bold text-[#0F172A] hover:bg-[#F1F5F9]"
+                        >
+                          ↓ .ass
+                        </a>
+                      )}
+                    </div>
+                    <div className="font-mono text-[13px] text-[#475569]">
+                      Gói <strong className="text-[#0F172A]">PublishKit.zip</strong> đóng gói:{' '}
+                      {[
+                        activeCleanVideoUrl ? 'MasterVideo.mp4' : null,
+                        activeBurnedVideoUrl ? 'MasterVideo_subtitled.mp4' : null,
+                        activeSrtUrl ? 'subtitles.srt' : null,
+                        activeAssUrl ? 'subtitles.ass' : null,
+                        'metadata.json',
+                      ]
+                        .filter(Boolean)
+                        .join(' · ')}
+                    </div>
+                  </div>
                 </div>
 
                 {/* Vietnamese SRT & Platform Guardrails */}
@@ -875,7 +981,7 @@ export function DistributionPage(): React.ReactElement {
                           <div className="flex items-center gap-2 font-mono">
                             <span className="font-bold text-[#C2410C]">{entry.caseId}</span>
                             <span className="text-[13.5px] text-[#475569] tabular-nums">
-                              {entry.runId.slice(0, 8)}
+                              {entry.runId.length > 14 ? entry.runId.slice(0, 12) : entry.runId}
                             </span>
                           </div>
                           <div className="mt-0.5 font-mono text-[13px] text-[#475569]">

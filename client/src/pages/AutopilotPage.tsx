@@ -33,6 +33,7 @@ import type {
   BibleAssetType,
   CameraMovement,
   CaseId,
+  NextEpisodeContextResponse,
   ShotOperationMode,
 } from '@shared/index';
 import {
@@ -193,8 +194,10 @@ export function AutopilotPage(): React.ReactElement {
   const [parsingExternal, setParsingExternal] = useState(false);
   const [copiedExternalPrompt, setCopiedExternalPrompt] = useState(false);
 
-  // Visual Bibles list for next_episode context preview
+  // Visual Bibles list & Episode N -> N+1 Hero Frame / State context preview
   const [bibles, setBibles] = useState<BibleWithAssets[]>([]);
+  const [nextEpContext, setNextEpContext] = useState<NextEpisodeContextResponse | null>(null);
+  const [loadingNextEpCtx, setLoadingNextEpCtx] = useState(false);
 
   // Step 2: Editable Draft Workbench
   const [plan, setPlan] = useState<AutopilotPlanResponse | null>(null);
@@ -290,6 +293,36 @@ export function AutopilotPage(): React.ReactElement {
       setCaseId(qCaseId);
     }
   }, [route.params]);
+
+  // Fetch Episode N Closing Hero Frame & Character State context whenever next_episode series changes
+  useEffect(() => {
+    if (mode !== 'next_episode' || !selectedSeries?.id) {
+      setNextEpContext(null);
+      return;
+    }
+    let cancelled = false;
+    setLoadingNextEpCtx(true);
+    api
+      .getSeriesNextEpisodeContext(selectedSeries.id)
+      .then((ctx) => {
+        if (!cancelled) {
+          setNextEpContext(ctx);
+        }
+      })
+      .catch(() => {
+        if (!cancelled) {
+          setNextEpContext(null);
+        }
+      })
+      .finally(() => {
+        if (!cancelled) {
+          setLoadingNextEpCtx(false);
+        }
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [mode, selectedSeries?.id]);
 
   // When switching to next_episode or changing selectedSeries, auto-align defaults
   useEffect(() => {
@@ -821,9 +854,15 @@ export function AutopilotPage(): React.ReactElement {
           shotCode: safeCode,
           subject: safeSubject,
           action: safeAction,
+          startFramePath:
+            idx === 0 && mode === 'next_episode' && nextEpContext?.finalFramePath
+              ? nextEpContext.finalFramePath
+              : s.startFramePath,
           compiledPrompt: cleanedCompiled,
         };
       });
+
+      const hasPendingUploads = Object.keys(pendingFiles).length > 0;
 
       const commitRes = await api.autopilotCommit({
         mode,
@@ -859,24 +898,40 @@ export function AutopilotPage(): React.ReactElement {
         stateOutDraft: plan.stateOutDraft,
         characters: normalizedCharacters,
         shots: sanitizedShots,
-        launchToFlow: true,
+        // Fix P0-3 Portrait Upload Race: if local portraits are queued, commit DB first,
+        // upload ALL portraits synchronously, then start DAG so Bible Loader sees real portraits immediately!
+        launchToFlow: !hasPendingUploads,
         executionMode: 'hybrid_flow_bridge',
       });
 
-      // Immediately upload every pending user-selected character/location portrait directly (NO slicing!)
+      // Upload every pending user-selected character/location portrait BEFORE starting DAG & BEFORE navigating!
       const uploadEntries = Object.entries(pendingFiles).filter(
         ([tempKey]) => Boolean(commitRes.assetIdByTempKey[tempKey]),
       );
       let uploadedCount = 0;
       if (uploadEntries.length > 0) {
-        setCommitProgress(`Đang tải ${uploadEntries.length} ảnh nhân vật gốc lên Visual Bible...`);
-        for (const [tempKey, file] of uploadEntries) {
+        for (let idx = 0; idx < uploadEntries.length; idx += 1) {
+          const [tempKey, file] = uploadEntries[idx]!;
           const realAssetId = commitRes.assetIdByTempKey[tempKey];
           if (realAssetId) {
+            setCommitProgress(
+              `Đang tải ảnh nhân vật gốc (${idx + 1}/${uploadEntries.length}): ${file.name}...`,
+            );
             await api.uploadBibleAssetImage(realAssetId, file);
             uploadedCount += 1;
           }
         }
+      }
+
+      let finalRunId = commitRes.runId;
+      if (hasPendingUploads && !finalRunId) {
+        setCommitProgress('Đang khởi chạy DAG Google Flow với toàn bộ ảnh chân dung vừa nạp...');
+        const started = await api.startRun({
+          workflowId: commitRes.workflowId,
+          episodeId: commitRes.episodeId,
+          executionMode: 'hybrid_flow_bridge',
+        });
+        finalRunId = started.run.id;
       }
 
       setCommitProgress('Đang đồng bộ hàng đợi Google Flow Extension...');
@@ -887,12 +942,12 @@ export function AutopilotPage(): React.ReactElement {
         title: `Đã đẩy ${commitRes.shots.length} cảnh sang Google Flow Bridge!`,
         description:
           uploadedCount > 0
-            ? `Đã tải ${uploadedCount} ảnh nhân vật gốc lên Visual Bible. Side-Panel Extension đã sẵn sàng nhận Shot 1.`
+            ? `Đã tải ${uploadedCount} ảnh nhân vật gốc lên Visual Bible trước khi chạy DAG. Ảnh hiển thị ngay trong /bridge và Side-Panel.`
             : 'Mở Chrome Side-Panel trên flow.google để nhận Shot 1 ngay lập tức.',
       });
 
-      if (commitRes.runId) {
-        navigateTo('/bridge', { runId: commitRes.runId });
+      if (finalRunId) {
+        navigateTo('/bridge', { runId: finalRunId });
       } else {
         navigateTo('/bridge');
       }
@@ -1106,24 +1161,105 @@ export function AutopilotPage(): React.ReactElement {
                 </div>
 
                 {selectedSeries && (
-                  <div className="space-y-2 rounded-[10px] border border-[#BAE6FD] bg-white/90 p-3.5 text-[14px] lg:col-span-7">
+                  <div className="space-y-3 rounded-[10px] border border-[#BAE6FD] bg-white/95 p-4 text-[14px] lg:col-span-7">
                     <div className="flex flex-wrap items-center justify-between gap-2">
                       <span className="font-bold text-[#0F172A]">
-                        Tự động kế thừa State[{latestSeriesEpisode?.episodeNumber ?? 0}] → Tập {(latestSeriesEpisode?.episodeNumber ?? 0) + 1}
+                        Tự động kế thừa State[
+                        {nextEpContext?.previousEpisodeNumber ?? latestSeriesEpisode?.episodeNumber ?? 0}] → Tập{' '}
+                        {nextEpContext?.nextEpisodeNumber ?? (latestSeriesEpisode?.episodeNumber ?? 0) + 1}
                       </span>
-                      <span className="chip-info font-mono">
-                        {selectedSeriesBible?.assets.filter((a) => a.assetType !== 'sliced_tile').length ?? 0} tài sản Visual Bible
-                      </span>
+                      <div className="flex flex-wrap items-center gap-1.5">
+                        {loadingNextEpCtx && (
+                          <span className="chip-info font-mono">Đang nạp ngữ cảnh...</span>
+                        )}
+                        <span className="chip-info font-mono">
+                          {(nextEpContext?.bibleAssets ?? selectedSeriesBible?.assets ?? []).filter(
+                            (a) => a.assetType !== 'sliced_tile',
+                          ).length}{' '}
+                          tài sản Visual Bible
+                        </span>
+                      </div>
                     </div>
-                    <p className="text-[#475569]">
-                      <strong className="text-[#0F172A]">Cliffhanger tập trước:</strong>{' '}
-                      {latestSeriesEpisode?.stateOut?.cliffhangerHook ||
-                        latestSeriesEpisode?.stateIn?.cliffhangerHook ||
-                        selectedSeries.premise ||
-                        '(Chưa có cliffhanger — AI sẽ tiếp nối theo tiền đề series)'}
-                    </p>
+
+                    {/* Episode N Closing Hero Frame Preview -> Shot 1 Start Frame Handoff */}
+                    <div className="grid grid-cols-1 gap-3.5 sm:grid-cols-12">
+                      {nextEpContext?.finalFrameUrl ? (
+                        <div className="space-y-2 rounded-[10px] border border-[#A7F3D0] bg-[#ECFDF5]/70 p-3 sm:col-span-5">
+                          <div className="inline-flex items-center gap-1.5 rounded-[6px] border border-[#A7F3D0] bg-white px-2 py-0.5 font-mono text-[13px] font-bold text-[#047857]">
+                            <Check className="h-3.5 w-3.5" />
+                            <span>Hero Frame Tập {nextEpContext.previousEpisodeNumber}</span>
+                          </div>
+                          <img
+                            src={resolveArtifactUrl(nextEpContext.finalFrameUrl)}
+                            alt="Episode N Closing Hero Frame"
+                            className="h-32 w-full rounded-[8px] border border-[#A7F3D0] bg-[#0F172A] object-contain"
+                          />
+                          <div className="text-[13px] font-semibold leading-snug text-[#047857]">
+                            Sẽ tự động nối làm Start Frame của Cảnh 1 Tập N+1
+                          </div>
+                        </div>
+                      ) : (
+                        <div className="flex flex-col justify-center rounded-[10px] border border-dashed border-[#BAE6FD] bg-[#F8FAFC] p-3 text-[13.5px] text-[#475569] sm:col-span-5">
+                          <div className="font-bold text-[#0369A1]">Closing Hero Frame Tập N</div>
+                          <p className="mt-1 leading-snug">
+                            Chưa có khung kết thúc từ Tập trước. Khi Tập trước hoàn tất ghép MasterVideo tại /bridge, khung cuối sạch sẽ tự động nối sang đây.
+                          </p>
+                        </div>
+                      )}
+
+                      <div className="space-y-2.5 sm:col-span-7">
+                        <p className="text-[#475569]">
+                          <strong className="text-[#0F172A]">Cliffhanger tập trước:</strong>{' '}
+                          {nextEpContext?.stateOut?.cliffhangerHook ||
+                            latestSeriesEpisode?.stateOut?.cliffhangerHook ||
+                            latestSeriesEpisode?.stateIn?.cliffhangerHook ||
+                            selectedSeries.premise ||
+                            '(Chưa có cliffhanger — AI sẽ tiếp nối theo tiền đề series)'}
+                        </p>
+
+                        {/* Character & Wardrobe State Snapshot from Episode N */}
+                        {nextEpContext && nextEpContext.characterSnapshots.length > 0 && (
+                          <div className="space-y-1.5">
+                            <div className="text-[13.5px] font-bold text-[#0F172A]">
+                              Trạng thái nhân vật &amp; trang phục cuối Tập {nextEpContext.previousEpisodeNumber}:
+                            </div>
+                            <div className="space-y-1.5">
+                              {nextEpContext.characterSnapshots.slice(0, 3).map((cs) => (
+                                <div
+                                  key={cs.name}
+                                  className="rounded-[8px] border border-[#E2E8F0] bg-[#F8FAFC] px-3 py-2 text-[13px] leading-snug"
+                                >
+                                  <span className="font-bold text-[#C2410C]">{cs.name}</span>
+                                  {cs.wardrobe && (
+                                    <span className="text-[#0F172A]"> · Trang phục: {cs.wardrobe}</span>
+                                  )}
+                                  {cs.location && (
+                                    <span className="text-[#475569]"> · Vị trí: {cs.location}</span>
+                                  )}
+                                  {cs.propsHeld.length > 0 && (
+                                    <span className="text-[#0369A1]">
+                                      {' '}
+                                      · Đạo cụ: {cs.propsHeld.join(', ')}
+                                    </span>
+                                  )}
+                                </div>
+                              ))}
+                            </div>
+                          </div>
+                        )}
+
+                        {nextEpContext?.nextEpisodeTuning && (
+                          <div className="rounded-[8px] border border-[#FED7AA] bg-[#FFF7ED] px-3 py-2 text-[13px] text-[#C2410C]">
+                            <strong>Post-Mortem Tuning đang áp dụng:</strong>{' '}
+                            {nextEpContext.nextEpisodeTuning.hookPacingAdjustment} (Hook ≤{' '}
+                            {nextEpContext.nextEpisodeTuning.targetHookWordsMax} từ)
+                          </div>
+                        )}
+                      </div>
+                    </div>
+
                     {selectedSeriesBible && selectedSeriesBible.assets.length > 0 && (
-                      <div className="flex flex-wrap items-center gap-1.5 pt-0.5">
+                      <div className="flex flex-wrap items-center gap-1.5 border-t border-[#E2E8F0] pt-2.5">
                         <span className="font-semibold text-[#475569]">Nhân vật &amp; Bối cảnh giữ lại:</span>
                         {selectedSeriesBible.assets
                           .filter((a) => a.assetType !== 'sliced_tile')
@@ -1977,6 +2113,26 @@ export function AutopilotPage(): React.ReactElement {
                         </div>
                       </div>
                     </div>
+
+                    {/* Closing Hero Frame Auto-Handoff Banner on Shot 1 when continuing Next Episode */}
+                    {idx === 0 && mode === 'next_episode' && nextEpContext?.finalFrameUrl && (
+                      <div className="flex flex-wrap items-center gap-3 rounded-[10px] border border-[#A7F3D0] bg-[#ECFDF5]/80 p-3">
+                        <img
+                          src={resolveArtifactUrl(nextEpContext.finalFrameUrl)}
+                          alt="Episode N Closing Hero Frame"
+                          className="h-14 w-20 shrink-0 rounded-[7px] border border-[#A7F3D0] bg-[#0F172A] object-contain"
+                        />
+                        <div className="min-w-0 flex-1 text-[13.5px]">
+                          <div className="font-bold text-[#047857]">
+                            Start Frame Cảnh 1 đã khóa tự động từ Closing Hero Frame Tập{' '}
+                            {nextEpContext.previousEpisodeNumber}
+                          </div>
+                          <div className="text-[#475569]">
+                            Khi đẩy sang /bridge &amp; Side-Panel, khung này tự nối mượt góc quay &amp; bối cảnh sang Tập N+1.
+                          </div>
+                        </div>
+                      </div>
+                    )}
 
                     {/* Narration + Compiled Google Flow Prompt */}
                     <div className="grid grid-cols-1 gap-4 lg:grid-cols-12">

@@ -95,6 +95,7 @@ export function NodeInspector({
   const [valRawOverride, setValRawOverride] = useState('');
   const [valResult, setValResult] = useState<PromptValidateRepairResponse | null>(null);
   const [validating, setValidating] = useState(false);
+  const [appliedPromptSaved, setAppliedPromptSaved] = useState(false);
 
   // Module #14 Reference Video Analyzer Honesty state
   const [refSourceType, setRefSourceType] = useState<'local_mp4' | 'youtube_url'>('local_mp4');
@@ -102,6 +103,7 @@ export function NodeInspector({
   const [refThreshold, setRefThreshold] = useState(0.35);
   const [refResult, setRefResult] = useState<ReferenceShotDnaResponse | null>(null);
   const [extractingRef, setExtractingRef] = useState(false);
+  const [appliedRefDnaSaved, setAppliedRefDnaSaved] = useState(false);
 
   const geminiConfigured = Boolean(
     health?.tracks.geminiApiConfigured || settings?.geminiApiConfigured,
@@ -109,9 +111,32 @@ export function NodeInspector({
 
   useEffect(() => {
     if (!node) return;
+    setAppliedPromptSaved(false);
+    setAppliedRefDnaSaved(false);
     setValProductLocked(workflowCaseId === 'C3' || Boolean(node.config.packagingLocked));
     if (typeof node.config.modelId === 'string') {
       setValModel(node.config.modelId as VideoModelId);
+    }
+    if (typeof node.config.operationMode === 'string') {
+      setValOpMode(node.config.operationMode as ShotOperationMode);
+    }
+    if (typeof node.config.aspectRatio === 'string') {
+      setValAspect(node.config.aspectRatio as AspectRatio);
+    }
+    if (typeof node.config.resolution === 'string') {
+      setValRes(node.config.resolution as Resolution);
+    }
+    if (typeof node.config.durationSec === 'number') {
+      setValDuration(node.config.durationSec);
+    }
+    if (typeof node.config.audioMode === 'string') {
+      setValAudio(node.config.audioMode as AudioMode);
+    }
+    if (typeof node.config.cameraMovement === 'string') {
+      setValCamera(node.config.cameraMovement as CameraMovement);
+    }
+    if (typeof node.config.compiledPromptOverride === 'string') {
+      setValRawOverride(node.config.compiledPromptOverride);
     }
     if (typeof node.config.sceneThreshold === 'number') {
       setRefThreshold(node.config.sceneThreshold);
@@ -162,6 +187,7 @@ export function NodeInspector({
         autoRepairSafety: true,
       });
       setValResult(res);
+      setAppliedPromptSaved(false);
       pushToast({
         tone: res.valid ? 'success' : 'warning',
         title: res.valid
@@ -191,6 +217,7 @@ export function NodeInspector({
         generateDemoClipIfMissing: true,
       });
       setRefResult(res);
+      setAppliedRefDnaSaved(false);
       pushToast({
         tone: 'success',
         title: 'Đã phân tích MP4 bằng FFmpeg local thật',
@@ -214,6 +241,7 @@ export function NodeInspector({
     try {
       const res = await api.uploadReferenceVideoForDna(file, refThreshold);
       setRefResult(res);
+      setAppliedRefDnaSaved(false);
       pushToast({
         tone: 'success',
         title: `Đã trích Shot-DNA từ ${file.name}`,
@@ -241,6 +269,7 @@ export function NodeInspector({
         generateDemoClipIfMissing: false,
       });
       setRefResult(res);
+      setAppliedRefDnaSaved(false);
       pushToast({
         tone: res.liveOnlyRequired ? 'warning' : 'success',
         title: res.liveOnlyRequired
@@ -710,7 +739,7 @@ export function NodeInspector({
                   )}
 
                   {refResult && (
-                    <div className="rounded-[8px] border border-[#E2E8F0] bg-white p-3 text-[13.5px]">
+                    <div className="space-y-2.5 rounded-[8px] border border-[#E2E8F0] bg-white p-3 text-[13.5px]">
                       <div className="flex items-center justify-between font-mono text-[13px] font-semibold">
                         <span className="text-[#0369A1]">{refResult.mode}</span>
                         {refResult.averageShotLengthSec !== null && (
@@ -719,12 +748,71 @@ export function NodeInspector({
                           </span>
                         )}
                       </div>
-                      <p className="mt-1.5 text-[#0F172A]">{refResult.notice}</p>
+                      <p className="text-[#0F172A]">{refResult.notice}</p>
                       {refResult.sceneCutTimestampsSec.length > 0 && (
-                        <div className="mt-1.5 font-mono text-[13px] text-[#475569] tabular-nums">
+                        <div className="font-mono text-[13px] text-[#475569] tabular-nums">
                           Mốc cắt (s): {refResult.sceneCutTimestampsSec.join(', ')}
                         </div>
                       )}
+                      {refResult.mode !== 'live_only_blocked' && (
+                        <button
+                          type="button"
+                          onClick={() => {
+                            patchConfig({
+                              sceneThreshold: refThreshold,
+                              extractedShotDna: {
+                                mode: refResult.mode,
+                                sourceType: refResult.sourceType,
+                                durationSec: refResult.durationSec,
+                                averageShotLengthSec: refResult.averageShotLengthSec,
+                                sceneCutTimestampsSec: refResult.sceneCutTimestampsSec,
+                                pacingProfile: refResult.pacingProfile,
+                                recommendedCaseId: refResult.recommendedCaseId,
+                                shotBlueprints: refResult.shotBlueprints,
+                                appliedAt: new Date().toISOString(),
+                              },
+                            });
+                            setAppliedRefDnaSaved(true);
+                            pushToast({
+                              tone: 'success',
+                              title: 'Đã áp dụng Reference Shot-DNA vào cấu hình Node!',
+                              description:
+                                'Bấm "Lưu Workflow" trên thanh công cụ để ghi bền vững vào SQLite.',
+                            });
+                          }}
+                          className="btn-primary min-h-[38px] w-full text-[13.5px]"
+                        >
+                          <CheckCircle2 className="h-4 w-4" />
+                          <span>
+                            {appliedRefDnaSaved
+                              ? 'Đã lưu Shot-DNA vào Node!'
+                              : 'Áp dụng vào Node / Lưu cấu hình'}
+                          </span>
+                        </button>
+                      )}
+                    </div>
+                  )}
+
+                  {Boolean(node.config.extractedShotDna) && !refResult && (
+                    <div className="rounded-[8px] border border-[#A7F3D0] bg-[#ECFDF5] p-3 text-[13px] text-[#047857]">
+                      <div className="font-bold">
+                        ✓ Node đã lưu cấu hình Reference Shot-DNA (ASL:{' '}
+                        {String(
+                          (node.config.extractedShotDna as Record<string, unknown>)
+                            .averageShotLengthSec ?? 'N/A',
+                        )}
+                        s ·{' '}
+                        {Array.isArray(
+                          (node.config.extractedShotDna as Record<string, unknown>)
+                            .sceneCutTimestampsSec,
+                        )
+                          ? (
+                              (node.config.extractedShotDna as Record<string, unknown>)
+                                .sceneCutTimestampsSec as unknown[]
+                            ).length
+                          : 0}{' '}
+                        mốc cắt)
+                      </div>
                     </div>
                   )}
                 </div>
@@ -1140,26 +1228,52 @@ export function NodeInspector({
                   </div>
                 )}
 
-                <div className="rounded-[10px] border border-[#E2E8F0] bg-[#F8FAFC] p-3.5">
-                  <div className="mb-2 flex items-center justify-between text-[13.5px] font-semibold text-[#475569]">
+                <div className="space-y-3 rounded-[10px] border border-[#E2E8F0] bg-[#F8FAFC] p-3.5">
+                  <div className="flex flex-wrap items-center justify-between gap-2 text-[13.5px] font-semibold text-[#475569]">
                     <span>Prompt sau Auto-Repair</span>
-                    <button
-                      type="button"
-                      onClick={() => {
-                        patchConfig({ compiledPromptOverride: valResult.repairedPrompt });
-                        pushToast({
-                          tone: 'success',
-                          title: 'Đã gắn Prompt đã sửa vào cấu hình Node',
-                        });
-                      }}
-                      className="cursor-pointer font-bold text-[#C2410C] hover:text-[#EA580C]"
-                    >
-                      Áp dụng vào Node
-                    </button>
+                    {appliedPromptSaved && (
+                      <span className="rounded-[6px] border border-[#A7F3D0] bg-[#ECFDF5] px-2 py-0.5 font-mono text-[13px] font-bold text-[#047857]">
+                        ✓ Đã lưu vào Node
+                      </span>
+                    )}
                   </div>
                   <pre className="whitespace-pre-wrap font-mono text-[13.5px] leading-relaxed text-[#0F172A]">
                     {valResult.repairedPrompt}
                   </pre>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      patchConfig({
+                        compiledPromptOverride: valResult.repairedPrompt,
+                        modelId: valModel,
+                        operationMode: valOpMode,
+                        aspectRatio: valAspect,
+                        resolution: valRes,
+                        durationSec: valDuration,
+                        audioMode: valAudio,
+                        cameraMovement: valCamera,
+                        packagingLocked: valProductLocked,
+                        validatedPromptDna: valResult.promptDna,
+                        lastValidatedAt: new Date().toISOString(),
+                      });
+                      setValRawOverride(valResult.repairedPrompt);
+                      setAppliedPromptSaved(true);
+                      pushToast({
+                        tone: 'success',
+                        title: 'Đã áp dụng Prompt & cấu hình đã sửa vào Node!',
+                        description:
+                          'Bấm "Lưu Workflow" trên thanh công cụ để ghi thay đổi vào SQLite.',
+                      });
+                    }}
+                    className="btn-primary min-h-[40px] w-full text-[14px]"
+                  >
+                    <CheckCircle2 className="h-4 w-4" />
+                    <span>
+                      {appliedPromptSaved
+                        ? 'Đã áp dụng vào Node (Bấm Lưu Workflow để chốt)'
+                        : 'Áp dụng vào Node / Lưu cấu hình'}
+                    </span>
+                  </button>
                 </div>
               </div>
             )}

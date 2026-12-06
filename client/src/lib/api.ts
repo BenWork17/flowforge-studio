@@ -1,5 +1,7 @@
 import type {
   AiAssistLog,
+  ApplyRetakeRequest,
+  ApplyRetakeResponse,
   AuditTakeRequest,
   AutopilotCommitRequest,
   AutopilotCommitResponse,
@@ -41,12 +43,17 @@ import type {
   ExtractReferenceDnaRequest,
   FlowFolderImportRequest,
   FlowImportResponse,
+  GenerateBgmRequest,
+  GenerateBgmResponse,
+  GenerateVoiceoverRequest,
+  GenerateVoiceoverResponse,
   HealthResponse,
   HookApplyRequest,
   HookDiagnoseRequest,
   HookDiagnosis,
   InstantiateCaseRequest,
   MaskedSettingsResponse,
+  NextEpisodeContextResponse,
   NoGoTrap,
   PostMortemRequest,
   PostMortemResponse,
@@ -55,10 +62,13 @@ import type {
   ReassignTakeRequest,
   ReassignTakeResponse,
   ReferenceShotDnaResponse,
+  RenderFinishingRequest,
+  RenderFinishingResponse,
   RenderTake,
   ResumeRunRequest,
   RunDetailResponse,
   SaveWorkflowRequest,
+  SelectTakeResponse,
   Series,
   SeriesEconomicsResult,
   Shot,
@@ -66,12 +76,17 @@ import type {
   SliceGridResponse,
   StartBatchRunRequest,
   StartRunRequest,
+  TrimTakeRequest,
+  TrimTakeResponse,
   UndoIngestResponse,
   UpdateBibleAssetRequest,
   UpdateChannelRequest,
+  UpdateEpisodeRequest,
   UpdateSeriesRequest,
   UpdateSettingsRequest,
   UpdateShotRequest,
+  UpdateVisualBibleRequest,
+  UploadEpisodeAudioResponse,
   VisualBible,
   WorkflowRecord,
   WorkflowRun,
@@ -220,8 +235,17 @@ export interface BridgeInboxStatus {
   }>;
 }
 
+export interface DistributionJobView extends DistributionJob {
+  episodeTitle?: string;
+  videoUrl?: string | null;
+  burnedVideoUrl?: string | null;
+  srtUrl?: string | null;
+  assUrl?: string | null;
+  usesFlowUiRender?: boolean;
+}
+
 export interface DistributionOverviewResponse {
-  jobs: Array<DistributionJob & { videoUrl?: string | null; srtUrl?: string | null }>;
+  jobs: DistributionJobView[];
   ledger?: {
     totalEstimatedUsd: number;
     totalFlowCredits: number;
@@ -470,7 +494,7 @@ export const api = {
 
   updateEpisode: async (
     episodeId: string,
-    patch: Partial<Pick<Episode, 'title' | 'hookText' | 'synopsis' | 'scriptText' | 'thumbnailTitle' | 'status'>>,
+    patch: UpdateEpisodeRequest & Partial<Pick<Episode, 'status'>>,
   ): Promise<Episode> => {
     const res = await requestJson<unknown>(`/api/episodes/${encodeURIComponent(episodeId)}`, {
       method: 'PATCH',
@@ -483,6 +507,52 @@ export const api = {
     requestJson<{ ok?: boolean; deleted?: boolean; id?: string }>(
       `/api/episodes/${encodeURIComponent(episodeId)}`,
       { method: 'DELETE' },
+    ),
+
+  getSeriesNextEpisodeContext: (seriesId: string) =>
+    requestJson<NextEpisodeContextResponse>(
+      `/api/series/${encodeURIComponent(seriesId)}/next-episode-context`,
+    ),
+
+  // ---------------- Episode NLE Audio (TTS / Upload / BGM) & Finishing ----------------
+  generateEpisodeVoiceover: (episodeId: string, payload: GenerateVoiceoverRequest) =>
+    requestJson<GenerateVoiceoverResponse>(
+      `/api/episodes/${encodeURIComponent(episodeId)}/voiceover/generate`,
+      {
+        method: 'POST',
+        body: JSON.stringify(payload),
+      },
+    ),
+
+  uploadEpisodeAudio: (episodeId: string, kind: 'voiceover' | 'bgm', file: File) => {
+    const form = new FormData();
+    form.append('kind', kind);
+    form.append('file', file);
+    return requestJson<UploadEpisodeAudioResponse>(
+      `/api/episodes/${encodeURIComponent(episodeId)}/audio/upload`,
+      {
+        method: 'POST',
+        body: form,
+      },
+    );
+  },
+
+  generateEpisodeBgm: (episodeId: string, payload: GenerateBgmRequest) =>
+    requestJson<GenerateBgmResponse>(
+      `/api/episodes/${encodeURIComponent(episodeId)}/bgm/generate`,
+      {
+        method: 'POST',
+        body: JSON.stringify(payload),
+      },
+    ),
+
+  renderEpisodeFinishing: (episodeId: string, payload: RenderFinishingRequest) =>
+    requestJson<RenderFinishingResponse>(
+      `/api/episodes/${encodeURIComponent(episodeId)}/finishing/render`,
+      {
+        method: 'POST',
+        body: JSON.stringify(payload),
+      },
     ),
 
   getEpisodeShots: async (episodeId: string): Promise<Shot[]> => {
@@ -526,7 +596,7 @@ export const api = {
 
   updateBible: async (
     bibleId: string,
-    patch: Partial<Pick<VisualBible, 'name' | 'styleToken' | 'lightingLock' | 'colorPalette' | 'lensGrammar' | 'audioTheme' | 'negativePromptGlobal'>>,
+    patch: UpdateVisualBibleRequest,
   ): Promise<VisualBible> => {
     const res = await requestJson<unknown>(`/api/bibles/${encodeURIComponent(bibleId)}`, {
       method: 'PATCH',
@@ -733,6 +803,31 @@ export const api = {
     };
   },
 
+  auditRenderTake: (
+    takeId: string,
+    payload: AuditTakeRequest = { useLiveVisionIfAvailable: true },
+  ) => api.auditTake(takeId, payload),
+
+  trimTake: (takeId: string, payload: TrimTakeRequest) =>
+    requestJson<TrimTakeResponse>(`/api/bridge/takes/${encodeURIComponent(takeId)}/trim`, {
+      method: 'PATCH',
+      body: JSON.stringify(payload),
+    }),
+
+  selectTake: (takeId: string) =>
+    requestJson<SelectTakeResponse>(`/api/bridge/takes/${encodeURIComponent(takeId)}/select`, {
+      method: 'POST',
+    }),
+
+  applyTakeRetake: (takeId: string, payload: ApplyRetakeRequest) =>
+    requestJson<ApplyRetakeResponse>(
+      `/api/bridge/takes/${encodeURIComponent(takeId)}/apply-retake`,
+      {
+        method: 'POST',
+        body: JSON.stringify(payload),
+      },
+    ),
+
   approveTake: (takeId: string, notes?: string) =>
     requestJson<{ take: RenderTake; ok: boolean }>(`/api/bridge/takes/${takeId}/approve`, {
       method: 'POST',
@@ -816,46 +911,104 @@ export const api = {
 
   // ---------------- Distribution & Post-Mortem ----------------
   getDistributionOverview: async (): Promise<DistributionOverviewResponse> => {
-    const res = await requestJson<unknown>('/api/distribution');
+    const [res, runsList] = await Promise.all([
+      requestJson<unknown>('/api/distribution'),
+      requestJson<unknown>('/api/runs')
+        .then((r) => unwrapArray<WorkflowRun>(r, ['runs', 'items']))
+        .catch(() => [] as WorkflowRun[]),
+    ]);
+
     if (Array.isArray(res)) {
-      return { jobs: res as DistributionJob[] };
+      return { jobs: res as DistributionJobView[] };
     }
     const obj = res as Record<string, unknown>;
-    const jobs = unwrapArray<DistributionJob & { videoUrl?: string | null; srtUrl?: string | null }>(
-      obj,
-      ['jobs', 'items'],
-    );
+    const jobs = unwrapArray<DistributionJobView>(obj, ['jobs', 'items']);
     const rawLedger = (obj.ledger ?? obj.costLedger) as Record<string, unknown> | undefined;
     if (!rawLedger || typeof rawLedger !== 'object') {
       return { jobs };
     }
-    if (Array.isArray(rawLedger.entries)) {
+    if (Array.isArray(rawLedger.entries) && rawLedger.entries.length > 0) {
       return {
         jobs,
         ledger: rawLedger as DistributionOverviewResponse['ledger'],
       };
     }
+
     const byCase = Array.isArray(rawLedger.byCase)
       ? (rawLedger.byCase as Array<Record<string, unknown>>)
       : [];
-    const totalRuns = byCase.reduce((sum, item) => sum + Number(item.runCount ?? 0), 0);
-    const riskCount = Number(rawLedger.vnWatermarkRiskTakes ?? 0);
+    const riskCount = Number(rawLedger.vnWatermarkRiskTakes ?? rawLedger.flowWatermarkRiskCount ?? 0);
+
+    // Aggregate accurately per-run whenever /api/runs returned real runs; otherwise fall back cleanly to byCase.
+    const sortedRuns = [...runsList].sort(
+      (a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime(),
+    );
+
+    const runSumUsd =
+      Math.round(sortedRuns.reduce((sum, r) => sum + Number(r.totalEstimatedCostUsd ?? 0), 0) * 1000) /
+      1000;
+    const runSumCredits = Math.round(
+      sortedRuns.reduce((sum, r) => sum + Number(r.totalFlowCredits ?? 0), 0),
+    );
+    const byCaseSumUsd =
+      Math.round(byCase.reduce((sum, row) => sum + Number(row.totalUsd ?? 0), 0) * 1000) / 1000;
+    const byCaseSumCredits = Math.round(
+      byCase.reduce((sum, row) => sum + Number(row.totalFlowCredits ?? 0), 0),
+    );
+
+    const totalEstimatedUsd = Math.max(
+      Number(rawLedger.totalEstimatedCostUsd ?? rawLedger.totalEstimatedUsd ?? 0),
+      runSumUsd,
+      byCaseSumUsd,
+    );
+    const totalFlowCredits = Math.max(
+      Number(rawLedger.totalFlowCredits ?? 0),
+      runSumCredits,
+      byCaseSumCredits,
+    );
+
+    const perRunEntries =
+      sortedRuns.length > 0
+        ? sortedRuns.slice(0, 20).map((run) => {
+            const credits = Math.round(Number(run.totalFlowCredits ?? 0));
+            const costUsd = Math.round(Number(run.totalEstimatedCostUsd ?? 0) * 1000) / 1000;
+            const usesFlowBridge =
+              run.executionMode === 'hybrid_flow_bridge' || credits > 0;
+            return {
+              runId: run.id,
+              caseId: run.caseId,
+              executionMode: `${run.executionMode} · ${run.status}`,
+              costUsd,
+              flowCredits: credits,
+              vnWatermarkSafe: !usesFlowBridge,
+              createdAt: run.createdAt,
+            };
+          })
+        : byCase.map((row) => ({
+            runId: `${String(row.caseId ?? 'CASE')} · ${Number(row.runCount ?? 1)} runs`,
+            caseId: (row.caseId as CaseId) ?? 'C1',
+            executionMode: `${Number(row.runCount ?? 1)} phiên thực thi`,
+            costUsd: Math.round(Number(row.totalUsd ?? 0) * 1000) / 1000,
+            flowCredits: Math.round(Number(row.totalFlowCredits ?? 0)),
+            vnWatermarkSafe: Number(row.totalFlowCredits ?? 0) === 0,
+            createdAt: '',
+          }));
+
+    const cleanApiRunsCount =
+      typeof rawLedger.cleanApiVideoCount === 'number'
+        ? rawLedger.cleanApiVideoCount
+        : sortedRuns.filter(
+            (r) => r.executionMode === 'live_api' && Number(r.totalFlowCredits ?? 0) === 0,
+          ).length;
+
     return {
       jobs,
       ledger: {
-        totalEstimatedUsd: Number(rawLedger.totalEstimatedCostUsd ?? rawLedger.totalEstimatedUsd ?? 0),
-        totalFlowCredits: Number(rawLedger.totalFlowCredits ?? 0),
-        cleanApiVideoCount: Math.max(0, totalRuns - riskCount),
+        totalEstimatedUsd,
+        totalFlowCredits,
+        cleanApiVideoCount: cleanApiRunsCount,
         flowWatermarkRiskCount: riskCount,
-        entries: byCase.map((row, idx) => ({
-          runId: `${String(row.caseId ?? 'CASE')} (${Number(row.runCount ?? 1)} runs)`,
-          caseId: (row.caseId as CaseId) ?? 'C1',
-          executionMode: `${Number(row.runCount ?? 1)} phiên thực thi`,
-          costUsd: Number(row.totalUsd ?? 0),
-          flowCredits: Number(row.totalFlowCredits ?? 0),
-          vnWatermarkSafe: Number(row.totalFlowCredits ?? 0) === 0,
-          createdAt: new Date(Date.now() - idx * 1000).toISOString(),
-        })),
+        entries: perRunEntries,
       },
     };
   },
