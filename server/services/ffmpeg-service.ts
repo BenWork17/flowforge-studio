@@ -2,7 +2,7 @@ import { execFile } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
 import { promisify } from 'node:util';
-import type { AspectRatio, FfprobeMetrics } from '@shared/index';
+import type { AspectRatio, FfprobeMetrics, SubtitlePreset } from '@shared/index';
 
 const execFileAsync = promisify(execFile);
 
@@ -279,18 +279,163 @@ export async function extractLastFrame(videoPath: string, outPngPath: string): P
   try {
     await runBinary(
       'ffmpeg',
-      ['-y', '-sseof', '-0.12', '-i', videoPath, '-update', '1', '-frames:v', '1', outPngPath],
+      ['-y', '-sseof', '-0.12', '-i', videoPath, '-fps_mode', 'vfr', '-update', '1', '-frames:v', '1', outPngPath],
       20_000,
     );
   } catch {
     // Fallback to frame 0 if clip is shorter than 0.12s
     await runBinary(
       'ffmpeg',
-      ['-y', '-i', videoPath, '-update', '1', '-frames:v', '1', outPngPath],
+      ['-y', '-i', videoPath, '-fps_mode', 'vfr', '-update', '1', '-frames:v', '1', outPngPath],
       20_000,
     );
   }
   return outPngPath;
+}
+
+export interface ExtractedKeyframe {
+  label: 'head' | 'mid' | 'tail';
+  timeSec: number;
+  path: string;
+}
+
+/**
+ * Extracts 3 real PNG keyframes (`head`, `mid`, `tail`) across the active (optionally trimmed)
+ * window of a take using FFmpeg 9.0.2 `-fps_mode vfr` (never `-vsync`).
+ */
+export async function extractThreeKeyframes(
+  videoPath: string,
+  outputDir: string,
+  prefix: string,
+  trimStartSec?: number,
+  trimEndSec?: number | null,
+): Promise<ExtractedKeyframe[]> {
+  fs.mkdirSync(outputDir, { recursive: true });
+  const meta = await probeMedia(videoPath);
+  const sourceDur = Math.max(0.1, meta.durationSec || 1);
+  const start = Math.max(0, Math.min(trimStartSec ?? 0, Math.max(0, sourceDur - 0.1)));
+  const end =
+    trimEndSec !== undefined && trimEndSec !== null && Number.isFinite(trimEndSec)
+      ? Math.max(start + 0.1, Math.min(sourceDur, trimEndSec))
+      : sourceDur;
+  const dur = Math.max(0.1, end - start);
+
+  const safeCeiling = Math.max(0, sourceDur - 0.04);
+  const headSec = Math.max(0, Math.min(safeCeiling, start + Math.min(0.4, dur * 0.15)));
+  const midSec = Math.max(0, Math.min(safeCeiling, start + dur * 0.5));
+  const tailSec = Math.max(
+    0,
+    Math.min(safeCeiling, Math.max(start + 0.05, end - Math.min(0.35, dur * 0.12))),
+  );
+
+  const targets: Array<{ label: 'head' | 'mid' | 'tail'; timeSec: number }> = [
+    { label: 'head', timeSec: Math.round(headSec * 1000) / 1000 },
+    { label: 'mid', timeSec: Math.round(midSec * 1000) / 1000 },
+    { label: 'tail', timeSec: Math.round(tailSec * 1000) / 1000 },
+  ];
+
+  const safePrefix = sanitizeSlug(prefix, 'take');
+  const extracted: ExtractedKeyframe[] = [];
+
+  for (const target of targets) {
+    const outPath = path.join(outputDir, `${safePrefix}_kf_${target.label}.png`);
+    let ok = false;
+    try {
+      await runBinary(
+        'ffmpeg',
+        [
+          '-y',
+          '-ss',
+          target.timeSec.toFixed(3),
+          '-i',
+          videoPath,
+          '-fps_mode',
+          'vfr',
+          '-frames:v',
+          '1',
+          '-update',
+          '1',
+          outPath,
+        ],
+        20_000,
+      );
+      ok = fs.existsSync(outPath) && fs.statSync(outPath).size > 0;
+    } catch {
+      ok = false;
+    }
+
+    if (!ok) {
+      if (target.label === 'tail') {
+        await extractLastFrame(videoPath, outPath);
+      } else {
+        await runBinary(
+          'ffmpeg',
+          ['-y', '-i', videoPath, '-fps_mode', 'vfr', '-frames:v', '1', '-update', '1', outPath],
+          20_000,
+        );
+      }
+    }
+
+    extracted.push({
+      label: target.label,
+      timeSec: target.timeSec,
+      path: outPath,
+    });
+  }
+
+  return extracted;
+}
+
+/**
+ * Extracts a clean `last_frame.png` positioned at `(trimEndSec ?? duration) - 0.08s`
+ * (clamped safely `>= 0`) so Shot N+1 continuity is never poisoned by tail AI warp.
+ */
+export async function extractCleanLastFrame(
+  videoPath: string,
+  outputPngPath: string,
+  trimEndSec?: number | null,
+): Promise<string> {
+  fs.mkdirSync(path.dirname(outputPngPath), { recursive: true });
+  let targetSec = 0;
+  try {
+    const meta = await probeMedia(videoPath);
+    const sourceDur = Math.max(0, meta.durationSec || 0);
+    const effectiveEnd =
+      trimEndSec !== undefined && trimEndSec !== null && Number.isFinite(trimEndSec)
+        ? Math.min(sourceDur > 0 ? sourceDur : trimEndSec, trimEndSec)
+        : sourceDur;
+    targetSec = Math.max(0, effectiveEnd - 0.08);
+  } catch {
+    return extractLastFrame(videoPath, outputPngPath);
+  }
+
+  try {
+    await runBinary(
+      'ffmpeg',
+      [
+        '-y',
+        '-ss',
+        targetSec.toFixed(3),
+        '-i',
+        videoPath,
+        '-fps_mode',
+        'vfr',
+        '-frames:v',
+        '1',
+        '-update',
+        '1',
+        outputPngPath,
+      ],
+      20_000,
+    );
+    if (fs.existsSync(outputPngPath) && fs.statSync(outputPngPath).size > 0) {
+      return outputPngPath;
+    }
+  } catch {
+    // Fall through to safe fallback
+  }
+
+  return extractLastFrame(videoPath, outputPngPath);
 }
 
 // ============================================================================
@@ -616,9 +761,16 @@ export async function analyzeAudioEnergyDrops(mediaPath: string): Promise<{
   );
 
   let integratedLufs: number | null = null;
-  const summaryMatch = stderr.match(/I:\s*(-?\d+(?:\.\d+)?)\s*LUFS/);
-  if (summaryMatch) {
-    integratedLufs = Number(summaryMatch[1]);
+  const summaryBlockMatch = stderr.match(
+    /Integrated loudness:\s*\r?\n\s*I:\s*(-?\d+(?:\.\d+)?)\s*LUFS/i,
+  );
+  if (summaryBlockMatch) {
+    integratedLufs = Number(summaryBlockMatch[1]);
+  } else {
+    const allMatches = [...stderr.matchAll(/I:\s*(-?\d+(?:\.\d+)?)\s*LUFS/g)];
+    if (allMatches.length > 0) {
+      integratedLufs = Number(allMatches[allMatches.length - 1]![1]);
+    }
   }
 
   const peakTimestampsSec: number[] = [];
@@ -679,6 +831,487 @@ export function writeVietnameseSrt(cues: SubtitleCue[], outSrtPath: string): str
     .join('\n');
   fs.writeFileSync(outSrtPath, `\uFEFF${content}`, 'utf-8');
   return outSrtPath;
+}
+
+export interface AssSubtitleOptions {
+  preset: SubtitlePreset;
+  width: number;
+  height: number;
+  fontName?: string;
+}
+
+function formatAssTime(totalSeconds: number): string {
+  const csTotal = Math.max(0, Math.round(totalSeconds * 100));
+  const hours = Math.floor(csTotal / 360_000);
+  const minutes = Math.floor((csTotal % 360_000) / 6_000);
+  const seconds = Math.floor((csTotal % 6_000) / 100);
+  const centis = csTotal % 100;
+  const pad2 = (n: number) => String(n).padStart(2, '0');
+  return `${hours}:${pad2(minutes)}:${pad2(seconds)}.${pad2(centis)}`;
+}
+
+function wrapSubtitleLine(text: string, maxCharsPerLine: number): string {
+  const words = text.split(/\s+/).filter(Boolean);
+  if (words.length === 0) return '';
+  const lines: string[] = [];
+  let current = '';
+  for (const word of words) {
+    if (!current) {
+      current = word;
+    } else if (current.length + 1 + word.length <= maxCharsPerLine) {
+      current += ` ${word}`;
+    } else {
+      lines.push(current);
+      current = word;
+    }
+  }
+  if (current) lines.push(current);
+  return lines.join('\n');
+}
+
+function sanitizeAssCueText(rawText: string, maxCharsPerLine: number): string {
+  const normalized = rawText
+    .normalize('NFC')
+    .replace(/[{}]/g, '')
+    .replace(/\r\n/g, '\n')
+    .replace(/\r/g, '\n')
+    .trim();
+  if (!normalized) return '';
+
+  const wrapped = normalized
+    .split('\n')
+    .map((line) => line.trim())
+    .filter(Boolean)
+    .map((line) => (line.length > maxCharsPerLine ? wrapSubtitleLine(line, maxCharsPerLine) : line))
+    .join('\n');
+
+  return wrapped.replace(/\n/g, '\\N');
+}
+
+/**
+ * Escapes a filesystem path for FFmpeg libass filter arguments on Windows & POSIX.
+ */
+export function escapeAssFilterPath(filePath: string): string {
+  return path
+    .resolve(filePath)
+    .replace(/\\/g, '/')
+    .replace(/:/g, '\\:')
+    .replace(/'/g, "\\'");
+}
+
+/**
+ * Builds a UTF-8 BOM + NFC Vietnamese `.ass` subtitle script using `Segoe UI`
+ * with sanitized `{}` override characters, `\N` line breaks, and preset margins/sizes
+ * tuned for 9:16 portrait vs 16:9 widescreen video.
+ */
+export function buildVietnameseAssSubtitles(
+  cues: SubtitleCue[],
+  opts: AssSubtitleOptions,
+): string {
+  const width = Math.max(240, Math.round(opts.width));
+  const height = Math.max(240, Math.round(opts.height));
+  const isPortrait = height > width;
+  const fontName = opts.fontName?.trim() || 'Segoe UI';
+  const maxCharsPerLine = isPortrait ? 26 : 46;
+
+  let fontSize: number;
+  let bold: number;
+  let primaryColour: string;
+  let outlineColour: string;
+  let backColour: string;
+  let borderStyle: number;
+  let outline: number;
+  let shadow: number;
+  let marginH: number;
+  let marginV: number;
+
+  if (opts.preset === 'cinema_16_9') {
+    fontSize = Math.max(20, Math.round(isPortrait ? height * 0.036 : height * 0.048));
+    bold = 0;
+    primaryColour = '&H00F8FAFC';
+    outlineColour = '&H0009090B';
+    backColour = '&H64000000';
+    borderStyle = 1;
+    outline = Math.max(2, Math.round(fontSize * 0.06));
+    shadow = Math.max(1, Math.round(fontSize * 0.03));
+    marginH = Math.round(width * 0.08);
+    marginV = Math.round(isPortrait ? height * 0.14 : height * 0.065);
+  } else if (opts.preset === 'minimal') {
+    fontSize = Math.max(18, Math.round(isPortrait ? height * 0.034 : height * 0.042));
+    bold = 0;
+    primaryColour = '&H00FFFFFF';
+    outlineColour = '&H88000000';
+    backColour = '&H88000000';
+    borderStyle = 3;
+    outline = Math.max(4, Math.round(fontSize * 0.16));
+    shadow = 0;
+    marginH = Math.round(width * 0.08);
+    marginV = Math.round(isPortrait ? height * 0.15 : height * 0.06);
+  } else {
+    // tiktok_bold
+    fontSize = Math.max(24, Math.round(isPortrait ? height * 0.044 : height * 0.056));
+    bold = -1;
+    primaryColour = '&H00FFFFFF';
+    outlineColour = '&H00000000';
+    backColour = '&H96000000';
+    borderStyle = 1;
+    outline = Math.max(3, Math.round(fontSize * 0.085));
+    shadow = Math.max(1, Math.round(fontSize * 0.04));
+    marginH = Math.round(width * 0.07);
+    marginV = Math.round(isPortrait ? height * 0.18 : height * 0.09);
+  }
+
+  const header = [
+    '[Script Info]',
+    'Title: FlowForge Studio Vietnamese Subtitles',
+    'ScriptType: v4.00+',
+    'WrapStyle: 0',
+    'ScaledBorderAndShadow: yes',
+    `PlayResX: ${width}`,
+    `PlayResY: ${height}`,
+    '',
+    '[V4+ Styles]',
+    'Format: Name, Fontname, Fontsize, PrimaryColour, SecondaryColour, OutlineColour, BackColour, Bold, Italic, Underline, StrikeOut, ScaleX, ScaleY, Spacing, Angle, BorderStyle, Outline, Shadow, Alignment, MarginL, MarginR, MarginV, Encoding',
+    `Style: Default,${fontName},${fontSize},${primaryColour},&H0000FFFF,${outlineColour},${backColour},${bold},0,0,0,100,100,0,0,${borderStyle},${outline},${shadow},2,${marginH},${marginH},${marginV},1`,
+    '',
+    '[Events]',
+    'Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text',
+  ];
+
+  const dialogues: string[] = [];
+  for (const cue of cues) {
+    const cleanText = sanitizeAssCueText(cue.text, maxCharsPerLine);
+    if (!cleanText) continue;
+    const startSec = Math.max(0, cue.startSec);
+    const endSec = Math.max(startSec + 0.1, cue.endSec);
+    dialogues.push(
+      `Dialogue: 0,${formatAssTime(startSec)},${formatAssTime(endSec)},Default,,0,0,0,,${cleanText}`,
+    );
+  }
+
+  return `\uFEFF${[...header, ...dialogues, ''].join('\n').normalize('NFC')}`;
+}
+
+export function writeVietnameseAss(
+  cues: SubtitleCue[],
+  opts: AssSubtitleOptions,
+  outAssPath: string,
+): string {
+  fs.mkdirSync(path.dirname(outAssPath), { recursive: true });
+  const assText = buildVietnameseAssSubtitles(cues, opts);
+  fs.writeFileSync(outAssPath, assText, 'utf-8');
+  return outAssPath;
+}
+
+export interface NleClipInput {
+  path: string;
+  trimStartSec?: number;
+  trimEndSec?: number | null;
+}
+
+export interface RenderMasterNleOptions {
+  clips: NleClipInput[];
+  outputCleanPath: string;
+  outputBurnedPath?: string | null;
+  aspectRatio: AspectRatio;
+  resolutionTier: '360p' | '720p' | '1080p';
+  crossfadeSec?: number;
+  voiceoverPath?: string | null;
+  bgmPath?: string | null;
+  bgmVolumeDb?: number;
+  duckBgm?: boolean;
+  normalizeLoudness?: boolean;
+  assSubtitlePath?: string | null;
+}
+
+export interface RenderMasterNleResult {
+  cleanOutputPath: string;
+  burnedOutputPath: string | null;
+  metrics: FfprobeMetrics;
+  burnedMetrics: FfprobeMetrics | null;
+  integratedLufs: number | null;
+  crossfadeApplied: boolean;
+  clippedDurationsSec: number[];
+  totalDurationSec: number;
+  ffmpegArgs: string[];
+  burnedFfmpegArgs: string[] | null;
+}
+
+/**
+ * Full Local FFmpeg 9.0.2 NLE Finishing Engine:
+ * - Respects `resolutionTier` (`720p`/`1080p` with `-preset medium -crf 19`; `360p` only when requested).
+ * - Frame-accurate clip trimming (`trimStartSec`, `trimEndSec`), resolution/FPS/SAR/yuv420p normalization,
+ *   and `anullsrc` stereo silence bed for video-only clips (NEVER sine beeps).
+ * - Safe `xfade` + `acrossfade` ONLY when `crossfadeSec > 0` AND every trimmed clip `>= crossfadeSec * 2 + 0.25`.
+ * - Optional Voiceover + BGM (`volume=${bgmVolumeDb}dB`, `sidechaincompress` ducking when BOTH VO & BGM exist)
+ *   + `loudnorm=I=-14:TP=-1.5:LRA=11` + 44.1kHz resample.
+ * - Optional UTF-8 Vietnamese `.ass` burn-in (`libass` + Windows fontsdir escaping) into `outputBurnedPath`.
+ */
+export async function renderMasterNle(
+  opts: RenderMasterNleOptions,
+): Promise<RenderMasterNleResult> {
+  if (!opts.clips || opts.clips.length === 0) {
+    throw new Error('renderMasterNle requires at least 1 input clip.');
+  }
+
+  fs.mkdirSync(path.dirname(opts.outputCleanPath), { recursive: true });
+  if (opts.outputBurnedPath) {
+    fs.mkdirSync(path.dirname(opts.outputBurnedPath), { recursive: true });
+  }
+
+  const { width, height } = resolveDimensions(opts.aspectRatio, opts.resolutionTier);
+  const preset = opts.resolutionTier === '360p' ? 'fast' : 'medium';
+  const crf = opts.resolutionTier === '360p' ? '23' : '19';
+
+  const probedClips: Array<{
+    path: string;
+    trimStart: number;
+    trimmedDur: number;
+    hasAudio: boolean;
+  }> = [];
+
+  for (const clip of opts.clips) {
+    if (!clip.path || !fs.existsSync(clip.path)) {
+      throw new Error(`Input clip not found: "${clip.path}"`);
+    }
+    const meta = await probeMedia(clip.path);
+    const sourceDur = Math.max(0.25, meta.durationSec || 2);
+    const rawStart = Math.max(0, clip.trimStartSec ?? 0);
+    const trimStart = Math.min(rawStart, Math.max(0, sourceDur - 0.25));
+    const rawEnd =
+      clip.trimEndSec !== undefined && clip.trimEndSec !== null && Number.isFinite(clip.trimEndSec)
+        ? Math.min(sourceDur, clip.trimEndSec)
+        : sourceDur;
+    const trimEnd = Math.max(Math.min(sourceDur, trimStart + 0.25), rawEnd);
+    const trimmedDur = Math.max(0.25, Math.round((trimEnd - trimStart) * 1000) / 1000);
+    probedClips.push({
+      path: clip.path,
+      trimStart: Math.round(trimStart * 1000) / 1000,
+      trimmedDur,
+      hasAudio: meta.hasAudio,
+    });
+  }
+
+  const reqFade = Math.max(0, Math.min(1.5, opts.crossfadeSec ?? 0));
+  const canCrossfade =
+    reqFade > 0 &&
+    probedClips.length > 1 &&
+    probedClips.every((c) => c.trimmedDur >= reqFade * 2 + 0.25);
+
+  const args: string[] = ['-y'];
+  const filterParts: string[] = [];
+
+  for (let i = 0; i < probedClips.length; i++) {
+    const c = probedClips[i]!;
+    args.push('-i', c.path);
+    filterParts.push(
+      `[${i}:v]trim=start=${c.trimStart.toFixed(3)}:duration=${c.trimmedDur.toFixed(3)},setpts=PTS-STARTPTS,scale=${width}:${height}:force_original_aspect_ratio=decrease,pad=${width}:${height}:(ow-iw)/2:(oh-ih)/2:color=black,fps=24,setsar=1,format=yuv420p[v${i}]`,
+    );
+    if (c.hasAudio) {
+      filterParts.push(
+        `[${i}:a]atrim=start=${c.trimStart.toFixed(3)}:duration=${c.trimmedDur.toFixed(3)},asetpts=PTS-STARTPTS,aformat=sample_fmts=fltp:sample_rates=44100:channel_layouts=stereo[a${i}]`,
+      );
+    } else {
+      filterParts.push(
+        `anullsrc=r=44100:cl=stereo:d=${c.trimmedDur.toFixed(3)},aformat=sample_fmts=fltp:sample_rates=44100:channel_layouts=stereo[a${i}]`,
+      );
+    }
+  }
+
+  let totalVideoDur = 0;
+  if (probedClips.length === 1) {
+    filterParts.push('[v0]null[vbase]');
+    filterParts.push('[a0]anull[abase]');
+    totalVideoDur = probedClips[0]!.trimmedDur;
+  } else if (canCrossfade) {
+    let cumDur = probedClips[0]!.trimmedDur;
+    let prevV = 'v0';
+    let prevA = 'a0';
+    for (let i = 1; i < probedClips.length; i++) {
+      const c = probedClips[i]!;
+      const isLast = i === probedClips.length - 1;
+      const outV = isLast ? 'vbase' : `vx${i}`;
+      const outA = isLast ? 'abase' : `ax${i}`;
+      const offset = Math.max(0.05, Math.round((cumDur - reqFade) * 1000) / 1000);
+      filterParts.push(
+        `[${prevV}][v${i}]xfade=transition=fade:duration=${reqFade.toFixed(3)}:offset=${offset.toFixed(3)}[${outV}]`,
+      );
+      filterParts.push(
+        `[${prevA}][a${i}]acrossfade=d=${reqFade.toFixed(3)}:c1=tri:c2=tri[${outA}]`,
+      );
+      cumDur = Math.round((cumDur + c.trimmedDur - reqFade) * 1000) / 1000;
+      prevV = outV;
+      prevA = outA;
+    }
+    totalVideoDur = Math.max(0.25, cumDur);
+  } else {
+    const concatPins = probedClips.map((_, i) => `[v${i}][a${i}]`).join('');
+    filterParts.push(`${concatPins}concat=n=${probedClips.length}:v=1:a=1[vbase][abase]`);
+    totalVideoDur = Math.max(
+      0.25,
+      Math.round(probedClips.reduce((acc, c) => acc + c.trimmedDur, 0) * 1000) / 1000,
+    );
+  }
+
+  // Optional Voiceover & BGM inputs
+  const hasVo = Boolean(opts.voiceoverPath && fs.existsSync(opts.voiceoverPath));
+  const hasBgm = Boolean(opts.bgmPath && fs.existsSync(opts.bgmPath));
+  let nextInputIdx = probedClips.length;
+  let voIdx = -1;
+  let bgmIdx = -1;
+
+  if (hasVo && opts.voiceoverPath) {
+    voIdx = nextInputIdx++;
+    args.push('-i', opts.voiceoverPath);
+  }
+  if (hasBgm && opts.bgmPath) {
+    bgmIdx = nextInputIdx++;
+    args.push('-stream_loop', '-1', '-i', opts.bgmPath);
+  }
+
+  const bgmVolDb =
+    typeof opts.bgmVolumeDb === 'number' && Number.isFinite(opts.bgmVolumeDb)
+      ? Math.max(-40, Math.min(0, opts.bgmVolumeDb))
+      : -18;
+  const shouldDuck = opts.duckBgm !== false;
+  const shouldLoudnorm = opts.normalizeLoudness !== false;
+  const durStr = totalVideoDur.toFixed(3);
+
+  if (hasVo && hasBgm) {
+    filterParts.push(`[abase]volume=-12dB[abed]`);
+    filterParts.push(
+      `[${voIdx}:a]aformat=sample_fmts=fltp:sample_rates=44100:channel_layouts=stereo,apad=whole_dur=${durStr},atrim=0:${durStr},asetpts=PTS-STARTPTS[vo_norm]`,
+    );
+    filterParts.push(
+      `[${bgmIdx}:a]aformat=sample_fmts=fltp:sample_rates=44100:channel_layouts=stereo,atrim=0:${durStr},asetpts=PTS-STARTPTS,volume=${bgmVolDb}dB[bgm_vol]`,
+    );
+    if (shouldDuck) {
+      filterParts.push('[vo_norm]asplit=2[vo_sc][vo_mix]');
+      filterParts.push(
+        '[bgm_vol][vo_sc]sidechaincompress=threshold=0.03:ratio=6:attack=40:release=350[bgm_ducked]',
+      );
+      filterParts.push(
+        '[abed][vo_mix][bgm_ducked]amix=inputs=3:duration=first:dropout_transition=2:normalize=0[amixed]',
+      );
+    } else {
+      filterParts.push(
+        '[abed][vo_norm][bgm_vol]amix=inputs=3:duration=first:dropout_transition=2:normalize=0[amixed]',
+      );
+    }
+  } else if (hasVo) {
+    filterParts.push(`[abase]volume=-12dB[abed]`);
+    filterParts.push(
+      `[${voIdx}:a]aformat=sample_fmts=fltp:sample_rates=44100:channel_layouts=stereo,apad=whole_dur=${durStr},atrim=0:${durStr},asetpts=PTS-STARTPTS[vo_norm]`,
+    );
+    filterParts.push(
+      '[abed][vo_norm]amix=inputs=2:duration=first:dropout_transition=2:normalize=0[amixed]',
+    );
+  } else if (hasBgm) {
+    filterParts.push(
+      `[${bgmIdx}:a]aformat=sample_fmts=fltp:sample_rates=44100:channel_layouts=stereo,atrim=0:${durStr},asetpts=PTS-STARTPTS,volume=${bgmVolDb}dB[bgm_vol]`,
+    );
+    filterParts.push(
+      '[abase][bgm_vol]amix=inputs=2:duration=first:dropout_transition=2:normalize=0[amixed]',
+    );
+  } else {
+    filterParts.push('[abase]anull[amixed]');
+  }
+
+  if (shouldLoudnorm) {
+    filterParts.push(
+      '[amixed]loudnorm=I=-14:TP=-1.5:LRA=11,aresample=44100,aformat=sample_fmts=fltp:sample_rates=44100:channel_layouts=stereo[aout]',
+    );
+  } else {
+    filterParts.push(
+      '[amixed]aformat=sample_fmts=fltp:sample_rates=44100:channel_layouts=stereo[aout]',
+    );
+  }
+
+  args.push(
+    '-filter_complex',
+    filterParts.join(';'),
+    '-map',
+    '[vbase]',
+    '-map',
+    '[aout]',
+    '-c:v',
+    'libx264',
+    '-preset',
+    preset,
+    '-crf',
+    crf,
+    '-pix_fmt',
+    'yuv420p',
+    '-c:a',
+    'aac',
+    '-b:a',
+    '192k',
+    '-ar',
+    '44100',
+    '-movflags',
+    '+faststart',
+    opts.outputCleanPath,
+  );
+
+  await runBinary('ffmpeg', args, 180_000);
+  const metrics = await probeMedia(opts.outputCleanPath);
+
+  let burnedOutputPath: string | null = null;
+  let burnedMetrics: FfprobeMetrics | null = null;
+  let burnedFfmpegArgs: string[] | null = null;
+
+  if (opts.assSubtitlePath && fs.existsSync(opts.assSubtitlePath) && opts.outputBurnedPath) {
+    const escAss = escapeAssFilterPath(opts.assSubtitlePath);
+    const assFilter =
+      process.platform === 'win32'
+        ? `ass=filename='${escAss}':fontsdir='C\\:/Windows/Fonts'`
+        : `ass=filename='${escAss}'`;
+
+    burnedFfmpegArgs = [
+      '-y',
+      '-i',
+      opts.outputCleanPath,
+      '-vf',
+      assFilter,
+      '-c:v',
+      'libx264',
+      '-preset',
+      preset,
+      '-crf',
+      crf,
+      '-pix_fmt',
+      'yuv420p',
+      '-c:a',
+      'copy',
+      '-movflags',
+      '+faststart',
+      opts.outputBurnedPath,
+    ];
+    await runBinary('ffmpeg', burnedFfmpegArgs, 180_000);
+    burnedOutputPath = opts.outputBurnedPath;
+    burnedMetrics = await probeMedia(opts.outputBurnedPath);
+  }
+
+  let integratedLufs: number | null = null;
+  try {
+    const energy = await analyzeAudioEnergyDrops(opts.outputCleanPath);
+    integratedLufs = energy.integratedLufs;
+  } catch {
+    integratedLufs = null;
+  }
+
+  return {
+    cleanOutputPath: opts.outputCleanPath,
+    burnedOutputPath,
+    metrics,
+    burnedMetrics,
+    integratedLufs,
+    crossfadeApplied: canCrossfade,
+    clippedDurationsSec: probedClips.map((c) => c.trimmedDur),
+    totalDurationSec: Math.round(metrics.durationSec * 1000) / 1000,
+    ffmpegArgs: args,
+    burnedFfmpegArgs,
+  };
 }
 
 export function writePs1FallbackScript(
@@ -746,6 +1379,9 @@ export async function concatVideosNormalized(opts: {
     concatInputs.push(`[v${i}][a${i}]`);
   }
 
+  const tier = opts.resolutionTier ?? '360p';
+  const preset = tier === '360p' ? 'ultrafast' : 'medium';
+  const crf = tier === '360p' ? '23' : '19';
   const filterComplex = `${filterSegments.join(';')};${concatInputs.join('')}concat=n=${opts.inputPaths.length}:v=1:a=1[vout][aout]`;
   args.push(
     '-filter_complex',
@@ -757,13 +1393,15 @@ export async function concatVideosNormalized(opts: {
     '-c:v',
     'libx264',
     '-preset',
-    'ultrafast',
+    preset,
+    '-crf',
+    crf,
     '-pix_fmt',
     'yuv420p',
     '-c:a',
     'aac',
     '-b:a',
-    '128k',
+    tier === '360p' ? '128k' : '192k',
     '-movflags',
     '+faststart',
     opts.outMp4Path,
@@ -885,18 +1523,18 @@ export async function swapAudioTrack(opts: {
   videoPath: string;
   outPath: string;
   newAudioPath?: string;
+  /** @deprecated Sine beep fallback removed; clean `anullsrc` silence bed is used when no audio file is supplied. */
   syntheticToneHz?: number;
 }): Promise<{ outputPath: string; metrics: FfprobeMetrics; ffmpegArgs: string[] }> {
   fs.mkdirSync(path.dirname(opts.outPath), { recursive: true });
   const meta = await probeMedia(opts.videoPath);
-  const dur = Math.max(1, meta.durationSec || 2);
+  const dur = Math.max(0.5, meta.durationSec || 2);
 
   const args: string[] = ['-y', '-i', opts.videoPath];
   if (opts.newAudioPath && fs.existsSync(opts.newAudioPath)) {
     args.push('-i', opts.newAudioPath);
   } else {
-    const hz = Math.max(180, Math.min(1000, opts.syntheticToneHz ?? 528));
-    args.push('-f', 'lavfi', '-i', `sine=frequency=${hz}:sample_rate=44100:duration=${dur}`);
+    args.push('-f', 'lavfi', '-i', `anullsrc=r=44100:cl=stereo:d=${dur.toFixed(3)}`);
   }
 
   args.push(

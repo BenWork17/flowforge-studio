@@ -75,19 +75,53 @@ export function isWalModeEnabled(db: DatabaseSync): boolean {
   return (row?.journal_mode ?? '').toLowerCase() === 'wal';
 }
 
+const txDepthByDb = new WeakMap<DatabaseSync, number>();
+
+/**
+ * Reentrant SQLite transaction helper using a per-connection depth counter and
+ * nested `SAVEPOINT` frames so nested `withTransaction` calls never throw
+ * `cannot start a transaction within a transaction`.
+ */
 export function withTransaction<T>(db: DatabaseSync, fn: () => T): T {
-  db.exec('BEGIN IMMEDIATE');
+  const depth = txDepthByDb.get(db) ?? 0;
+
+  if (depth === 0) {
+    db.exec('BEGIN IMMEDIATE');
+    txDepthByDb.set(db, 1);
+    try {
+      const result = fn();
+      db.exec('COMMIT');
+      return result;
+    } catch (error) {
+      try {
+        db.exec('ROLLBACK');
+      } catch {
+        // Ignore rollback error if transaction already closed
+      }
+      throw error;
+    } finally {
+      txDepthByDb.set(db, 0);
+    }
+  }
+
+  const nextDepth = depth + 1;
+  const savepointName = `sp_ff_${nextDepth}`;
+  db.exec(`SAVEPOINT ${savepointName}`);
+  txDepthByDb.set(db, nextDepth);
   try {
     const result = fn();
-    db.exec('COMMIT');
+    db.exec(`RELEASE SAVEPOINT ${savepointName}`);
     return result;
   } catch (error) {
     try {
-      db.exec('ROLLBACK');
+      db.exec(`ROLLBACK TO SAVEPOINT ${savepointName}`);
+      db.exec(`RELEASE SAVEPOINT ${savepointName}`);
     } catch {
-      // Ignore rollback error if transaction already closed
+      // Ignore savepoint rollback errors if outer transaction was aborted
     }
     throw error;
+  } finally {
+    txDepthByDb.set(db, depth);
   }
 }
 

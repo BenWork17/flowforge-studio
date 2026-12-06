@@ -8,11 +8,17 @@ const MIME_TYPES: Record<string, string> = {
   '.mp4': 'video/mp4',
   '.webm': 'video/webm',
   '.mov': 'video/quicktime',
+  '.wav': 'audio/wav',
+  '.mp3': 'audio/mpeg',
+  '.m4a': 'audio/mp4',
+  '.ogg': 'audio/ogg',
   '.png': 'image/png',
   '.jpg': 'image/jpeg',
   '.jpeg': 'image/jpeg',
   '.webp': 'image/webp',
   '.srt': 'text/plain; charset=utf-8',
+  '.ass': 'text/plain; charset=utf-8',
+  '.vtt': 'text/vtt; charset=utf-8',
   '.txt': 'text/plain; charset=utf-8',
   '.ps1': 'text/plain; charset=utf-8',
   '.csv': 'text/csv; charset=utf-8',
@@ -21,9 +27,49 @@ const MIME_TYPES: Record<string, string> = {
 };
 
 /**
+ * Wraps a non-blocking `fs.createReadStream` into a Web `ReadableStream`
+ * and guarantees file descriptor destruction on abort/cancel (Windows-safe).
+ */
+function createFileWebStream(
+  filePath: string,
+  opts?: { start?: number; end?: number },
+): ReadableStream<Uint8Array> {
+  let nodeStream: fs.ReadStream | null = null;
+  return new ReadableStream<Uint8Array>({
+    start(controller) {
+      nodeStream = fs.createReadStream(filePath, opts);
+      nodeStream.on('data', (chunk) => {
+        const buf = typeof chunk === 'string' ? Buffer.from(chunk) : chunk;
+        controller.enqueue(new Uint8Array(buf.buffer, buf.byteOffset, buf.byteLength));
+      });
+      nodeStream.on('end', () => {
+        try {
+          controller.close();
+        } catch {
+          // Stream already closed/cancelled
+        }
+      });
+      nodeStream.on('error', (err) => {
+        try {
+          controller.error(err);
+        } catch {
+          // Stream already closed/cancelled
+        }
+      });
+    },
+    cancel() {
+      if (nodeStream && !nodeStream.destroyed) {
+        nodeStream.destroy();
+      }
+    },
+  });
+}
+
+/**
  * Safely streams local artifacts under `data/artifacts/` with:
  * - Strict path-traversal protection (`assertSafePathWithin`)
- * - Full HTTP `Range` (206 Partial Content) support for HTML5 `<video controls>` seeking
+ * - Non-blocking `fs.createReadStream` (Web `ReadableStream`) for audio/video/subtitles
+ * - Full HTTP `Range` (206 Partial Content) support for HTML5 `<video>` & `<audio>` seeking
  */
 export function createArtifactsRoute(overrideDataDir?: string): Hono {
   const app = new Hono();
@@ -31,7 +77,13 @@ export function createArtifactsRoute(overrideDataDir?: string): Hono {
   app.get('/*', (c) => {
     const { artifactsDir } = resolveDataPaths(overrideDataDir);
     const wildcard = c.req.path.replace(/^\/api\/(artifacts|media)\/?/, '');
-    const decoded = decodeURIComponent(wildcard);
+
+    let decoded: string;
+    try {
+      decoded = decodeURIComponent(wildcard);
+    } catch {
+      return c.json({ error: 'Malformed artifact path encoding' }, 400);
+    }
 
     if (!decoded || decoded.includes('\0')) {
       return c.json({ error: 'Invalid artifact path' }, 400);
@@ -56,23 +108,23 @@ export function createArtifactsRoute(overrideDataDir?: string): Hono {
     if (rangeHeader) {
       const match = rangeHeader.match(/bytes=(\d*)-(\d*)/);
       if (match) {
+        if (stat.size === 0) {
+          return new Response(null, {
+            status: 416,
+            headers: { 'Content-Range': 'bytes */0' },
+          });
+        }
         const start = match[1] ? Number(match[1]) : 0;
         const end = match[2] ? Math.min(stat.size - 1, Number(match[2])) : stat.size - 1;
-        if (start >= stat.size || start > end) {
+        if (!Number.isFinite(start) || !Number.isFinite(end) || start < 0 || start >= stat.size || start > end) {
           return new Response(null, {
             status: 416,
             headers: { 'Content-Range': `bytes */${stat.size}` },
           });
         }
         const chunkSize = end - start + 1;
-        const fd = fs.openSync(safeFilePath, 'r');
-        const buf = Buffer.alloc(chunkSize);
-        try {
-          fs.readSync(fd, buf, 0, chunkSize, start);
-        } finally {
-          fs.closeSync(fd);
-        }
-        return new Response(buf, {
+        const stream = createFileWebStream(safeFilePath, { start, end });
+        return new Response(stream, {
           status: 206,
           headers: {
             'Content-Type': contentType,
@@ -85,8 +137,20 @@ export function createArtifactsRoute(overrideDataDir?: string): Hono {
       }
     }
 
-    const fileBuf = fs.readFileSync(safeFilePath);
-    return new Response(fileBuf, {
+    if (stat.size === 0) {
+      return new Response(new Uint8Array(0), {
+        status: 200,
+        headers: {
+          'Content-Type': contentType,
+          'Content-Length': '0',
+          'Accept-Ranges': 'bytes',
+          'Cache-Control': 'no-cache',
+        },
+      });
+    }
+
+    const stream = createFileWebStream(safeFilePath);
+    return new Response(stream, {
       status: 200,
       headers: {
         'Content-Type': contentType,

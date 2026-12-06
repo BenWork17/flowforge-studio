@@ -2,8 +2,16 @@ import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import type { DatabaseSync } from 'node:sqlite';
-import { GoogleGenAI, type GenerateContentConfig } from '@google/genai';
-import type { AspectRatio, Resolution, VideoModelId } from '@shared/index';
+import { GoogleGenAI, type GenerateContentConfig, type SpeechConfig } from '@google/genai';
+import {
+  PRICING_2026,
+  sanitizeFlowPrompt,
+  type AspectRatio,
+  type ContinuityAxisKey,
+  type ContinuityDefect,
+  type Resolution,
+  type VideoModelId,
+} from '@shared/index';
 import { loadSecrets } from '../db/client';
 
 /**
@@ -11,6 +19,8 @@ import { loadSecrets } from '../db/client';
  * - NEVER use deprecated `gemini-2.5-flash` (deprecated 2026-12-01) or legacy `thinking_budget`.
  * - Text / Structured JSON / Vision QA / YouTube URL: `gemini-3.8-flash` -> `gemini-3.5-flash-lite`.
  * - Nano Banana Image Generation: `gemini-3.1-flash-image` -> `gemini-3.1-flash-lite-image` -> `gemini-nano-banana-2.1`.
+ * - Vietnamese TTS: `gemini-3.8-flash-tts` -> `gemini-3.8-flash-lite-tts`.
+ * - BGM Music: `lyria-3.5` via Interactions API.
  */
 export const GEMINI_TEXT_PRIMARY_MODEL = 'gemini-3.8-flash';
 export const GEMINI_TEXT_FALLBACK_MODEL = 'gemini-3.5-flash-lite';
@@ -24,6 +34,86 @@ export const GEMINI_IMAGE_MODEL_CHAIN = [
   'gemini-3.1-flash-lite-image',
   'gemini-nano-banana-2.1',
 ] as const;
+
+export const GEMINI_TTS_PRIMARY_MODEL = 'gemini-3.8-flash-tts';
+export const GEMINI_TTS_FALLBACK_MODEL = 'gemini-3.8-flash-lite-tts';
+export const GEMINI_TTS_MODEL_CHAIN = [
+  GEMINI_TTS_PRIMARY_MODEL,
+  GEMINI_TTS_FALLBACK_MODEL,
+] as const;
+
+export const GEMINI_TTS_PREBUILT_VOICES = [
+  'Kore',
+  'Zephyr',
+  'Puck',
+  'Charon',
+  'Aoede',
+  'Fenrir',
+  'Leda',
+  'Orus',
+] as const;
+
+export const LYRIA_BGM_MODEL = 'lyria-3.5';
+
+/**
+ * Wraps raw signed 16-bit PCM bytes (e.g. Gemini TTS `audio/L16;rate=24000`) in a standard
+ * 44-byte RIFF/WAVE header so FFmpeg, ffprobe, and HTML5 `<audio>` play it cleanly.
+ * If the buffer already begins with `'RIFF'`, returns it unchanged.
+ */
+export function wrapRawPcmToWav(
+  pcmBuffer: Buffer,
+  sampleRate = 24000,
+  channels = 1,
+  bitsPerSample = 16,
+): Buffer {
+  if (pcmBuffer.length >= 4 && pcmBuffer.subarray(0, 4).toString('ascii') === 'RIFF') {
+    return pcmBuffer;
+  }
+
+  const safeRate = Math.max(8000, Math.min(192000, Math.round(sampleRate)));
+  const safeChannels = Math.max(1, Math.min(8, Math.round(channels)));
+  const safeBits =
+    bitsPerSample === 8 || bitsPerSample === 24 || bitsPerSample === 32 ? bitsPerSample : 16;
+  const byteRate = safeRate * safeChannels * (safeBits / 8);
+  const blockAlign = safeChannels * (safeBits / 8);
+  const dataSize = pcmBuffer.length;
+
+  const header = Buffer.alloc(44);
+  header.write('RIFF', 0, 4, 'ascii');
+  header.writeUInt32LE(36 + dataSize, 4);
+  header.write('WAVE', 8, 4, 'ascii');
+  header.write('fmt ', 12, 4, 'ascii');
+  header.writeUInt32LE(16, 16); // PCM fmt chunk size
+  header.writeUInt16LE(1, 20); // AudioFormat = 1 (PCM)
+  header.writeUInt16LE(safeChannels, 22);
+  header.writeUInt32LE(safeRate, 24);
+  header.writeUInt32LE(byteRate, 28);
+  header.writeUInt16LE(blockAlign, 32);
+  header.writeUInt16LE(safeBits, 34);
+  header.write('data', 36, 4, 'ascii');
+  header.writeUInt32LE(dataSize, 40);
+
+  return Buffer.concat([header, pcmBuffer]);
+}
+
+function parseSampleRateFromMimeType(mimeType: string | undefined, fallback = 24000): number {
+  if (!mimeType) return fallback;
+  const m = mimeType.match(/rate=(\d+)/i);
+  if (m && m[1]) {
+    const parsed = Number(m[1]);
+    if (Number.isFinite(parsed) && parsed >= 8000 && parsed <= 192000) {
+      return parsed;
+    }
+  }
+  return fallback;
+}
+
+function inferImageMimeType(filePath: string): string {
+  const lower = filePath.toLowerCase();
+  if (lower.endsWith('.png')) return 'image/png';
+  if (lower.endsWith('.webp')) return 'image/webp';
+  return 'image/jpeg';
+}
 
 function stripMarkdownFences(raw: string): string {
   const trimmed = raw.trim();
@@ -101,6 +191,62 @@ export interface GenerateImageLiveResult {
   filePath: string | null;
   modelUsed: string | null;
   error: string | null;
+}
+
+export interface GenerateVoiceoverLiveOptions {
+  text: string;
+  voiceName?: string;
+  multiSpeaker?: boolean;
+  speakerVoices?: Array<{ speaker: string; voiceName: string }>;
+  model?: 'gemini-3.8-flash-tts' | 'gemini-3.8-flash-lite-tts';
+}
+
+export interface GenerateVoiceoverLiveResult {
+  ok: boolean;
+  liveOnlyRequired: boolean;
+  audioBuffer: Buffer | null;
+  mimeType: 'audio/wav';
+  modelUsed: string | null;
+  estimatedCostUsd: number;
+  error: string | null;
+}
+
+export interface GenerateLyriaBgmLiveOptions {
+  prompt: string;
+  bpm?: number;
+}
+
+export interface GenerateLyriaBgmLiveResult {
+  ok: boolean;
+  liveOnlyRequired: boolean;
+  audioBuffer: Buffer | null;
+  mimeType: string;
+  extension: '.mp3' | '.wav';
+  modelUsed: string | null;
+  estimatedCostUsd: number;
+  error: string | null;
+}
+
+export interface AuditTakeMultimodalOptions {
+  takeFrames: Array<{ label: 'head' | 'mid' | 'tail'; timeSec: number; path: string }>;
+  biblePortraits?: Array<{ name: string; roleTag?: string; path: string }>;
+  prevLastFramePath?: string | null;
+  shotPrompt: string;
+  styleToken?: string;
+  lightingLock?: string;
+  shotCode: string;
+}
+
+export interface AuditTakeMultimodalResult {
+  scores: Record<ContinuityAxisKey, number>;
+  defects: ContinuityDefect[];
+  recommendedTrimStartSec: number | null;
+  recommendedTrimEndSec: number | null;
+  retakeFixPrompt: string | null;
+  negativePromptAdditions: string[];
+  recommendation: string;
+  modelUsed: string;
+  bibleReferencesUsed: number;
 }
 
 /**
@@ -469,6 +615,498 @@ export class DualGoogleAiAdapter {
   }
 
   /**
+   * Gemini 3.8 Live Vietnamese Voiceover TTS (`gemini-3.8-flash-tts` -> `gemini-3.8-flash-lite-tts`).
+   * Supports single prebuilt voice or 2-speaker `multiSpeakerVoiceConfig`.
+   * Automatically wraps raw 24kHz 16-bit PCM into valid RIFF/WAVE via `wrapRawPcmToWav`.
+   */
+  async generateVietnameseVoiceoverLive(
+    opts: GenerateVoiceoverLiveOptions,
+  ): Promise<GenerateVoiceoverLiveResult> {
+    const cleanText = opts.text.normalize('NFC').trim();
+    if (!cleanText) {
+      return {
+        ok: false,
+        liveOnlyRequired: false,
+        audioBuffer: null,
+        mimeType: 'audio/wav',
+        modelUsed: null,
+        estimatedCostUsd: 0,
+        error: 'Nội dung lời đọc trống — cần có kịch bản hoặc narrationVi để tạo giọng đọc.',
+      };
+    }
+
+    const client = this.createAiStudioClient();
+    if (!client) {
+      return {
+        ok: false,
+        liveOnlyRequired: true,
+        audioBuffer: null,
+        mimeType: 'audio/wav',
+        modelUsed: null,
+        estimatedCostUsd: 0,
+        error:
+          'GEMINI_API_KEY chưa được cấu hình trong /settings. Hãy thêm khóa API để dùng Gemini 3.8 TTS hoặc tải lên file giọng đọc (.wav/.mp3) thủ công.',
+      };
+    }
+
+    const models: string[] = [];
+    if (opts.model) models.push(opts.model);
+    for (const m of GEMINI_TTS_MODEL_CHAIN) {
+      if (!models.includes(m)) models.push(m);
+    }
+
+    const speechConfig: SpeechConfig =
+      opts.multiSpeaker && Array.isArray(opts.speakerVoices) && opts.speakerVoices.length >= 2
+        ? {
+            multiSpeakerVoiceConfig: {
+              speakerVoiceConfigs: opts.speakerVoices.slice(0, 2).map((sv) => ({
+                speaker: sv.speaker.trim(),
+                voiceConfig: {
+                  prebuiltVoiceConfig: {
+                    voiceName: sv.voiceName.trim() || 'Kore',
+                  },
+                },
+              })),
+            },
+          }
+        : {
+            voiceConfig: {
+              prebuiltVoiceConfig: {
+                voiceName: opts.voiceName?.trim() || 'Kore',
+              },
+            },
+          };
+
+    const errors: string[] = [];
+    for (const candidateModel of models) {
+      try {
+        const config: GenerateContentConfig = {
+          responseModalities: ['AUDIO'],
+          speechConfig,
+        };
+        const response = await client.models.generateContent({
+          model: candidateModel,
+          contents: cleanText,
+          config,
+        });
+
+        const parts = response.candidates?.[0]?.content?.parts ?? [];
+        const audioPart = parts.find(
+          (p) => typeof p.inlineData?.data === 'string' && p.inlineData.data.length > 0,
+        );
+        const b64 = audioPart?.inlineData?.data;
+        if (!b64) {
+          errors.push(`${candidateModel}: không trả về dữ liệu âm thanh inlineData.`);
+          continue;
+        }
+
+        const rawBuf = Buffer.from(b64, 'base64');
+        if (rawBuf.length === 0) {
+          errors.push(`${candidateModel}: dữ liệu âm thanh trả về rỗng.`);
+          continue;
+        }
+
+        const sampleRate = parseSampleRateFromMimeType(audioPart?.inlineData?.mimeType, 24000);
+        const wavBuf = wrapRawPcmToWav(rawBuf, sampleRate, 1, 16);
+        const estimatedSec = Math.max(1, (wavBuf.length - 44) / (sampleRate * 2));
+        const estimatedCostUsd =
+          Math.round(
+            (estimatedSec / 60) * PRICING_2026.geminiDeveloperApi.gemini38TtsPerMinuteUsd * 10000,
+          ) / 10000;
+
+        return {
+          ok: true,
+          liveOnlyRequired: false,
+          audioBuffer: wavBuf,
+          mimeType: 'audio/wav',
+          modelUsed: candidateModel,
+          estimatedCostUsd,
+          error: null,
+        };
+      } catch (err) {
+        errors.push(`${candidateModel}: ${formatErrorMessage(err)}`);
+      }
+    }
+
+    return {
+      ok: false,
+      liveOnlyRequired: false,
+      audioBuffer: null,
+      mimeType: 'audio/wav',
+      modelUsed: null,
+      estimatedCostUsd: 0,
+      error: errors.join(' | ') || 'Không thể sinh giọng đọc qua Gemini 3.8 TTS.',
+    };
+  }
+
+  /**
+   * Lyria 3.5 Instrumental BGM Generation via `POST /v1beta/interactions` (`store: false`).
+   * Cleanly fails with an explicit notice when `GEMINI_API_KEY` is missing or endpoint unavailable.
+   */
+  async generateLyriaBgmLive(
+    opts: GenerateLyriaBgmLiveOptions,
+  ): Promise<GenerateLyriaBgmLiveResult> {
+    const cleanPrompt = opts.prompt.trim();
+    if (!cleanPrompt) {
+      return {
+        ok: false,
+        liveOnlyRequired: false,
+        audioBuffer: null,
+        mimeType: 'audio/mpeg',
+        extension: '.mp3',
+        modelUsed: null,
+        estimatedCostUsd: 0,
+        error: 'Prompt nhạc nền không được để trống.',
+      };
+    }
+
+    const secrets = loadSecrets(this.overrideDataDir);
+    const apiKey = secrets.geminiApiKey.trim();
+    if (!apiKey) {
+      return {
+        ok: false,
+        liveOnlyRequired: true,
+        audioBuffer: null,
+        mimeType: 'audio/mpeg',
+        extension: '.mp3',
+        modelUsed: null,
+        estimatedCostUsd: 0,
+        error:
+          'GEMINI_API_KEY chưa được cấu hình trong /settings. Hãy thêm khóa API để sinh nhạc Lyria 3.5 hoặc tải lên file nhạc nền (.mp3/.wav) thủ công.',
+      };
+    }
+
+    const bpmSuffix =
+      typeof opts.bpm === 'number' && Number.isFinite(opts.bpm)
+        ? ` Tempo: ${Math.max(60, Math.min(200, Math.round(opts.bpm)))} BPM.`
+        : '';
+    const fullPrompt = `${cleanPrompt}.${bpmSuffix} Instrumental cinematic background music, no vocals.`;
+
+    try {
+      const resp = await fetch('https://generativelanguage.googleapis.com/v1beta/interactions', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          'x-goog-api-key': apiKey,
+        },
+        body: JSON.stringify({
+          model: LYRIA_BGM_MODEL,
+          input: fullPrompt,
+          store: false,
+        }),
+        signal: AbortSignal.timeout(45_000),
+      });
+
+      if (!resp.ok) {
+        const errText = await resp.text().catch(() => '');
+        return {
+          ok: false,
+          liveOnlyRequired: false,
+          audioBuffer: null,
+          mimeType: 'audio/mpeg',
+          extension: '.mp3',
+          modelUsed: null,
+          estimatedCostUsd: 0,
+          error: `Lyria 3.5 trả về HTTP ${resp.status}${errText ? `: ${errText.slice(0, 220)}` : ''}. Bạn có thể tải lên file nhạc nền (.mp3/.wav) trực tiếp.`,
+        };
+      }
+
+      const payload = (await resp.json()) as Record<string, unknown>;
+      const extracted = extractAudioFromInteractionsPayload(payload);
+      if (!extracted) {
+        return {
+          ok: false,
+          liveOnlyRequired: false,
+          audioBuffer: null,
+          mimeType: 'audio/mpeg',
+          extension: '.mp3',
+          modelUsed: null,
+          estimatedCostUsd: 0,
+          error:
+            'Lyria 3.5 không trả về dữ liệu âm thanh nhị phân trong phản hồi. Hãy tải lên file nhạc nền (.mp3/.wav) thủ công.',
+        };
+      }
+
+      const isMp3 =
+        /mpeg|mp3/i.test(extracted.mimeType) ||
+        (extracted.buffer.length >= 3 &&
+          extracted.buffer.subarray(0, 3).toString('ascii') === 'ID3') ||
+        (extracted.buffer.length >= 2 &&
+          extracted.buffer[0] === 0xff &&
+          (extracted.buffer[1]! & 0xe0) === 0xe0);
+
+      if (isMp3) {
+        return {
+          ok: true,
+          liveOnlyRequired: false,
+          audioBuffer: extracted.buffer,
+          mimeType: 'audio/mpeg',
+          extension: '.mp3',
+          modelUsed: LYRIA_BGM_MODEL,
+          estimatedCostUsd: PRICING_2026.geminiDeveloperApi.lyria35PerTrackUsd,
+          error: null,
+        };
+      }
+
+      const rate = parseSampleRateFromMimeType(extracted.mimeType, 48000);
+      const wavBuf = wrapRawPcmToWav(extracted.buffer, rate, 2, 16);
+      return {
+        ok: true,
+        liveOnlyRequired: false,
+        audioBuffer: wavBuf,
+        mimeType: 'audio/wav',
+        extension: '.wav',
+        modelUsed: LYRIA_BGM_MODEL,
+        estimatedCostUsd: PRICING_2026.geminiDeveloperApi.lyria35PerTrackUsd,
+        error: null,
+      };
+    } catch (err) {
+      return {
+        ok: false,
+        liveOnlyRequired: false,
+        audioBuffer: null,
+        mimeType: 'audio/mpeg',
+        extension: '.mp3',
+        modelUsed: null,
+        estimatedCostUsd: 0,
+        error: `Lỗi gọi Lyria 3.5 (${formatErrorMessage(err)}). Bạn có thể tải lên file nhạc nền (.mp3/.wav) trực tiếp.`,
+      };
+    }
+  }
+
+  /**
+   * 3-Frame Bible-Anchored Multimodal Vision QA:
+   * Inspects up to `[3 take frames (head/mid/tail) + up to 3 Bible portraits + prevLastFramePath]`
+   * via `gemini-3.8-flash` (fallback `gemini-3.5-flash-lite`) returning strict 5-axis scores,
+   * itemized defects, trim recommendations, and surgical retake prompt patches.
+   */
+  async auditTakeMultimodal(
+    opts: AuditTakeMultimodalOptions,
+  ): Promise<AuditTakeMultimodalResult | null> {
+    const client = this.createAiStudioClient();
+    if (!client) return null;
+
+    const validTakeFrames = opts.takeFrames
+      .filter((f) => f.path && fs.existsSync(f.path))
+      .slice(0, 3);
+    if (validTakeFrames.length === 0) return null;
+
+    const validBiblePortraits = (opts.biblePortraits ?? [])
+      .filter((p) => p.path && fs.existsSync(p.path))
+      .slice(0, 3);
+    const hasPrevFrame = Boolean(opts.prevLastFramePath && fs.existsSync(opts.prevLastFramePath));
+
+    const parts: Array<
+      | { text: string }
+      | { inlineData: { mimeType: string; data: string } }
+    > = [];
+
+    for (const portrait of validBiblePortraits) {
+      parts.push({
+        text: `[BIBLE REFERENCE PORTRAIT: ${portrait.name}${portrait.roleTag ? ` (${portrait.roleTag})` : ''}]`,
+      });
+      parts.push({
+        inlineData: {
+          mimeType: inferImageMimeType(portrait.path),
+          data: fs.readFileSync(portrait.path).toString('base64'),
+        },
+      });
+    }
+
+    if (hasPrevFrame && opts.prevLastFramePath) {
+      parts.push({
+        text: '[PREVIOUS SHOT LAST FRAME — verify lighting, wardrobe, and spatial continuity]',
+      });
+      parts.push({
+        inlineData: {
+          mimeType: inferImageMimeType(opts.prevLastFramePath),
+          data: fs.readFileSync(opts.prevLastFramePath).toString('base64'),
+        },
+      });
+    }
+
+    for (const frame of validTakeFrames) {
+      parts.push({
+        text: `[TAKE FRAME ${frame.label.toUpperCase()} @ ${frame.timeSec.toFixed(2)}s]`,
+      });
+      parts.push({
+        inlineData: {
+          mimeType: inferImageMimeType(frame.path),
+          data: fs.readFileSync(frame.path).toString('base64'),
+        },
+      });
+    }
+
+    const auditSchema = {
+      type: 'object',
+      properties: {
+        character_identity: { type: 'number' },
+        wardrobe_props: { type: 'number' },
+        lighting_palette: { type: 'number' },
+        camera_motion: { type: 'number' },
+        artifacts_text_warp: { type: 'number' },
+        defects: {
+          type: 'array',
+          items: {
+            type: 'object',
+            properties: {
+              axis: {
+                type: 'string',
+                enum: [
+                  'character_identity',
+                  'wardrobe_props',
+                  'lighting_palette',
+                  'camera_motion',
+                  'artifacts_text_warp',
+                ],
+              },
+              severity: { type: 'string', enum: ['low', 'medium', 'high'] },
+              description: { type: 'string' },
+            },
+            required: ['axis', 'severity', 'description'],
+          },
+        },
+        recommendedTrimStartSec: { type: ['number', 'null'] },
+        recommendedTrimEndSec: { type: ['number', 'null'] },
+        retakeFixPrompt: { type: ['string', 'null'] },
+        negativePromptAdditions: { type: 'array', items: { type: 'string' } },
+        recommendation: { type: 'string' },
+      },
+      required: [
+        'character_identity',
+        'wardrobe_props',
+        'lighting_palette',
+        'camera_motion',
+        'artifacts_text_warp',
+        'defects',
+        'recommendation',
+      ],
+    };
+
+    parts.push({
+      text: [
+        `You are a senior film continuity supervisor auditing shot "${opts.shotCode}".`,
+        `Target Shot Prompt: ${opts.shotPrompt}`,
+        opts.styleToken ? `Visual Bible Style Lock: ${opts.styleToken}` : '',
+        opts.lightingLock ? `Lighting Lock: ${opts.lightingLock}` : '',
+        'Compare the 3 TAKE FRAMES (HEAD, MID, TAIL) against the BIBLE REFERENCE PORTRAITS and PREVIOUS SHOT LAST FRAME (if provided).',
+        'Detect identity drift, wardrobe/prop mismatch, lighting shifts, warped hands/text/edges at head or tail.',
+        'Return strict JSON ONLY with:',
+        '- 5 scores from 0 to 10: character_identity, wardrobe_props, lighting_palette, camera_motion, artifacts_text_warp',
+        '- defects: array of { axis, severity ("low"|"medium"|"high"), description (concise Vietnamese) }',
+        '- recommendedTrimStartSec / recommendedTrimEndSec: number in seconds if trimming head/tail warp fixes the take, else null',
+        '- retakeFixPrompt: natural cinematic English replacement prompt for Google Flow (NO snake_case tokens, NO spoken dialogue unless requested) if a retake is needed, else null',
+        '- negativePromptAdditions: short English negative keywords to prevent the detected artifacts (e.g. "extra fingers", "warped face")',
+        '- recommendation: concise actionable Vietnamese director note.',
+      ]
+        .filter(Boolean)
+        .join('\n'),
+    });
+
+    const validAxes = new Set<ContinuityAxisKey>([
+      'character_identity',
+      'wardrobe_props',
+      'lighting_palette',
+      'camera_motion',
+      'artifacts_text_warp',
+    ]);
+
+    for (const candidateModel of GEMINI_TEXT_MODEL_CHAIN) {
+      const attemptConfigs: GenerateContentConfig[] = [
+        { responseMimeType: 'application/json', responseJsonSchema: auditSchema },
+        { responseMimeType: 'application/json' },
+      ];
+
+      for (const config of attemptConfigs) {
+        try {
+          const response = await client.models.generateContent({
+            model: candidateModel,
+            contents: [{ role: 'user', parts }],
+            config,
+          });
+
+          const raw = response.text ?? '';
+          const jsonText = extractBalancedJson(raw) ?? stripMarkdownFences(raw);
+          if (!jsonText) continue;
+
+          const parsed = JSON.parse(jsonText) as Record<string, unknown>;
+          const clampScore = (v: unknown) => {
+            const n = Number(v);
+            return Number.isFinite(n) ? Math.round(Math.max(0, Math.min(10, n)) * 10) / 10 : 7;
+          };
+
+          const rawDefects = Array.isArray(parsed.defects) ? parsed.defects : [];
+          const defects: ContinuityDefect[] = rawDefects
+            .map((item) => {
+              if (!item || typeof item !== 'object') return null;
+              const rec = item as Record<string, unknown>;
+              const axisRaw = String(rec.axis ?? 'artifacts_text_warp') as ContinuityAxisKey;
+              const axis: ContinuityAxisKey = validAxes.has(axisRaw)
+                ? axisRaw
+                : 'artifacts_text_warp';
+              const sevRaw = String(rec.severity ?? 'medium');
+              const severity: 'low' | 'medium' | 'high' =
+                sevRaw === 'low' || sevRaw === 'high' ? sevRaw : 'medium';
+              const description = String(rec.description ?? '').trim();
+              if (!description) return null;
+              return { axis, severity, description };
+            })
+            .filter((d): d is ContinuityDefect => d !== null);
+
+          const rawTrimStart =
+            typeof parsed.recommendedTrimStartSec === 'number' &&
+            Number.isFinite(parsed.recommendedTrimStartSec) &&
+            parsed.recommendedTrimStartSec >= 0
+              ? Math.round(parsed.recommendedTrimStartSec * 100) / 100
+              : null;
+          const rawTrimEnd =
+            typeof parsed.recommendedTrimEndSec === 'number' &&
+            Number.isFinite(parsed.recommendedTrimEndSec) &&
+            parsed.recommendedTrimEndSec > 0
+              ? Math.round(parsed.recommendedTrimEndSec * 100) / 100
+              : null;
+
+          const rawRetake =
+            typeof parsed.retakeFixPrompt === 'string' && parsed.retakeFixPrompt.trim().length > 8
+              ? sanitizeFlowPrompt(parsed.retakeFixPrompt.trim())
+              : null;
+
+          const negativePromptAdditions = Array.isArray(parsed.negativePromptAdditions)
+            ? parsed.negativePromptAdditions
+                .map((s) => String(s ?? '').trim())
+                .filter(Boolean)
+                .slice(0, 8)
+            : [];
+
+          return {
+            scores: {
+              character_identity: clampScore(parsed.character_identity),
+              wardrobe_props: clampScore(parsed.wardrobe_props),
+              lighting_palette: clampScore(parsed.lighting_palette),
+              camera_motion: clampScore(parsed.camera_motion),
+              artifacts_text_warp: clampScore(parsed.artifacts_text_warp),
+            },
+            defects,
+            recommendedTrimStartSec: rawTrimStart,
+            recommendedTrimEndSec: rawTrimEnd,
+            retakeFixPrompt: rawRetake,
+            negativePromptAdditions,
+            recommendation:
+              String(parsed.recommendation ?? '').trim() ||
+              `Đã kiểm tra 3 frame đối chiếu Visual Bible bằng Gemini Vision (${candidateModel}).`,
+            modelUsed: candidateModel,
+            bibleReferencesUsed: validBiblePortraits.length + (hasPrevFrame ? 1 : 0),
+          };
+        } catch {
+          // Try next config or fallback model
+        }
+      }
+    }
+
+    return null;
+  }
+
+  /**
    * Track A: Gemini Omni 1.2 Flash via Interactions API (supports Standalone Upscaling)
    * Track B: Vertex AI GA Veo 3.1 (`veo-3.1-lite/fast/generate-001`) via `generateVideos`
    * Immediately persists output video to local disk before 48h remote Files TTL.
@@ -634,4 +1272,82 @@ export function recordAiAssistLog(
     new Date().toISOString(),
   );
   return id;
+}
+
+function extractAudioFromInteractionsPayload(
+  payload: Record<string, unknown>,
+): { buffer: Buffer; mimeType: string } | null {
+  const candidates: Array<{ data: string; mimeType: string }> = [];
+
+  const inspectItem = (item: unknown): void => {
+    if (!item || typeof item !== 'object') return;
+    const rec = item as Record<string, unknown>;
+    const mime = String(rec.mime_type ?? rec.mimeType ?? 'audio/mpeg');
+
+    if (typeof rec.data === 'string' && rec.data.length > 64) {
+      candidates.push({ data: rec.data, mimeType: mime });
+    }
+    if (typeof rec.audioBytesBase64 === 'string' && rec.audioBytesBase64.length > 64) {
+      candidates.push({ data: rec.audioBytesBase64, mimeType: mime });
+    }
+    if (rec.inlineData && typeof rec.inlineData === 'object') {
+      const idata = rec.inlineData as Record<string, unknown>;
+      if (typeof idata.data === 'string' && idata.data.length > 64) {
+        candidates.push({
+          data: idata.data,
+          mimeType: String(idata.mimeType ?? idata.mime_type ?? mime),
+        });
+      }
+    }
+    if (rec.audio && typeof rec.audio === 'object') {
+      inspectItem(rec.audio);
+    }
+    if (Array.isArray(rec.parts)) {
+      for (const p of rec.parts) inspectItem(p);
+    }
+    if (rec.content && typeof rec.content === 'object') {
+      inspectItem(rec.content);
+    }
+  };
+
+  inspectItem(payload);
+  if (Array.isArray(payload.outputs)) {
+    for (const out of payload.outputs) inspectItem(out);
+  }
+  if (payload.output && typeof payload.output === 'object') {
+    inspectItem(payload.output);
+  }
+  if (Array.isArray(payload.candidates)) {
+    for (const cand of payload.candidates) inspectItem(cand);
+  }
+
+  const hit = candidates[0];
+  if (!hit) return null;
+  const buf = Buffer.from(hit.data, 'base64');
+  return buf.length > 0 ? { buffer: buf, mimeType: hit.mimeType } : null;
+}
+
+/**
+ * Convenience top-level wrappers delegating to `DualGoogleAiAdapter` so routes and services
+ * can call them directly without boilerplate instantiation.
+ */
+export async function generateVietnameseVoiceoverLive(
+  opts: GenerateVoiceoverLiveOptions,
+  overrideDataDir?: string,
+): Promise<GenerateVoiceoverLiveResult> {
+  return new DualGoogleAiAdapter(overrideDataDir).generateVietnameseVoiceoverLive(opts);
+}
+
+export async function generateLyriaBgmLive(
+  opts: GenerateLyriaBgmLiveOptions,
+  overrideDataDir?: string,
+): Promise<GenerateLyriaBgmLiveResult> {
+  return new DualGoogleAiAdapter(overrideDataDir).generateLyriaBgmLive(opts);
+}
+
+export async function auditTakeMultimodal(
+  opts: AuditTakeMultimodalOptions,
+  overrideDataDir?: string,
+): Promise<AuditTakeMultimodalResult | null> {
+  return new DualGoogleAiAdapter(overrideDataDir).auditTakeMultimodal(opts);
 }

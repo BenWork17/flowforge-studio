@@ -11,6 +11,7 @@ import {
   tokenizeNormalizedWords,
   validateCompliance,
   validateShotParameters,
+  type AuditKeyframeRef,
   type AuditTakeRequest,
   type CaseAdvisorQuiz,
   type CaseId,
@@ -27,14 +28,22 @@ import {
   type PromptValidateRepairResponse,
   type ReferenceShotDnaResponse,
   type ShotPromptDna,
+  type TakeKeyframe,
 } from '@shared/index';
 import { resolveDataPaths } from '../db/client';
 import {
   extractLocalSceneCuts,
+  extractThreeKeyframes,
   generateMultiSceneDemoVideo,
   probeMedia,
+  sanitizeSlug,
+  toArtifactUrlIfWithin,
 } from './ffmpeg-service';
-import { DualGoogleAiAdapter, recordAiAssistLog } from './gemini-adapter';
+import {
+  DualGoogleAiAdapter,
+  recordAiAssistLog,
+  type AuditTakeMultimodalResult,
+} from './gemini-adapter';
 
 // ============================================================================
 // 1. Smart Case Advisor + Unit-Economics Simulator
@@ -653,8 +662,17 @@ export function runPostMortemAnalyticsLoop(
 }
 
 // ============================================================================
-// 6. Honest Hybrid Continuity Drift Auditor (Bucket 2 — NO fake Dry-Run Vision!)
+// 6. Honest Hybrid 3-Frame Bible-Anchored Continuity Auditor (NO fake Vision!)
 // ============================================================================
+
+function parseJsonSafe<T>(raw: unknown, fallback: T): T {
+  if (typeof raw !== 'string' || !raw.trim()) return fallback;
+  try {
+    return JSON.parse(raw) as T;
+  } catch {
+    return fallback;
+  }
+}
 
 export async function auditRenderTakeHonest(
   db: DatabaseSync,
@@ -665,9 +683,21 @@ export async function auditRenderTakeHonest(
   const t0 = Date.now();
   const take = db
     .prepare(
-      `SELECT rt.*, s.prompt_dna_json, s.shot_code
+      `SELECT rt.*,
+              s.episode_id,
+              s.shot_index,
+              s.shot_code,
+              s.prompt_dna_json,
+              s.reference_asset_ids_json,
+              s.start_frame_path,
+              sr.bible_id,
+              vb.style_token AS bible_style_token,
+              vb.lighting_lock AS bible_lighting_lock
        FROM render_takes rt
        JOIN shots s ON s.id = rt.shot_id
+       LEFT JOIN episodes e ON e.id = s.episode_id
+       LEFT JOIN series sr ON sr.id = e.series_id
+       LEFT JOIN visual_bibles vb ON vb.id = sr.bible_id
        WHERE rt.id = ?`,
     )
     .get(takeId) as Record<string, unknown> | undefined;
@@ -676,24 +706,199 @@ export async function auditRenderTakeHonest(
     throw new Error(`Render take "${takeId}" not found.`);
   }
 
+  const { artifactsDir } = resolveDataPaths(overrideDataDir);
   const filePath = String(take.file_path ?? '');
-  const lastFramePath = take.last_frame_path ? String(take.last_frame_path) : null;
+  const shotCode = String(take.shot_code ?? 'SH01');
+  const trimStartSec =
+    typeof take.trim_start_sec === 'number' && Number.isFinite(take.trim_start_sec)
+      ? Math.max(0, take.trim_start_sec)
+      : 0;
+  const trimEndSec =
+    typeof take.trim_end_sec === 'number' && Number.isFinite(take.trim_end_sec)
+      ? take.trim_end_sec
+      : null;
+
+  const promptDna = parseJsonSafe<Partial<ShotPromptDna>>(take.prompt_dna_json, {});
+  const compiledPrompt =
+    promptDna.compiledPrompt?.trim() ||
+    [promptDna.subject, promptDna.action, promptDna.environment].filter(Boolean).join(', ') ||
+    shotCode;
+  const styleToken =
+    (typeof take.bible_style_token === 'string' && take.bible_style_token.trim()) ||
+    promptDna.styleToken ||
+    '';
+  const lightingLock =
+    (typeof take.bible_lighting_lock === 'string' && take.bible_lighting_lock.trim()) ||
+    promptDna.lighting ||
+    '';
+
   const ffprobeMetrics = filePath && fs.existsSync(filePath) ? await probeMedia(filePath) : null;
 
+  // 1. Extract 3 real keyframes (head, mid, tail) via FFmpeg 9.0.2 (-fps_mode vfr)
+  let takeKeyframes: TakeKeyframe[] = [];
+  if (filePath && fs.existsSync(filePath)) {
+    const keyframesDir = path.join(artifactsDir, 'keyframes', sanitizeSlug(takeId, 'take'));
+    try {
+      const extracted = await extractThreeKeyframes(
+        filePath,
+        keyframesDir,
+        sanitizeSlug(takeId, 'take'),
+        trimStartSec,
+        trimEndSec,
+      );
+      takeKeyframes = extracted.map((kf) => ({
+        label: kf.label,
+        timeSec: kf.timeSec,
+        path: kf.path,
+        url: toArtifactUrlIfWithin(artifactsDir, kf.path) ?? undefined,
+      }));
+    } catch {
+      const lf = take.last_frame_path ? String(take.last_frame_path) : null;
+      if (lf && fs.existsSync(lf)) {
+        takeKeyframes = [
+          {
+            label: 'tail',
+            timeSec: Math.max(0, (ffprobeMetrics?.durationSec ?? 1) - 0.1),
+            path: lf,
+            url: toArtifactUrlIfWithin(artifactsDir, lf) ?? undefined,
+          },
+        ];
+      }
+    }
+  }
+
+  const auditKeyframeRefs: AuditKeyframeRef[] = takeKeyframes
+    .map((kf) => ({
+      label: kf.label,
+      timeSec: kf.timeSec,
+      url: kf.url ?? toArtifactUrlIfWithin(artifactsDir, kf.path) ?? '',
+    }))
+    .filter((kf) => kf.url.length > 0);
+
+  // 2. Gather up to 3 referenced Visual Bible portraits (shot-referenced first, then bible fallback)
+  const referenceAssetIds = parseJsonSafe<string[]>(take.reference_asset_ids_json, []);
+  const bibleId = take.bible_id ? String(take.bible_id) : null;
+  const biblePortraits: Array<{ name: string; roleTag?: string; path: string }> = [];
+  const seenPortraitIds = new Set<string>();
+
+  if (referenceAssetIds.length > 0) {
+    const stmt = db.prepare(
+      'SELECT id, name, role_tag, file_path FROM bible_assets WHERE id = ?',
+    );
+    for (const refId of referenceAssetIds) {
+      if (biblePortraits.length >= 3) break;
+      const row = stmt.get(refId) as
+        | { id: string; name: string; role_tag: string; file_path: string }
+        | undefined;
+      if (row && row.file_path && fs.existsSync(row.file_path) && !seenPortraitIds.has(row.id)) {
+        seenPortraitIds.add(row.id);
+        biblePortraits.push({
+          name: row.name,
+          roleTag: row.role_tag || undefined,
+          path: row.file_path,
+        });
+      }
+    }
+  }
+
+  if (biblePortraits.length < 3 && bibleId) {
+    const fallbackRows = db
+      .prepare(
+        `SELECT id, name, role_tag, file_path, asset_type
+         FROM bible_assets
+         WHERE bible_id = ?
+         ORDER BY CASE asset_type
+           WHEN 'character' THEN 0
+           WHEN 'product_plate' THEN 1
+           WHEN 'location' THEN 2
+           WHEN 'prop' THEN 3
+           ELSE 4
+         END, created_at ASC`,
+      )
+      .all(bibleId) as Array<{
+      id: string;
+      name: string;
+      role_tag: string;
+      file_path: string;
+    }>;
+    for (const row of fallbackRows) {
+      if (biblePortraits.length >= 3) break;
+      if (row.file_path && fs.existsSync(row.file_path) && !seenPortraitIds.has(row.id)) {
+        seenPortraitIds.add(row.id);
+        biblePortraits.push({
+          name: row.name,
+          roleTag: row.role_tag || undefined,
+          path: row.file_path,
+        });
+      }
+    }
+  }
+
+  // 3. Resolve previous shot's clean last_frame.png (or Shot 1's start_frame_path for Ep N->N+1)
+  let prevLastFramePath: string | null = null;
+  const episodeId = take.episode_id ? String(take.episode_id) : null;
+  const shotIndex = Number(take.shot_index ?? 0);
+  if (episodeId && shotIndex > 0) {
+    const prevShot = db
+      .prepare(
+        `SELECT id, selected_take_id
+         FROM shots
+         WHERE episode_id = ? AND shot_index < ?
+         ORDER BY shot_index DESC
+         LIMIT 1`,
+      )
+      .get(episodeId, shotIndex) as { id: string; selected_take_id: string | null } | undefined;
+    if (prevShot) {
+      const prevTake = prevShot.selected_take_id
+        ? (db
+            .prepare('SELECT last_frame_path FROM render_takes WHERE id = ?')
+            .get(prevShot.selected_take_id) as { last_frame_path: string | null } | undefined)
+        : (db
+            .prepare(
+              `SELECT last_frame_path
+               FROM render_takes
+               WHERE shot_id = ? AND status != 'rejected'
+               ORDER BY take_number DESC
+               LIMIT 1`,
+            )
+            .get(prevShot.id) as { last_frame_path: string | null } | undefined);
+      if (prevTake?.last_frame_path && fs.existsSync(prevTake.last_frame_path)) {
+        prevLastFramePath = prevTake.last_frame_path;
+      }
+    }
+  }
+  if (!prevLastFramePath && typeof take.start_frame_path === 'string' && fs.existsSync(take.start_frame_path)) {
+    prevLastFramePath = take.start_frame_path;
+  }
+
+  // 4. Run Live Multimodal Vision QA whenever GEMINI_API_KEY is configured (works in hybrid_flow_bridge AND live_api!)
   const adapter = new DualGoogleAiAdapter(overrideDataDir);
   const hasGeminiKey = adapter.getCredentialStatus().hasGeminiApiKey;
 
-  let visionResult: Awaited<ReturnType<DualGoogleAiAdapter['auditFramesWithVisionLive']>> = null;
-  if (req.useLiveVisionIfAvailable && hasGeminiKey && lastFramePath && fs.existsSync(lastFramePath)) {
-    visionResult = await adapter.auditFramesWithVisionLive({
-      framePaths: [lastFramePath],
-      bibleSummary: String(take.shot_code ?? 'Shot'),
-      shotPrompt: String(take.prompt_dna_json ?? ''),
+  let visionResult: AuditTakeMultimodalResult | null = null;
+  if (req.useLiveVisionIfAvailable && hasGeminiKey && takeKeyframes.length > 0) {
+    visionResult = await adapter.auditTakeMultimodal({
+      takeFrames: takeKeyframes.map((kf) => ({
+        label: kf.label,
+        timeSec: kf.timeSec,
+        path: kf.path,
+      })),
+      biblePortraits,
+      prevLastFramePath,
+      shotPrompt: compiledPrompt,
+      styleToken,
+      lightingLock,
+      shotCode,
     });
   }
 
   const axisDefs: Array<{
-    key: 'character_identity' | 'wardrobe_props' | 'lighting_palette' | 'camera_motion' | 'artifacts_text_warp';
+    key:
+      | 'character_identity'
+      | 'wardrobe_props'
+      | 'lighting_palette'
+      | 'camera_motion'
+      | 'artifacts_text_warp';
     label: string;
   }> = [
     { key: 'character_identity', label: 'Nhận diện nhân vật' },
@@ -710,13 +915,16 @@ export async function auditRenderTakeHonest(
       : typeof manual[def.key] === 'number'
         ? manual[def.key]!
         : null;
+    const axisDefect = visionResult?.defects.find((d) => d.axis === def.key);
     return {
       key: def.key,
       label: def.label,
       score,
       maxScore: 10 as const,
       notes: visionResult
-        ? 'Gemini Vision (Live)'
+        ? axisDefect
+          ? `[${axisDefect.severity.toUpperCase()}] ${axisDefect.description}`
+          : `Gemini Vision (${visionResult.modelUsed})`
         : score !== null
           ? 'Đạo diễn tự chấm (Rubric Dry-Run)'
           : 'Chưa chấm — Dry-Run không tự bịa điểm Vision',
@@ -734,36 +942,48 @@ export async function auditRenderTakeHonest(
     ffprobeMetrics,
     visionScored: Boolean(visionResult),
     honestNotice: visionResult
-      ? 'Đã chấm 5 trục trực tiếp bằng Gemini Vision (Live API) đối chiếu frame trích xuất.'
-      : 'Chế độ Dry-Run trung thực: chỉ chạy đo kỹ thuật ffprobe thật (KHÔNG tự bịa điểm Vision). Nhập điểm 5 trục thủ công hoặc cấu hình GEMINI_API_KEY trong /settings để bật Gemini Vision.',
+      ? `Đã chấm 5 trục trực tiếp bằng Gemini Vision (${visionResult.modelUsed}) trên ${takeKeyframes.length} frame (head/mid/tail) đối chiếu ${visionResult.bibleReferencesUsed} ảnh Visual Bible / frame nối.`
+      : `Chế độ Dry-Run trung thực: đã trích xuất ${auditKeyframeRefs.length} keyframe thật (head/mid/tail) + đo ffprobe thật (KHÔNG tự bịa điểm Vision). Nhập điểm 5 trục thủ công hoặc cấu hình GEMINI_API_KEY trong /settings để bật Gemini Vision 3-frame.`,
     axes,
     overallScore,
     recommendation:
       visionResult?.recommendation ??
       (req.notes?.trim() ||
         (ffprobeMetrics && ffprobeMetrics.width > 0
-          ? `File đạt chuẩn kỹ thuật (${ffprobeMetrics.width}x${ffprobeMetrics.height}, ${ffprobeMetrics.durationSec}s, ${ffprobeMetrics.codec}). Sẵn sàng duyệt hoặc re-roll.`
+          ? `File đạt chuẩn kỹ thuật (${ffprobeMetrics.width}x${ffprobeMetrics.height}, ${ffprobeMetrics.durationSec}s, ${ffprobeMetrics.codec}). Sẵn sàng duyệt, cắt warp hoặc re-roll.`
           : 'Không đọc được thông số ffprobe hợp lệ — cần kiểm tra lại file nguồn.')),
+    defects: visionResult?.defects ?? [],
+    retakeFixPrompt: visionResult?.retakeFixPrompt ?? null,
+    negativePromptAdditions: visionResult?.negativePromptAdditions ?? [],
+    recommendedTrimStartSec: visionResult?.recommendedTrimStartSec ?? null,
+    recommendedTrimEndSec: visionResult?.recommendedTrimEndSec ?? null,
+    keyframes: auditKeyframeRefs,
+    modelUsed: visionResult?.modelUsed ?? null,
+    bibleReferencesUsed:
+      visionResult?.bibleReferencesUsed ?? biblePortraits.length + (prevLastFramePath ? 1 : 0),
     auditedAt: new Date().toISOString(),
   };
 
-  db.prepare('UPDATE render_takes SET audit_report_json = ? WHERE id = ?').run(
-    JSON.stringify(rubric),
-    takeId,
-  );
+  db.prepare(
+    'UPDATE render_takes SET audit_report_json = ?, keyframes_json = ? WHERE id = ?',
+  ).run(JSON.stringify(rubric), JSON.stringify(takeKeyframes), takeId);
 
   recordAiAssistLog(db, {
     feature: 'continuity_drift_auditor',
     mode: visionResult ? 'live_gemini' : 'dry_run',
     entityType: 'render_take',
     entityId: takeId,
-    inputSummary: `file=${path.basename(filePath)}`,
-    outputSummary: `mode=${rubric.mode}, visionScored=${rubric.visionScored}, overall=${overallScore ?? 'manual_pending'}`,
+    inputSummary: `file=${path.basename(filePath)}, frames=${takeKeyframes.length}, bibleRefs=${biblePortraits.length}`,
+    outputSummary: `mode=${rubric.mode}, visionScored=${rubric.visionScored}, overall=${overallScore ?? 'manual_pending'}, defects=${rubric.defects?.length ?? 0}`,
     latencyMs: Date.now() - t0,
+    estimatedCostUsd: visionResult ? 0.002 : 0,
   });
 
   return rubric;
 }
+
+/** Alias exported for callers referencing `auditShotTake`. */
+export const auditShotTake = auditRenderTakeHonest;
 
 // ============================================================================
 // 7. Reference Shot-DNA Extractor (#14 — Local FFmpeg MP4 vs Live-Only YouTube)

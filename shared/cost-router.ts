@@ -5,6 +5,7 @@ import type {
   CaseId,
   CommercialDisclosure,
   ComplianceFlags,
+  FlowQualityTier,
   PlatformType,
   PrivacyStatus,
   Resolution,
@@ -439,6 +440,7 @@ export interface ShotValidationInput {
   hasLastFrame: boolean;
   extendStepCount: number;
   sourceAspectRatio?: AspectRatio;
+  flowQualityTier?: FlowQualityTier;
   productPlateLocked: boolean;
   promptText: string;
 }
@@ -536,8 +538,17 @@ export function validateShotParameters(input: ShotValidationInput): ShotValidati
     });
   }
 
-  // REF-005: Reference Image Ceiling (Veo <= 3 & 8s lock; Omni <= 6)
-  if (isVeo && input.referenceAssetCount > PRICING_2026.vertexAiGa.maxReferenceImages) {
+  // REF-005: Reference Image Ceiling (Veo <= 3 & 8s lock; Omni <= 6; also enforced on google-flow-ui-manual)
+  const isFlowManual = input.modelId === 'google-flow-ui-manual';
+  const flowUsesVeoTier = input.flowQualityTier === 'veo_3_1_lite_720p';
+  const flowUsesOmniTier =
+    input.flowQualityTier === 'omni_1_2_360p_proxy' ||
+    input.flowQualityTier === 'omni_1_2_720p';
+
+  if (
+    (isVeo || (isFlowManual && flowUsesVeoTier)) &&
+    input.referenceAssetCount > PRICING_2026.vertexAiGa.maxReferenceImages
+  ) {
     issues.push({
       code: 'VEO_REF_LIMIT_EXCEEDED',
       severity: 'error',
@@ -555,13 +566,29 @@ export function validateShotParameters(input: ShotValidationInput): ShotValidati
       fixHint: 'Đặt durationSec = 8 khi dùng referenceImages trên Veo 3.1.',
     });
   }
-  if (isOmni && input.referenceAssetCount > PRICING_2026.geminiDeveloperApi.maxReferenceImages) {
+  if (
+    (isOmni || isFlowManual) &&
+    input.referenceAssetCount > PRICING_2026.geminiDeveloperApi.maxReferenceImages
+  ) {
     issues.push({
       code: 'OMNI_REF_LIMIT_EXCEEDED',
       severity: 'error',
       field: 'referenceAssetCount',
-      message: `Gemini Omni Flash chỉ nhận tối đa 6 ảnh reference (hiện có ${input.referenceAssetCount}).`,
+      message: `${isFlowManual ? 'Google Flow (kể cả Omni 1.2)' : 'Gemini Omni Flash'} chỉ nhận tối đa 6 ảnh reference (hiện có ${input.referenceAssetCount}).`,
       fixHint: 'Chọn tối đa 6 ảnh khóa quan trọng nhất cho shot này.',
+    });
+  } else if (
+    isFlowManual &&
+    !flowUsesVeoTier &&
+    !flowUsesOmniTier &&
+    input.referenceAssetCount > PRICING_2026.vertexAiGa.maxReferenceImages
+  ) {
+    issues.push({
+      code: 'FLOW_VEO_REF_LIMIT_WARNING',
+      severity: 'warning',
+      field: 'referenceAssetCount',
+      message: `Google Flow UI: Veo 3.1 chỉ nhận tối đa 3 ảnh reference (hiện có ${input.referenceAssetCount}) — chỉ Omni 1.2 nhận 4–6 ảnh.`,
+      fixHint: 'Chọn model Omni 1.2 trong Google Flow UI khi đính kèm 4–6 ảnh, hoặc rút còn ≤3 ảnh nếu dùng Veo 3.1.',
     });
   }
 
@@ -642,7 +669,7 @@ export function validateShotParameters(input: ShotValidationInput): ShotValidati
         message:
           'Vi phạm luật Zero-Redescription: không được viết lại nội dung chữ/nhãn bao bì bằng text prompt khi đã khóa ảnh Product Plate.',
         fixHint:
-          'Xóa đoạn mô tả chữ trên bao bì và chỉ tham chiếu "exact locked product from product_plate reference image, preserve original packaging unmodified".',
+          'Xóa đoạn mô tả chữ trên bao bì và chỉ tham chiếu "exact locked product from the reference image, preserve original packaging unmodified".',
       });
     }
   }

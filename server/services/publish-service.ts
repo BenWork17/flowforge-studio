@@ -80,7 +80,45 @@ export function mapDistributionJobRow(row: Record<string, unknown>): Distributio
 }
 
 /**
+ * Derives whether an episode relies on Google Flow UI takes with Vietnam visible-watermark risk
+ * by inspecting active/selected `render_takes` (`visible_watermark_risk`, `engine_track`, `model_id`).
+ */
+export function detectEpisodeFlowUiWatermarkRisk(db: DatabaseSync, episodeId: string): boolean {
+  if (!episodeId) return false;
+  const rows = db
+    .prepare(
+      `SELECT rt.id, rt.visible_watermark_risk, rt.engine_track, rt.model_id, rt.status, s.selected_take_id
+       FROM render_takes rt
+       JOIN shots s ON s.id = rt.shot_id
+       WHERE s.episode_id = ?`,
+    )
+    .all(episodeId) as Array<{
+    id: string;
+    visible_watermark_risk: number;
+    engine_track: string;
+    model_id: string;
+    status: string;
+    selected_take_id: string | null;
+  }>;
+
+  if (rows.length === 0) return false;
+  const activeRows = rows.filter((r) =>
+    r.selected_take_id ? r.id === r.selected_take_id : r.status !== 'rejected',
+  );
+  const effective = activeRows.length > 0 ? activeRows : rows;
+
+  return effective.some(
+    (r) =>
+      Boolean(r.visible_watermark_risk) ||
+      r.engine_track === 'flow_ui_bridge' ||
+      r.model_id === 'google-flow-ui-manual',
+  );
+}
+
+/**
  * Generates a real downloadable PublishKit.zip (Tier 3 universal deliverable).
+ * Bundles clean `MasterVideo.mp4`, subtitled `MasterVideo_subtitled.mp4` (when present),
+ * `subtitles.srt`, and `subtitles.ass` alongside 2026 compliance metadata.
  */
 export async function buildPublishKitZip(
   db: DatabaseSync,
@@ -95,8 +133,18 @@ export async function buildPublishKitZip(
   }
   const job = mapDistributionJobRow(row);
   const ep = db
-    .prepare('SELECT master_video_path, srt_path, title FROM episodes WHERE id = ?')
-    .get(job.episodeId) as { master_video_path?: string | null; srt_path?: string | null; title?: string } | undefined;
+    .prepare(
+      'SELECT master_video_path, burned_master_video_path, srt_path, subtitles_ass_path, title FROM episodes WHERE id = ?',
+    )
+    .get(job.episodeId) as
+    | {
+        master_video_path?: string | null;
+        burned_master_video_path?: string | null;
+        srt_path?: string | null;
+        subtitles_ass_path?: string | null;
+        title?: string;
+      }
+    | undefined;
 
   const { artifactsDir } = resolveDataPaths(overrideDataDir);
   const kitsDir = path.join(artifactsDir, 'publish-kits');
@@ -108,8 +156,32 @@ export async function buildPublishKitZip(
   const isYoutube = job.platform === 'youtube_shorts' || job.platform === 'youtube_long';
   const effectivePrivacy: PrivacyStatus = isYoutube ? 'private' : job.privacyStatus;
 
+  const videoPath = job.videoPath || (ep?.master_video_path ?? '');
+  const burnedVideoPath = ep?.burned_master_video_path ?? '';
+  const srtPath = job.srtPath || (ep?.srt_path ?? '');
+  const assPath = ep?.subtitles_ass_path ?? '';
+
+  const hasCleanVideo = Boolean(videoPath && fs.existsSync(videoPath));
+  const hasBurnedVideo = Boolean(
+    burnedVideoPath &&
+      fs.existsSync(burnedVideoPath) &&
+      (!hasCleanVideo || path.resolve(burnedVideoPath) !== path.resolve(videoPath)),
+  );
+  const hasSrt = Boolean(srtPath && fs.existsSync(srtPath));
+  const hasAss = Boolean(assPath && fs.existsSync(assPath));
+
+  const includedFiles = [
+    'publish_metadata.json',
+    'caption_and_hashtags.txt',
+    'compliance_checklist_2026.md',
+    ...(hasCleanVideo ? ['MasterVideo.mp4'] : []),
+    ...(hasBurnedVideo ? ['MasterVideo_subtitled.mp4'] : []),
+    ...(hasSrt ? ['subtitles.srt'] : []),
+    ...(hasAss ? ['subtitles.ass'] : []),
+  ];
+
   const metadata = {
-    schemaVersion: 'flowforge.publish_kit.v1',
+    schemaVersion: 'flowforge.publish_kit.v2',
     exportedAt: new Date().toISOString(),
     jobId: job.id,
     episodeId: job.episodeId,
@@ -121,6 +193,7 @@ export async function buildPublishKitZip(
     hashtags: job.hashtags,
     thumbnailText: job.thumbnailText,
     privacyStatus: effectivePrivacy,
+    includedFiles,
     platformPayloadHints:
       isYoutube
         ? {
@@ -168,10 +241,8 @@ export async function buildPublishKitZip(
     `- Quảng cáo thương mại (\`#Ad\` / \`brand_content_toggle\`): \`${job.commercialDisclosure.isCommercialAd}\``,
     `- Số từ Thumbnail: ${job.complianceFlags.thumbnailWordCount} (chuẩn di động <= 4 từ)`,
     `- Watermark VN an toàn: \`${job.complianceFlags.vnWatermarkSafe}\``,
+    `- Tệp kèm theo: ${includedFiles.join(', ')}`,
   ].join('\n');
-
-  const videoPath = job.videoPath || (ep?.master_video_path ?? '');
-  const srtPath = job.srtPath || (ep?.srt_path ?? '');
 
   await new Promise<void>((resolve, reject) => {
     const output = fs.createWriteStream(zipPath);
@@ -184,11 +255,17 @@ export async function buildPublishKitZip(
     archive.append(captionTxt, { name: 'caption_and_hashtags.txt' });
     archive.append(checklistMd, { name: 'compliance_checklist_2026.md' });
 
-    if (videoPath && fs.existsSync(videoPath)) {
+    if (hasCleanVideo) {
       archive.file(videoPath, { name: 'MasterVideo.mp4' });
     }
-    if (srtPath && fs.existsSync(srtPath)) {
-      archive.file(srtPath, { name: 'subtitles_vi.srt' });
+    if (hasBurnedVideo) {
+      archive.file(burnedVideoPath, { name: 'MasterVideo_subtitled.mp4' });
+    }
+    if (hasSrt) {
+      archive.file(srtPath, { name: 'subtitles.srt' });
+    }
+    if (hasAss) {
+      archive.file(assPath, { name: 'subtitles.ass' });
     }
 
     void archive.finalize();
@@ -251,6 +328,8 @@ export async function dispatchDistributionJob(
     ? 'C3'
     : series?.default_case_id ?? 'C1') as CaseId;
 
+  const usesFlowUiRender = detectEpisodeFlowUiWatermarkRisk(db, job.episodeId);
+
   const audit = runComplianceAuditWithDb(db, {
     episodeId: job.episodeId,
     seriesId: ep?.series_id,
@@ -264,7 +343,7 @@ export async function dispatchDistributionJob(
     platformAccountId: job.platformAccountId ?? undefined,
     privacyStatus: job.privacyStatus,
     commercialDisclosure: job.commercialDisclosure,
-    usesFlowUiRender: false,
+    usesFlowUiRender,
     targetMarketVietnam: job.regionCode === 'VN',
     centerSafeFraming: Boolean(series?.center_safe_framing ?? 1),
     audioMode: (series?.audio_mode ?? 'voiceover_first') as AudioMode,

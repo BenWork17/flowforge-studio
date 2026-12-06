@@ -8,13 +8,16 @@ import {
   CameraMovementSchema,
   CaseIdSchema,
   ChannelSchema,
+  CharacterStateEntrySchema,
   CommercialDisclosureSchema,
   ComplianceFlagsSchema,
   ContinuityAuditRubricSchema,
   DistributionJobSchema,
   DistributionMetricsSchema,
+  EpisodeFinishingConfigSchema,
   EpisodeSchema,
   EpisodeStateLedgerSchema,
+  EpisodeVoiceoverConfigSchema,
   FfprobeMetricsSchema,
   HookDiagnosisSchema,
   HumanAuditEntrySchema,
@@ -27,10 +30,13 @@ import {
   ResolutionSchema,
   SceneSchema,
   SeriesSchema,
+  ShotBranchRoleSchema,
   ShotOperationModeSchema,
   ShotPromptDnaSchema,
   ShotSchema,
   ShotStatusSchema,
+  ShotTransitionTypeSchema,
+  SubtitlePresetSchema,
   VideoModelIdSchema,
   VisualBibleSchema,
 } from './domain';
@@ -442,8 +448,23 @@ export const BridgeQueueIngredientSchema = z.object({
   roleTag: z.string(),
   previewUrl: z.string(),
   promptToken: z.string(),
+  isShotReferenced: z.boolean().optional(),
 });
 export type BridgeQueueIngredient = z.infer<typeof BridgeQueueIngredientSchema>;
+
+export const BridgeTakeSchema = RenderTakeSchema.extend({
+  videoUrl: z.string().optional(),
+  lastFrameUrl: z.string().nullable().optional(),
+});
+export type BridgeTake = z.infer<typeof BridgeTakeSchema>;
+
+export const BridgeShotSchema = ShotSchema.extend({
+  takes: z.array(BridgeTakeSchema),
+  previousLastFrameUrl: z.string().nullable().optional(),
+  startFrameUrl: z.string().nullable().optional(),
+  endFrameUrl: z.string().nullable().optional(),
+});
+export type BridgeShot = z.infer<typeof BridgeShotSchema>;
 
 export const BridgeQueueItemSchema = z.object({
   runId: z.string(),
@@ -458,19 +479,21 @@ export const BridgeQueueItemSchema = z.object({
   flowMode: z.string().optional(),
   flowQualityTier: z.string().optional(),
   enginePreference: z.string().optional(),
+  branchRole: ShotBranchRoleSchema.optional(),
   n8nWaiting: z.boolean().optional(),
+  refCapVeo: z.number().int().optional(),
+  refCapOmni: z.number().int().optional(),
+  episodeVoiceoverUrl: z.string().nullable().optional(),
+  episodeVoiceoverConfig: EpisodeVoiceoverConfigSchema.nullable().optional(),
+  episodeBgmUrl: z.string().nullable().optional(),
+  episodeBgmVolumeDb: z.number().optional(),
+  episodeMasterVideoUrl: z.string().nullable().optional(),
+  episodeBurnedMasterVideoUrl: z.string().nullable().optional(),
+  episodeSubtitlesAssUrl: z.string().nullable().optional(),
+  episodeSrtUrl: z.string().nullable().optional(),
+  episodeFinishingConfig: EpisodeFinishingConfigSchema.nullable().optional(),
   ingredients: z.array(BridgeQueueIngredientSchema).optional(),
-  shots: z.array(
-    ShotSchema.extend({
-      takes: z.array(
-        RenderTakeSchema.extend({
-          videoUrl: z.string().optional(),
-          lastFrameUrl: z.string().nullable().optional(),
-        }),
-      ),
-      previousLastFrameUrl: z.string().nullable().optional(),
-    }),
-  ),
+  shots: z.array(BridgeShotSchema),
 });
 export type BridgeQueueItem = z.infer<typeof BridgeQueueItemSchema>;
 
@@ -751,6 +774,11 @@ export const AutopilotShotDraftSchema = z.object({
   shotCode: z.string().min(1),
   title: z.string().default(''),
   vietnameseNarration: z.string().default(''),
+  subtitleText: z.string().optional(),
+  transitionType: ShotTransitionTypeSchema.optional(),
+  branchRole: ShotBranchRoleSchema.optional(),
+  startFramePath: z.string().nullable().optional(),
+  endFramePath: z.string().nullable().optional(),
   subject: z.string().min(1),
   action: z.string().min(1),
   environment: z.string().default(''),
@@ -956,6 +984,12 @@ export const CreateEpisodeShotRequestSchema = z.object({
   audioMode: AudioModeSchema.default('voiceover_first'),
   cameraMovement: CameraMovementSchema.default('dolly_in'),
   referenceAssetIds: z.array(z.string()).default([]),
+  narrationVi: z.string().optional(),
+  subtitleText: z.string().optional(),
+  transitionType: ShotTransitionTypeSchema.optional(),
+  branchRole: ShotBranchRoleSchema.optional(),
+  startFramePath: z.string().nullable().optional(),
+  endFramePath: z.string().nullable().optional(),
   centerSafeFraming: z.boolean().default(true),
   productPlateLocked: z.boolean().default(false),
   subject: z.string().default(''),
@@ -980,6 +1014,12 @@ export const UpdateShotRequestSchema = z.object({
   audioMode: AudioModeSchema.optional(),
   cameraMovement: CameraMovementSchema.optional(),
   referenceAssetIds: z.array(z.string()).optional(),
+  narrationVi: z.string().optional(),
+  subtitleText: z.string().optional(),
+  transitionType: ShotTransitionTypeSchema.optional(),
+  branchRole: ShotBranchRoleSchema.optional(),
+  startFramePath: z.string().nullable().optional(),
+  endFramePath: z.string().nullable().optional(),
   centerSafeFraming: z.boolean().optional(),
   productPlateLocked: z.boolean().optional(),
   subject: z.string().optional(),
@@ -993,6 +1033,180 @@ export const UpdateShotRequestSchema = z.object({
   status: ShotStatusSchema.optional(),
 });
 export type UpdateShotRequest = z.infer<typeof UpdateShotRequestSchema>;
+
+export const UpdateEpisodeRequestSchema = z.object({
+  title: z.string().min(1).optional(),
+  hookText: z.string().optional(),
+  synopsis: z.string().optional(),
+  scriptText: z.string().optional(),
+  thumbnailTitle: z.string().optional(),
+  bgmVolumeDb: z.number().min(-40).max(0).optional(),
+});
+export type UpdateEpisodeRequest = z.infer<typeof UpdateEpisodeRequestSchema>;
+
+export const UpdateVisualBibleRequestSchema = z.object({
+  name: z.string().min(1).optional(),
+  styleToken: z.string().min(1).optional(),
+  lightingLock: z.string().optional(),
+  colorPalette: z.array(z.string()).optional(),
+  lensGrammar: z.string().optional(),
+  audioTheme: z.string().optional(),
+  negativePromptGlobal: z.string().optional(),
+});
+export type UpdateVisualBibleRequest = z.infer<typeof UpdateVisualBibleRequestSchema>;
+
+// ============================================================================
+// Tier-1 NLE Finishing, Multi-Take Trim/Select/Retake, TTS/BGM & Ep N+1 Contracts
+// ============================================================================
+
+export const TrimTakeRequestSchema = z.object({
+  trimStartSec: z.number().min(0).default(0),
+  trimEndSec: z.number().positive().nullable().optional(),
+  autoWarpTrim: z.boolean().optional(),
+});
+export type TrimTakeRequest = z.infer<typeof TrimTakeRequestSchema>;
+
+export const TrimTakeResponseSchema = z.object({
+  take: RenderTakeWithUrlsSchema,
+  lastFrameUrl: z.string().nullable(),
+  trimmedDurationSec: z.number(),
+  sourceDurationSec: z.number(),
+});
+export type TrimTakeResponse = z.infer<typeof TrimTakeResponseSchema>;
+
+export const SelectTakeResponseSchema = z.object({
+  ok: z.boolean(),
+  take: RenderTakeWithUrlsSchema,
+  shotId: z.string(),
+  selectedTakeId: z.string(),
+});
+export type SelectTakeResponse = z.infer<typeof SelectTakeResponseSchema>;
+
+export const ApplyRetakeRequestSchema = z.object({
+  patchedPrompt: z.string().min(1),
+  negativePromptAdditions: z.array(z.string()).optional(),
+  reason: z.string().optional(),
+});
+export type ApplyRetakeRequest = z.infer<typeof ApplyRetakeRequestSchema>;
+
+export const ApplyRetakeResponseSchema = z.object({
+  ok: z.boolean(),
+  shotId: z.string(),
+  rejectedTakeId: z.string(),
+  compiledPrompt: z.string(),
+  negativePrompt: z.string(),
+  shotStatus: ShotStatusSchema,
+  selectedTakeId: z.null(),
+});
+export type ApplyRetakeResponse = z.infer<typeof ApplyRetakeResponseSchema>;
+
+export const SpeakerVoiceAssignmentSchema = z.object({
+  speaker: z.string().min(1),
+  voiceName: z.string().min(1),
+});
+export type SpeakerVoiceAssignment = z.infer<typeof SpeakerVoiceAssignmentSchema>;
+
+export const GenerateVoiceoverRequestSchema = z.object({
+  voiceName: z.string().min(1).optional(),
+  multiSpeaker: z.boolean().default(false),
+  speakerVoices: z.array(SpeakerVoiceAssignmentSchema).optional(),
+  narrationText: z.string().optional(),
+  model: z.enum(['gemini-3.8-flash-tts', 'gemini-3.8-flash-lite-tts']).optional(),
+});
+export type GenerateVoiceoverRequest = z.infer<typeof GenerateVoiceoverRequestSchema>;
+
+export const GenerateVoiceoverResponseSchema = z.object({
+  ok: z.boolean(),
+  liveOnlyRequired: z.boolean(),
+  episodeId: z.string(),
+  voiceoverPath: z.string().nullable(),
+  voiceoverUrl: z.string().nullable(),
+  durationSec: z.number().nullable(),
+  modelUsed: z.string().nullable(),
+  estimatedCostUsd: z.number().min(0),
+  notice: z.string(),
+  error: z.string().optional(),
+});
+export type GenerateVoiceoverResponse = z.infer<typeof GenerateVoiceoverResponseSchema>;
+
+export const UploadEpisodeAudioResponseSchema = z.object({
+  ok: z.boolean(),
+  episodeId: z.string(),
+  kind: z.enum(['voiceover', 'bgm']),
+  filePath: z.string(),
+  audioUrl: z.string(),
+  durationSec: z.number(),
+  fileSizeBytes: z.number().int().min(0),
+  hasAudio: z.boolean(),
+});
+export type UploadEpisodeAudioResponse = z.infer<typeof UploadEpisodeAudioResponseSchema>;
+
+export const GenerateBgmRequestSchema = z.object({
+  prompt: z.string().min(2),
+  bpm: z.number().int().min(60).max(200).optional(),
+});
+export type GenerateBgmRequest = z.infer<typeof GenerateBgmRequestSchema>;
+
+export const GenerateBgmResponseSchema = z.object({
+  ok: z.boolean(),
+  liveOnlyRequired: z.boolean(),
+  episodeId: z.string(),
+  bgmPath: z.string().nullable(),
+  bgmUrl: z.string().nullable(),
+  durationSec: z.number().nullable(),
+  modelUsed: z.string().nullable(),
+  estimatedCostUsd: z.number().min(0),
+  notice: z.string(),
+  error: z.string().optional(),
+});
+export type GenerateBgmResponse = z.infer<typeof GenerateBgmResponseSchema>;
+
+export const RenderFinishingRequestSchema = z.object({
+  resolutionTier: z.enum(['360p', '720p', '1080p']).default('720p'),
+  burnSubtitles: z.boolean().default(true),
+  subtitlePreset: SubtitlePresetSchema.default('tiktok_bold'),
+  crossfadeSec: z.number().min(0).max(1.5).default(0.3),
+  normalizeLoudness: z.boolean().default(true),
+  duckBgm: z.boolean().default(true),
+  bgmVolumeDb: z.number().min(-40).max(0).optional(),
+  runId: z.string().optional(),
+});
+export type RenderFinishingRequest = z.infer<typeof RenderFinishingRequestSchema>;
+
+export const RenderFinishingResponseSchema = z.object({
+  ok: z.boolean(),
+  episodeId: z.string(),
+  masterVideoPath: z.string(),
+  masterVideoUrl: z.string(),
+  burnedMasterVideoPath: z.string().nullable(),
+  burnedMasterVideoUrl: z.string().nullable(),
+  srtPath: z.string().nullable(),
+  srtUrl: z.string().nullable(),
+  assPath: z.string().nullable(),
+  assUrl: z.string().nullable(),
+  metrics: FfprobeMetricsSchema,
+  burnedMetrics: FfprobeMetricsSchema.nullable().optional(),
+  integratedLufs: z.number().nullable(),
+  crossfadeApplied: z.boolean(),
+  clipCount: z.number().int().min(0),
+  config: EpisodeFinishingConfigSchema,
+});
+export type RenderFinishingResponse = z.infer<typeof RenderFinishingResponseSchema>;
+
+export const NextEpisodeContextResponseSchema = z.object({
+  seriesId: z.string(),
+  previousEpisodeId: z.string().nullable(),
+  previousEpisodeNumber: z.number().int().min(0),
+  nextEpisodeNumber: z.number().int().min(1),
+  previousEpisodeTitle: z.string().nullable(),
+  stateOut: EpisodeStateLedgerSchema.nullable(),
+  finalFramePath: z.string().nullable(),
+  finalFrameUrl: z.string().nullable(),
+  characterSnapshots: z.array(CharacterStateEntrySchema),
+  bibleAssets: z.array(BibleAssetSchema),
+  nextEpisodeTuning: NextEpisodeTuningSchema.nullable(),
+});
+export type NextEpisodeContextResponse = z.infer<typeof NextEpisodeContextResponseSchema>;
 
 export const ClearDemoResponseSchema = z.object({
   ok: z.boolean(),

@@ -270,6 +270,8 @@ export const EpisodeStateLedgerSchema = z.object({
   activePlotThreads: z.array(PlotThreadSchema).default([]),
   continuityFacts: z.array(z.string()).default([]),
   cliffhangerHook: z.string().default(''),
+  finalFramePath: z.string().nullable().optional(),
+  finalFrameUrl: z.string().nullable().optional(),
 });
 export type EpisodeStateLedger = z.infer<typeof EpisodeStateLedgerSchema>;
 
@@ -332,6 +334,46 @@ export const EpisodeStatusSchema = z.enum([
 ]);
 export type EpisodeStatus = z.infer<typeof EpisodeStatusSchema>;
 
+export const SubtitlePresetSchema = z.enum(['tiktok_bold', 'cinema_16_9', 'minimal']);
+export type SubtitlePreset = z.infer<typeof SubtitlePresetSchema>;
+
+export const ShotTransitionTypeSchema = z.enum(['cut', 'fade', 'dissolve']);
+export type ShotTransitionType = z.infer<typeof ShotTransitionTypeSchema>;
+
+export const ShotBranchRoleSchema = z.enum(['main', 'ugc_hooks', 'ugc_locked_body']);
+export type ShotBranchRole = z.infer<typeof ShotBranchRoleSchema>;
+
+export const EpisodeVoiceoverConfigSchema = z.object({
+  voiceName: z.string().optional(),
+  multiSpeaker: z.boolean().optional(),
+  speakerVoices: z
+    .array(
+      z.object({
+        speaker: z.string(),
+        voiceName: z.string(),
+      }),
+    )
+    .optional(),
+  modelUsed: z.string().nullable().optional(),
+  source: z.enum(['gemini_tts', 'uploaded', 'none']).optional(),
+  durationSec: z.number().nullable().optional(),
+  updatedAt: z.string().optional(),
+});
+export type EpisodeVoiceoverConfig = z.infer<typeof EpisodeVoiceoverConfigSchema>;
+
+export const EpisodeFinishingConfigSchema = z.object({
+  resolutionTier: z.enum(['360p', '720p', '1080p']).default('720p'),
+  burnSubtitles: z.boolean().default(true),
+  subtitlePreset: SubtitlePresetSchema.default('tiktok_bold'),
+  crossfadeSec: z.number().min(0).max(1.5).default(0.3),
+  normalizeLoudness: z.boolean().default(true),
+  duckBgm: z.boolean().default(true),
+  bgmVolumeDb: z.number().min(-40).max(0).default(-18),
+  integratedLufs: z.number().nullable().optional(),
+  updatedAt: z.string().optional(),
+});
+export type EpisodeFinishingConfig = z.infer<typeof EpisodeFinishingConfigSchema>;
+
 export const EpisodeSchema = z.object({
   id: z.string().min(1),
   seriesId: z.string().min(1),
@@ -348,7 +390,19 @@ export const EpisodeSchema = z.object({
   antiSlopReport: AntiSlopReportSchema.nullable().default(null),
   humanAuditLog: z.array(HumanAuditEntrySchema).default([]),
   masterVideoPath: z.string().nullable().default(null),
+  masterVideoUrl: z.string().nullable().optional(),
   srtPath: z.string().nullable().default(null),
+  voiceoverPath: z.string().nullable().optional(),
+  voiceoverUrl: z.string().nullable().optional(),
+  voiceoverConfig: EpisodeVoiceoverConfigSchema.nullable().optional(),
+  bgmPath: z.string().nullable().optional(),
+  bgmUrl: z.string().nullable().optional(),
+  bgmVolumeDb: z.number().optional(),
+  subtitlesAssPath: z.string().nullable().optional(),
+  subtitlesAssUrl: z.string().nullable().optional(),
+  burnedMasterVideoPath: z.string().nullable().optional(),
+  burnedMasterVideoUrl: z.string().nullable().optional(),
+  finishingConfig: EpisodeFinishingConfigSchema.nullable().optional(),
   createdAt: z.string(),
   updatedAt: z.string(),
 });
@@ -411,6 +465,12 @@ export const ShotSchema = z.object({
   referenceAssetIds: z.array(z.string()).default([]),
   startFramePath: z.string().nullable().default(null),
   endFramePath: z.string().nullable().default(null),
+  startFrameUrl: z.string().nullable().optional(),
+  endFrameUrl: z.string().nullable().optional(),
+  narrationVi: z.string().optional(),
+  subtitleText: z.string().optional(),
+  transitionType: ShotTransitionTypeSchema.optional(),
+  branchRole: ShotBranchRoleSchema.optional(),
   extendStepCount: z.number().int().min(0).default(0),
   centerSafeFraming: z.boolean().default(true),
   productPlateLocked: z.boolean().default(false),
@@ -433,20 +493,48 @@ export const FfprobeMetricsSchema = z.object({
 });
 export type FfprobeMetrics = z.infer<typeof FfprobeMetricsSchema>;
 
+export const ContinuityAxisKeySchema = z.enum([
+  'character_identity',
+  'wardrobe_props',
+  'lighting_palette',
+  'camera_motion',
+  'artifacts_text_warp',
+]);
+export type ContinuityAxisKey = z.infer<typeof ContinuityAxisKeySchema>;
+
 export const ContinuityAxisScoreSchema = z.object({
-  key: z.enum([
-    'character_identity',
-    'wardrobe_props',
-    'lighting_palette',
-    'camera_motion',
-    'artifacts_text_warp',
-  ]),
+  key: ContinuityAxisKeySchema,
   label: z.string(),
   score: z.number().min(0).max(10).nullable(),
   maxScore: z.literal(10).default(10),
   notes: z.string().default(''),
 });
 export type ContinuityAxisScore = z.infer<typeof ContinuityAxisScoreSchema>;
+
+export const ContinuityDefectSchema = z.object({
+  axis: ContinuityAxisKeySchema,
+  severity: z.enum(['low', 'medium', 'high']),
+  description: z.string(),
+});
+export type ContinuityDefect = z.infer<typeof ContinuityDefectSchema>;
+
+export const KeyframeLabelSchema = z.enum(['head', 'mid', 'tail']);
+export type KeyframeLabel = z.infer<typeof KeyframeLabelSchema>;
+
+export const TakeKeyframeSchema = z.object({
+  label: KeyframeLabelSchema,
+  timeSec: z.number(),
+  path: z.string(),
+  url: z.string().optional(),
+});
+export type TakeKeyframe = z.infer<typeof TakeKeyframeSchema>;
+
+export const AuditKeyframeRefSchema = z.object({
+  label: KeyframeLabelSchema,
+  timeSec: z.number(),
+  url: z.string(),
+});
+export type AuditKeyframeRef = z.infer<typeof AuditKeyframeRefSchema>;
 
 export const ContinuityAuditRubricSchema = z.object({
   mode: z.enum(['dry_run_ffprobe_manual', 'live_gemini_vision']),
@@ -456,6 +544,14 @@ export const ContinuityAuditRubricSchema = z.object({
   axes: z.array(ContinuityAxisScoreSchema),
   overallScore: z.number().min(0).max(10).nullable(),
   recommendation: z.string(),
+  defects: z.array(ContinuityDefectSchema).optional(),
+  retakeFixPrompt: z.string().nullable().optional(),
+  negativePromptAdditions: z.array(z.string()).optional(),
+  recommendedTrimStartSec: z.number().nullable().optional(),
+  recommendedTrimEndSec: z.number().nullable().optional(),
+  keyframes: z.array(AuditKeyframeRefSchema).optional(),
+  modelUsed: z.string().nullable().optional(),
+  bibleReferencesUsed: z.number().int().min(0).optional(),
   auditedAt: z.string(),
 });
 export type ContinuityAuditRubric = z.infer<typeof ContinuityAuditRubricSchema>;
@@ -470,6 +566,10 @@ export const RenderTakeSchema = z.object({
   durationSec: z.number().positive(),
   filePath: z.string(),
   lastFramePath: z.string().nullable().default(null),
+  trimStartSec: z.number().min(0).optional(),
+  trimEndSec: z.number().nullable().optional(),
+  keyframes: z.array(TakeKeyframeSchema).optional(),
+  rerollReason: z.string().nullable().optional(),
   status: z.enum(['generated', 'uploaded_inbox', 'approved', 'rejected']).default('generated'),
   visibleWatermarkRisk: z.boolean().default(false),
   estimatedCostUsd: z.number().min(0).default(0),

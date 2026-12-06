@@ -101,6 +101,13 @@ export function initializeSchema(db: DatabaseSync): void {
       human_audit_log_json TEXT NOT NULL DEFAULT '[]',
       master_video_path TEXT,
       srt_path TEXT,
+      voiceover_path TEXT,
+      voiceover_config_json TEXT,
+      bgm_path TEXT,
+      bgm_volume_db REAL NOT NULL DEFAULT -18,
+      subtitles_ass_path TEXT,
+      burned_master_video_path TEXT,
+      finishing_config_json TEXT,
       created_at TEXT NOT NULL,
       updated_at TEXT NOT NULL
     );
@@ -133,6 +140,10 @@ export function initializeSchema(db: DatabaseSync): void {
       reference_asset_ids_json TEXT NOT NULL DEFAULT '[]',
       start_frame_path TEXT,
       end_frame_path TEXT,
+      narration_vi TEXT NOT NULL DEFAULT '',
+      subtitle_text TEXT NOT NULL DEFAULT '',
+      transition_type TEXT NOT NULL DEFAULT 'cut',
+      branch_role TEXT NOT NULL DEFAULT 'main',
       extend_step_count INTEGER NOT NULL DEFAULT 0,
       center_safe_framing INTEGER NOT NULL DEFAULT 1,
       product_plate_locked INTEGER NOT NULL DEFAULT 0,
@@ -153,6 +164,10 @@ export function initializeSchema(db: DatabaseSync): void {
       duration_sec REAL NOT NULL,
       file_path TEXT NOT NULL,
       last_frame_path TEXT,
+      trim_start_sec REAL NOT NULL DEFAULT 0,
+      trim_end_sec REAL,
+      keyframes_json TEXT,
+      reroll_reason TEXT,
       status TEXT NOT NULL DEFAULT 'generated',
       visible_watermark_risk INTEGER NOT NULL DEFAULT 0,
       estimated_cost_usd REAL NOT NULL DEFAULT 0,
@@ -304,4 +319,67 @@ export function initializeSchema(db: DatabaseSync): void {
     CREATE INDEX IF NOT EXISTS idx_ai_logs_created ON ai_assist_logs(created_at DESC);
     CREATE INDEX IF NOT EXISTS idx_n8n_callbacks_run ON n8n_bridge_callbacks(run_id, status);
   `);
+
+  ensureSchemaMigrations(db);
+}
+
+interface ColumnMigrationSpec {
+  table: 'shots' | 'render_takes' | 'episodes';
+  column: string;
+  definition: string;
+}
+
+const COLUMN_MIGRATIONS: readonly ColumnMigrationSpec[] = [
+  // shots
+  { table: 'shots', column: 'narration_vi', definition: "TEXT NOT NULL DEFAULT ''" },
+  { table: 'shots', column: 'subtitle_text', definition: "TEXT NOT NULL DEFAULT ''" },
+  { table: 'shots', column: 'transition_type', definition: "TEXT NOT NULL DEFAULT 'cut'" },
+  { table: 'shots', column: 'branch_role', definition: "TEXT NOT NULL DEFAULT 'main'" },
+  // render_takes
+  { table: 'render_takes', column: 'trim_start_sec', definition: 'REAL NOT NULL DEFAULT 0' },
+  { table: 'render_takes', column: 'trim_end_sec', definition: 'REAL' },
+  { table: 'render_takes', column: 'keyframes_json', definition: 'TEXT' },
+  { table: 'render_takes', column: 'reroll_reason', definition: 'TEXT' },
+  // episodes
+  { table: 'episodes', column: 'voiceover_path', definition: 'TEXT' },
+  { table: 'episodes', column: 'voiceover_config_json', definition: 'TEXT' },
+  { table: 'episodes', column: 'bgm_path', definition: 'TEXT' },
+  { table: 'episodes', column: 'bgm_volume_db', definition: 'REAL NOT NULL DEFAULT -18' },
+  { table: 'episodes', column: 'subtitles_ass_path', definition: 'TEXT' },
+  { table: 'episodes', column: 'burned_master_video_path', definition: 'TEXT' },
+  { table: 'episodes', column: 'finishing_config_json', definition: 'TEXT' },
+];
+
+/**
+ * Idempotent schema migration helper using `PRAGMA table_info(...)` so existing
+ * SQLite databases seamlessly gain all Tier-1 NLE finishing, multi-take trim,
+ * keyframe QA, and audio columns without dropping user data.
+ */
+export function ensureSchemaMigrations(db: DatabaseSync): string[] {
+  const added: string[] = [];
+  const columnCache = new Map<string, Set<string>>();
+
+  const getTableColumns = (table: string): Set<string> => {
+    const cached = columnCache.get(table);
+    if (cached) return cached;
+    const rows = db.prepare(`PRAGMA table_info(${table})`).all() as Array<{ name?: string }>;
+    const cols = new Set(rows.map((r) => String(r.name ?? '').toLowerCase()).filter(Boolean));
+    columnCache.set(table, cols);
+    return cols;
+  };
+
+  for (const spec of COLUMN_MIGRATIONS) {
+    const existingCols = getTableColumns(spec.table);
+    if (existingCols.size === 0) {
+      // Table does not exist yet
+      continue;
+    }
+    if (!existingCols.has(spec.column.toLowerCase())) {
+      db.exec(`ALTER TABLE ${spec.table} ADD COLUMN ${spec.column} ${spec.definition};`);
+      existingCols.add(spec.column.toLowerCase());
+      added.push(`${spec.table}.${spec.column}`);
+    }
+  }
+
+  return added;
 }
