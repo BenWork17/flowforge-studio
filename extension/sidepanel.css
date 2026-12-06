@@ -691,22 +691,37 @@ body {
   padding: 4px;
 }
 
-.thumb-copy-btn {
+.thumb-overlay-btns {
   position: absolute;
+  left: 4px;
   right: 4px;
   bottom: 4px;
+  display: flex;
+  justify-content: flex-end;
+  gap: 3px;
+}
+
+.thumb-copy-btn {
   padding: 2px 6px;
   border-radius: 5px;
   border: none;
-  background: rgba(15, 23, 42, 0.84);
+  background: rgba(15, 23, 42, 0.86);
   color: #ffffff;
-  font-size: 11px;
+  font-size: 10.5px;
   font-weight: 600;
   cursor: pointer;
 }
 
 .thumb-copy-btn:hover {
   background: var(--orange);
+}
+
+.thumb-save-btn {
+  background: rgba(255, 90, 31, 0.92);
+}
+
+.thumb-save-btn:hover {
+  background: var(--orange-dark);
 }
 
 .caught-info {
@@ -1296,4 +1311,523 @@ body {
 .muted-xs {
   font-size: 12px;
   color: var(--ink-subtle);
+}
+
+/* ==========================================================================
+   T1-4 & P1-2 Upgrade Styles: Continuity Chain, Multi-Take A/B, Vision QA
+   ========================================================================== */
+
+.btn-xs {
+  padding: 4px 8px;
+  font-size: 11.5px;
+  border-radius: 7px;
+}
+
+.badge-warn {
+  background: var(--amber-soft);
+  color: var(--amber-dark);
+  border: 1px solid var(--amber-border);
+}
+
+.badge-danger {
+  background: var(--red-soft);
+  color: var(--red-dark);
+  border: 1px solid var(--red-border);
+}
+
+.badge-blue {
+  background: #eff6ff;
+  color: #1d4ed8;
+  border: 1px solid #bfdbfe;
+}
+
+.badge-violet {
+  background: #f5f3ff;
+  color: #6d28d9;
+  border: 1px solid #ddd6fe;
+}
+
+.run-node-subline {
+  font-size: 12px;
+  color: var(--ink-muted);
+  background: var(--hairline-soft);
+  border-radius: 7px;
+  padding: 5px 8px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+}
+
+.meta-chip.warn-chip {
+  background: var(--amber-soft);
+  border-color: var(--amber-border);
+  color: var(--amber-dark);
+}
+
+.meta-chip.danger-chip {
+  background: var(--red-soft);
+  border-color: var(--red-border);
+  color: var(--red-dark);
+}
+
+/* Flow Action Recipe Box */
+.recipe-box {
+  padding: 9px 11px;
+  border-radius: 9px;
+  background: linear-gradient(135deg, #f8fafc 0%, #fff7ed 100%);
+  border: 1px solid var(--orange-border);
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  font-size: 12.5px;
+  color: var(--ink);
+}
+
+.recipe-step {
+  line-height: 1.45;
+}
+
+.recipe-narration {
+  padding-top: 5px;
+  border-top: 1px dashed var(--orange-border);
+  color: var(--ink-muted);
+  font-style: italic;
+}
+
+.alert-warn {
+  background: var(--amber-soft);
+  border: 1px solid var(--amber-border);
+  color: #78350f;
+}
+
+.alert-warn strong {
+  color: var(--amber-dark);
+}
+
+/* Armed Container + Lock Shot (Multi-Take A/B) */
+.arm-container {
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+}
+
+.lock-shot-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 8px 11px;
+  border-radius: 9px;
+  border: 1px solid var(--hairline);
+  background: var(--surface);
+  cursor: pointer;
+  transition: border-color 0.15s ease, background 0.15s ease;
+}
+
+.lock-shot-row:hover {
+  border-color: var(--orange-rim);
+}
+
+.lock-shot-row.locked {
+  background: #fffbeb;
+  border-color: var(--amber);
+}
+
+.lock-shot-left {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  min-width: 0;
+  flex: 1;
+}
+
+.lock-checkbox {
+  margin-top: 2px;
+  width: 15px;
+  height: 15px;
+  accent-color: var(--orange);
+  cursor: pointer;
+  flex-shrink: 0;
+}
+
+.lock-shot-copy {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  min-width: 0;
+}
+
+.lock-shot-title {
+  font-size: 12.5px;
+  font-weight: 700;
+  color: var(--ink);
+}
+
+.lock-shot-hint {
+  font-size: 11.5px;
+  color: var(--ink-subtle);
+  line-height: 1.35;
+}
+
+/* Visual Continuity Chain: Start Frame / Clean Prev Last Frame Card */
+.continuity-section {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding-top: 8px;
+  border-top: 1px solid var(--hairline-soft);
+}
+
+.start-frame-card {
+  display: flex;
+  gap: 10px;
+  align-items: stretch;
+  padding: 9px;
+  border-radius: 10px;
+  border: 1px solid var(--orange-border);
+  background: linear-gradient(135deg, #fffaf5 0%, #ffffff 100%);
+}
+
+.start-frame-thumb-wrap {
+  position: relative;
+  width: 96px;
+  min-height: 76px;
+  border-radius: 8px;
+  overflow: hidden;
+  background: #0f172a;
+  border: 1px solid var(--hairline);
+  flex-shrink: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.start-frame-thumb {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  display: block;
+}
+
+.start-frame-fallback {
+  font-size: 11px;
+  color: #cbd5e1;
+  text-align: center;
+  padding: 6px;
+}
+
+.start-frame-body {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  gap: 6px;
+}
+
+.start-frame-title {
+  font-size: 13px;
+  font-weight: 700;
+  color: var(--ink);
+  line-height: 1.3;
+}
+
+.start-frame-meta {
+  font-size: 11.5px;
+  color: var(--ink-muted);
+  line-height: 1.35;
+}
+
+.start-frame-actions {
+  display: flex;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+
+.end-frame-chip-row {
+  margin-top: 6px;
+  padding: 7px 9px;
+  border-radius: 8px;
+  border: 1px dashed var(--hairline);
+  background: var(--canvas);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+/* Visual Bible Ingredients Upgrades */
+.assets-strip {
+  grid-template-columns: repeat(auto-fill, minmax(145px, 1fr));
+}
+
+.asset-source-badge {
+  position: absolute;
+  top: 5px;
+  right: 5px;
+  padding: 2px 6px;
+  border-radius: 5px;
+  font-size: 10px;
+  font-weight: 700;
+  letter-spacing: 0.01em;
+}
+
+.asset-source-shot {
+  background: var(--orange);
+  color: #ffffff;
+  box-shadow: 0 1px 4px rgba(255, 90, 31, 0.35);
+}
+
+.asset-source-bible {
+  background: rgba(15, 23, 42, 0.78);
+  color: #e2e8f0;
+}
+
+.asset-token-preview {
+  font-family: var(--font-mono);
+  font-size: 10.5px;
+  color: var(--ink-subtle);
+  background: var(--surface);
+  border: 1px solid var(--hairline);
+  border-radius: 5px;
+  padding: 2px 5px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.asset-btn-row {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 4px;
+}
+
+.asset-btn-mini {
+  padding: 4px 6px;
+  font-size: 11px;
+  border-radius: 6px;
+}
+
+/* Inline Multi-Take Strip (v1, v2, v3) & Vision QA */
+.takes-strip-bar {
+  display: flex;
+  gap: 6px;
+  overflow-x: auto;
+  padding-bottom: 2px;
+}
+
+.take-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 5px 10px;
+  border-radius: 999px;
+  border: 1px solid var(--hairline);
+  background: var(--surface);
+  color: var(--ink-muted);
+  font-family: var(--font-sans);
+  font-size: 12.5px;
+  font-weight: 700;
+  cursor: pointer;
+  flex-shrink: 0;
+  transition: border-color 0.15s ease, background 0.15s ease;
+}
+
+.take-pill:hover {
+  border-color: var(--orange-rim);
+  color: var(--orange-dark);
+}
+
+.take-pill.selected {
+  background: var(--ink);
+  border-color: var(--ink);
+  color: #ffffff;
+}
+
+.take-pill.winner:not(.selected) {
+  background: var(--green-soft);
+  border-color: var(--green-border);
+  color: var(--green-dark);
+}
+
+.take-pill.rejected:not(.selected) {
+  background: var(--red-soft);
+  border-color: var(--red-border);
+  color: var(--red-dark);
+  opacity: 0.85;
+}
+
+.take-pill-score {
+  font-family: var(--font-mono);
+  font-size: 10.5px;
+  padding: 1px 5px;
+  border-radius: 999px;
+  background: rgba(15, 23, 42, 0.12);
+}
+
+.take-pill.selected .take-pill-score {
+  background: rgba(255, 255, 255, 0.2);
+}
+
+.take-detail-card {
+  border: 1px solid var(--hairline);
+  border-radius: 10px;
+  background: var(--canvas);
+  padding: 10px;
+  display: flex;
+  flex-direction: column;
+  gap: 9px;
+}
+
+.take-detail-top {
+  display: flex;
+  gap: 10px;
+  align-items: flex-start;
+}
+
+.take-detail-thumb-wrap {
+  position: relative;
+  width: 84px;
+  height: 64px;
+  border-radius: 7px;
+  overflow: hidden;
+  background: #0f172a;
+  border: 1px solid var(--hairline);
+  flex-shrink: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.take-detail-thumb {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  display: block;
+}
+
+.take-detail-thumb-fallback {
+  font-size: 10.5px;
+  color: #cbd5e1;
+  text-align: center;
+  padding: 4px;
+}
+
+.take-detail-info {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.take-detail-badges {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 5px;
+  align-items: center;
+}
+
+.take-detail-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+/* Inline Vision QA Verdict & Retake Fix */
+.qa-verdict-box {
+  padding: 9px 10px;
+  border-radius: 9px;
+  border: 1px solid var(--hairline);
+  background: var(--surface);
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.qa-verdict-box.qa-pass {
+  border-color: var(--green-border);
+  background: #f0fdf4;
+}
+
+.qa-verdict-box.qa-warn {
+  border-color: var(--amber-border);
+  background: #fffbeb;
+}
+
+.qa-verdict-box.qa-fail {
+  border-color: var(--red-border);
+  background: #fef2f2;
+}
+
+.qa-verdict-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+
+.qa-verdict-rec {
+  font-size: 12.5px;
+  color: var(--ink);
+  line-height: 1.4;
+}
+
+.qa-defects-list {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.qa-defect-item {
+  font-size: 11.5px;
+  padding: 4px 7px;
+  border-radius: 6px;
+  background: rgba(15, 23, 42, 0.04);
+  color: var(--ink-muted);
+  border-left: 3px solid var(--amber);
+}
+
+.qa-defect-item.qa-defect-high {
+  border-left-color: var(--red);
+  color: var(--red-dark);
+  background: rgba(239, 68, 68, 0.07);
+}
+
+.qa-retake-preview {
+  font-family: var(--font-mono);
+  font-size: 11.5px;
+  color: var(--ink);
+  background: var(--canvas);
+  border: 1px dashed var(--orange-rim);
+  border-radius: 7px;
+  padding: 6px 8px;
+  max-height: 72px;
+  overflow-y: auto;
+  white-space: pre-wrap;
+  word-break: break-word;
+}
+
+.qa-retake-actions {
+  display: flex;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+
+.drawer-toolbar-actions {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-shrink: 0;
+}
+
+.link-btn-muted {
+  color: var(--ink-subtle);
+  font-weight: 500;
+}
+
+.link-btn-muted:hover {
+  color: var(--red-dark);
 }

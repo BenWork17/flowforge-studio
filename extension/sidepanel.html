@@ -86,7 +86,7 @@
                 required
               />
               <p id="serverUrlHint" class="field-hint">
-                Khuyên dùng <code>http://127.0.0.1:3001</code> để tránh lỗi phân giải IPv6 trên Windows.
+                Hỗ trợ cả <code>http://127.0.0.1:3001</code> và <code>http://localhost:3001</code> (khuyên dùng <code>127.0.0.1</code> trên Windows).
               </p>
             </div>
 
@@ -159,9 +159,10 @@
               <div class="caught-thumb-wrap">
                 <img id="caughtLastFrameImg" class="caught-thumb hidden" alt="Last frame vừa trích xuất" />
                 <div id="caughtThumbFallback" class="caught-thumb-fallback">Đang tải frame...</div>
-                <button id="copyCaughtFrameBtn" type="button" class="thumb-copy-btn hidden">
-                  Copy PNG
-                </button>
+                <div id="caughtThumbBtns" class="thumb-overlay-btns hidden">
+                  <button id="copyCaughtFrameBtn" type="button" class="thumb-copy-btn">Copy</button>
+                  <button id="saveCaughtFrameBtn" type="button" class="thumb-copy-btn thumb-save-btn">Lưu</button>
+                </div>
               </div>
               <div class="caught-info">
                 <div id="caughtFileName" class="caught-filename" title=""></div>
@@ -172,7 +173,7 @@
 
             <div class="caught-actions">
               <button id="approveCaughtBtn" type="button" class="btn btn-primary btn-sm">
-                Duyệt Take
+                Duyệt Winner
               </button>
               <button id="resumeCaughtBtn" type="button" class="btn btn-success btn-sm">
                 Tiếp tục DAG
@@ -210,18 +211,19 @@
 
           <!-- Active Queue & Shot Workbench -->
           <div id="activeQueueArea" class="workbench-stack hidden">
-            <!-- Run Selector Bar -->
+            <!-- Run Selector Bar (Composite runId::nodeId) -->
             <section class="card run-bar-card">
               <div class="run-bar-top">
                 <label for="runSelect" class="section-label">Luồng đang tạm dừng chờ Google Flow</label>
                 <span id="syncModeBadge" class="badge badge-live">Live SSE</span>
               </div>
               <div class="run-select-row">
-                <select id="runSelect" class="select" aria-label="Chọn Run đang chờ"></select>
+                <select id="runSelect" class="select" aria-label="Chọn Run và Node đang chờ"></select>
                 <button id="resumeRunBtn" type="button" class="btn btn-success btn-sm" title="Tiếp tục chạy DAG của Run này">
                   Tiếp tục DAG
                 </button>
               </div>
+              <div id="runNodeSubline" class="run-node-subline hidden"></div>
               <div id="shotPillsContainer" class="shot-pills" role="tablist" aria-label="Danh sách Shots"></div>
             </section>
 
@@ -230,26 +232,45 @@
               <div class="shot-card-head">
                 <div class="shot-head-left">
                   <span id="shotCodeTitle" class="shot-code-lg">S01</span>
-                  <span id="flowModeBadge" class="badge badge-orange">Ingredients</span>
+                  <span id="flowModeBadge" class="badge badge-orange">Ingredients to Video</span>
                 </div>
                 <span id="shotStatusBadge" class="badge badge-neutral">Chờ video</span>
               </div>
 
               <div id="shotMetaChips" class="meta-chips"></div>
 
-              <!-- Armed Auto-Catch Control -->
-              <div id="armBox" class="arm-box arm-off">
-                <div class="arm-box-left">
-                  <div class="arm-title-row">
-                    <span id="armIndicatorDot" class="arm-dot"></span>
-                    <strong id="armStatusTitle">Auto-Catch đang tắt</strong>
-                    <span id="armCountdown" class="countdown-badge hidden">30:00</span>
+              <!-- Flow Action Recipe & Veo/Omni Ref-Cap Guard -->
+              <div id="flowRecipeBox" class="recipe-box hidden"></div>
+              <div id="refCapWarning" class="alert alert-warn hidden" role="alert"></div>
+
+              <!-- Armed Auto-Catch + Lock Shot (Multi-Take A/B) -->
+              <div class="arm-container">
+                <div id="armBox" class="arm-box arm-off">
+                  <div class="arm-box-left">
+                    <div class="arm-title-row">
+                      <span id="armIndicatorDot" class="arm-dot"></span>
+                      <strong id="armStatusTitle">Auto-Catch đang tắt</strong>
+                      <span id="armCountdown" class="countdown-badge hidden">30:00</span>
+                    </div>
+                    <p id="armStatusDesc" class="arm-desc">
+                      Bật trước khi bấm tải video từ Google Flow để tự động bắt vào shot này (tự tắt sau 30 phút).
+                    </p>
                   </div>
-                  <p id="armStatusDesc" class="arm-desc">
-                    Bật trước khi bấm tải video từ Google Flow để tự động bắt vào shot này (tự tắt sau 30 phút).
-                  </p>
+                  <button id="toggleArmBtn" type="button" class="btn btn-arm">Bật Auto-Catch</button>
                 </div>
-                <button id="toggleArmBtn" type="button" class="btn btn-arm">Bật Auto-Catch</button>
+
+                <label id="lockShotRow" class="lock-shot-row" for="lockShotToggle">
+                  <div class="lock-shot-left">
+                    <input id="lockShotToggle" type="checkbox" class="lock-checkbox" />
+                    <div class="lock-shot-copy">
+                      <span class="lock-shot-title">🔒 Khóa Shot (Nhiều Take A/B)</span>
+                      <span id="lockShotHint" class="lock-shot-hint">
+                        Tắt tự chuyển Shot để quay 2–3 take A/B trên cùng một shot.
+                      </span>
+                    </div>
+                  </div>
+                  <span id="lockShotBadge" class="badge badge-neutral">Tắt</span>
+                </label>
               </div>
 
               <!-- Compiled Prompt Block -->
@@ -274,22 +295,32 @@
                 </p>
               </div>
 
-              <!-- Ingredients & Previous Shot Last Frame Strip -->
+              <!-- Visual Continuity Chain: Start Frame / Clean Prev Shot last_frame.png -->
+              <div id="startFrameSection" class="continuity-section">
+                <div class="assets-header">
+                  <span class="section-label">Start Frame · Chuỗi liên tục</span>
+                  <span id="startFrameSourceBadge" class="badge badge-neutral">Chưa có</span>
+                </div>
+                <div id="startFrameContainer"></div>
+              </div>
+
+              <!-- Visual Bible Ingredients Strip -->
               <div class="assets-section">
                 <div class="assets-header">
-                  <span class="section-label">Ingredients &amp; Last Frame của Shot trước</span>
+                  <span class="section-label">Visual Bible Ingredients</span>
                   <span id="assetsCountLabel" class="muted-xs">0 ảnh</span>
                 </div>
                 <div id="assetsStrip" class="assets-strip"></div>
               </div>
 
-              <!-- Existing Takes on This Shot -->
+              <!-- Multi-Take Strip (v1, v2, v3) & Inline Vision QA Controls -->
               <div id="shotTakesSection" class="takes-section hidden">
                 <div class="assets-header">
-                  <span class="section-label">Takes đã nạp cho Shot này</span>
+                  <span class="section-label">Takes A/B &amp; Vision QA</span>
                   <span id="shotTakesCount" class="muted-xs">0 takes</span>
                 </div>
-                <div id="shotTakesList" class="takes-list"></div>
+                <div id="takesStripBar" class="takes-strip-bar" role="tablist" aria-label="Danh sách Takes"></div>
+                <div id="activeTakeDetail" class="take-detail-card"></div>
               </div>
             </section>
           </div>
@@ -313,7 +344,12 @@
             <div id="recentDownloadsBody" class="drawer-body hidden">
               <div class="drawer-toolbar">
                 <span class="muted-xs">Hỗ trợ .mp4, .webm, .mov, .gif ngay cả khi tắt Auto-Catch</span>
-                <button id="refreshDownloadsBtn" type="button" class="link-btn">Tải lại</button>
+                <div class="drawer-toolbar-actions">
+                  <button id="clearAllIngestedBtn" type="button" class="link-btn link-btn-muted" title="Cho phép bắt lại các tệp đã đánh dấu Đã nạp">
+                    Đặt lại Đã nạp
+                  </button>
+                  <button id="refreshDownloadsBtn" type="button" class="link-btn">Tải lại</button>
+                </div>
               </div>
               <div id="recentDownloadsList" class="downloads-list"></div>
             </div>

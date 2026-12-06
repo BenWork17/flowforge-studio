@@ -2,8 +2,8 @@
   "manifest_version": 3,
   "name": "FlowForge Companion — Google Flow Bridge",
   "short_name": "FlowForge",
-  "version": "1.0.0",
-  "description": "Trợ lý Side Panel đồng bộ Prompt, Ingredients, Last Frame và tự động bắt video tải về an toàn (ToS-Safe) giữa FlowForge Studio và Google Flow.",
+  "version": "1.1.0",
+  "description": "Trợ lý Side Panel đồng bộ Prompt, Ingredients, Clean Last Frame, Multi-Take A/B và tự động bắt video tải về an toàn (ToS-Safe) giữa FlowForge Studio và Google Flow.",
   "content_security_policy": {
     "extension_pages": "script-src 'self'; object-src 'self';"
   },
@@ -18,7 +18,8 @@
     "https://flow.google/*",
     "https://flow.google.com/*",
     "https://labs.google/*",
-    "http://127.0.0.1:3001/*"
+    "http://127.0.0.1:3001/*",
+    "http://localhost:3001/*"
   ],
   "background": {
     "service_worker": "background.js",
@@ -45,7 +46,8 @@
       "matches": [
         "https://flow.google/*",
         "https://flow.google.com/*",
-        "https://labs.google/fx/*"
+        "https://labs.google/fx/tools/flow*",
+        "https://labs.google/fx/*/tools/flow*"
       ],
       "js": ["content.js"],
       "run_at": "document_idle"

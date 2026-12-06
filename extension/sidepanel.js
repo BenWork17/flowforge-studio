@@ -1,38 +1,40 @@
-// FlowForge Companion — Side Panel Controller
+// FlowForge Companion — Side Panel Controller (T1-4 & P1-2)
 // Owns persistent SSE (fetch + ReadableStream with X-FlowForge-Ext-Token header),
-// 12s heartbeat, 5s polling fallback, active shot workbench, PNG clipboard copy,
-// caught take controls (Approve/Resume/Undo/Reassign), and manual download catch.
+// 12s heartbeat, 5s polling fallback, composite runId::nodeId keying, Visual Continuity Chain
+// (Start Frame / Clean Last Frame + Visual Bible Ingredients Copy/Save PNG + promptToken),
+// Veo(3)/Omni(6) ref-cap guard, Lock Shot (Multi-Take A/B), inline Takes Strip + Auto-Trim Warp
+// + Vision QA Verdict / 1-click Retake Fix, and manual download catch.
 
 const DEFAULT_SERVER_URL = 'http://127.0.0.1:3001';
 const HEARTBEAT_INTERVAL_MS = 12_000;
 const POLL_FALLBACK_INTERVAL_MS = 5_000;
 const SSE_INITIAL_BACKOFF_MS = 2_000;
 const SSE_MAX_BACKOFF_MS = 15_000;
-const MAX_BLOB_CACHE_SIZE = 40;
+const MAX_BLOB_CACHE_SIZE = 48;
 
 const STORAGE_KEYS = {
   SERVER_URL: 'serverUrl',
   EXT_TOKEN: 'extToken',
 };
 
-const FLOW_MODE_LABELS = {
-  text_to_video: 'Text-to-Video',
-  flow_t2v: 'Text-to-Video',
-  ingredients_to_video: 'Ingredients',
-  flow_ingredients: 'Ingredients',
-  first_last_frame: 'Frames / Match-Cut',
-  flow_frames_matchcut: 'Frames / Match-Cut',
-  extend_video: 'Extend',
-  flow_extend_jumpto: 'Extend / Jump To',
-  flow_jump_to: 'Jump To',
-  flow_insert_remove: 'Insert / Remove',
-  flow_scenebuilder: 'Scenebuilder',
-  flow_camera_controls: 'Camera Controls',
-  flow_relighting: 'Relighting',
-  standalone_upscale: 'Upscale',
-  center_safe_crop: 'Center-Safe Crop',
-  flow_pack_wait_inbox: 'Flow Bridge',
-  proxy_draft_handoff: 'Proxy Draft',
+const FLOW_MODE_META = {
+  ingredients_to_video: { label: 'Ingredients to Video', badgeClass: 'badge badge-orange', kind: 'ingredients' },
+  flow_ingredients: { label: 'Ingredients to Video', badgeClass: 'badge badge-orange', kind: 'ingredients' },
+  first_last_frame: { label: 'Frames to Video', badgeClass: 'badge badge-blue', kind: 'frames' },
+  flow_frames_matchcut: { label: 'Frames to Video', badgeClass: 'badge badge-blue', kind: 'frames' },
+  extend_video: { label: 'Extend', badgeClass: 'badge badge-violet', kind: 'extend' },
+  flow_extend_jumpto: { label: 'Extend', badgeClass: 'badge badge-violet', kind: 'extend' },
+  text_to_video: { label: 'Text to Video', badgeClass: 'badge badge-neutral', kind: 't2v' },
+  flow_t2v: { label: 'Text to Video', badgeClass: 'badge badge-neutral', kind: 't2v' },
+  flow_jump_to: { label: 'Jump To', badgeClass: 'badge badge-violet', kind: 'extend' },
+  flow_insert_remove: { label: 'Insert / Remove', badgeClass: 'badge badge-orange', kind: 'ingredients' },
+  flow_scenebuilder: { label: 'Scenebuilder', badgeClass: 'badge badge-blue', kind: 'frames' },
+  flow_camera_controls: { label: 'Camera Controls', badgeClass: 'badge badge-blue', kind: 'frames' },
+  flow_relighting: { label: 'Relighting', badgeClass: 'badge badge-orange', kind: 'ingredients' },
+  standalone_upscale: { label: 'Upscale', badgeClass: 'badge badge-neutral', kind: 't2v' },
+  center_safe_crop: { label: 'Center-Safe Crop', badgeClass: 'badge badge-neutral', kind: 't2v' },
+  flow_pack_wait_inbox: { label: 'Flow Bridge', badgeClass: 'badge badge-orange', kind: 'ingredients' },
+  proxy_draft_handoff: { label: 'Proxy Draft', badgeClass: 'badge badge-neutral', kind: 't2v' },
 };
 
 const CAMERA_LABELS = {
@@ -59,6 +61,16 @@ const SHOT_STATUS_LABELS = {
   rejected: 'Cần quay lại',
 };
 
+const ASSET_TYPE_LABELS = {
+  character: 'Nhân vật',
+  location: 'Bối cảnh',
+  prop: 'Đạo cụ',
+  style_plate: 'Phong cách',
+  product_plate: 'Sản phẩm',
+  contact_sheet: 'Bảng gốc',
+  sliced_tile: 'Ô cắt',
+};
+
 // ---------------------------------------------------------------------------
 // Application State
 // ---------------------------------------------------------------------------
@@ -80,9 +92,11 @@ const state = {
   toastTimer: null,
 
   queue: [],
-  selectedRunId: null,
+  selectedRunKey: null, // Composite `${runId}::${nodeId}`
   selectedShotId: null,
+  selectedTakeByShot: new Map(), // shotId -> takeId
 
+  lockShot: false,
   armedState: {
     armed: false,
     runId: null,
@@ -90,6 +104,7 @@ const state = {
     shotId: null,
     shotCode: null,
     episodeTitle: null,
+    lockShot: false,
     armedAt: null,
     armedExpiresAt: null,
   },
@@ -102,7 +117,7 @@ const state = {
   recentDrawerOpen: false,
   recentDownloads: [],
 
-  // Cache artifact image blobs + object URLs: url -> { blob, objectUrl }
+  // Cache artifact image blobs + object URLs: fullUrl -> { blob, objectUrl }
   imageCache: new Map(),
 };
 
@@ -152,7 +167,9 @@ const dom = {
   dismissCaughtBtn: document.getElementById('dismissCaughtBtn'),
   caughtLastFrameImg: document.getElementById('caughtLastFrameImg'),
   caughtThumbFallback: document.getElementById('caughtThumbFallback'),
+  caughtThumbBtns: document.getElementById('caughtThumbBtns'),
   copyCaughtFrameBtn: document.getElementById('copyCaughtFrameBtn'),
+  saveCaughtFrameBtn: document.getElementById('saveCaughtFrameBtn'),
   caughtFileName: document.getElementById('caughtFileName'),
   caughtMetrics: document.getElementById('caughtMetrics'),
   caughtNextNotice: document.getElementById('caughtNextNotice'),
@@ -172,18 +189,25 @@ const dom = {
   syncModeBadge: document.getElementById('syncModeBadge'),
   runSelect: document.getElementById('runSelect'),
   resumeRunBtn: document.getElementById('resumeRunBtn'),
+  runNodeSubline: document.getElementById('runNodeSubline'),
   shotPillsContainer: document.getElementById('shotPillsContainer'),
 
   shotCodeTitle: document.getElementById('shotCodeTitle'),
   flowModeBadge: document.getElementById('flowModeBadge'),
   shotStatusBadge: document.getElementById('shotStatusBadge'),
   shotMetaChips: document.getElementById('shotMetaChips'),
+  flowRecipeBox: document.getElementById('flowRecipeBox'),
+  refCapWarning: document.getElementById('refCapWarning'),
 
   armBox: document.getElementById('armBox'),
   armStatusTitle: document.getElementById('armStatusTitle'),
   armCountdown: document.getElementById('armCountdown'),
   armStatusDesc: document.getElementById('armStatusDesc'),
   toggleArmBtn: document.getElementById('toggleArmBtn'),
+  lockShotRow: document.getElementById('lockShotRow'),
+  lockShotToggle: document.getElementById('lockShotToggle'),
+  lockShotHint: document.getElementById('lockShotHint'),
+  lockShotBadge: document.getElementById('lockShotBadge'),
 
   promptCharCount: document.getElementById('promptCharCount'),
   copyPromptMiniBtn: document.getElementById('copyPromptMiniBtn'),
@@ -191,16 +215,22 @@ const dom = {
   negativePromptBox: document.getElementById('negativePromptBox'),
   fillPromptBtn: document.getElementById('fillPromptBtn'),
 
+  startFrameSection: document.getElementById('startFrameSection'),
+  startFrameSourceBadge: document.getElementById('startFrameSourceBadge'),
+  startFrameContainer: document.getElementById('startFrameContainer'),
+
   assetsCountLabel: document.getElementById('assetsCountLabel'),
   assetsStrip: document.getElementById('assetsStrip'),
 
   shotTakesSection: document.getElementById('shotTakesSection'),
   shotTakesCount: document.getElementById('shotTakesCount'),
-  shotTakesList: document.getElementById('shotTakesList'),
+  takesStripBar: document.getElementById('takesStripBar'),
+  activeTakeDetail: document.getElementById('activeTakeDetail'),
 
   toggleRecentDrawerBtn: document.getElementById('toggleRecentDrawerBtn'),
   recentDrawerChevron: document.getElementById('recentDrawerChevron'),
   recentDownloadsBody: document.getElementById('recentDownloadsBody'),
+  clearAllIngestedBtn: document.getElementById('clearAllIngestedBtn'),
   refreshDownloadsBtn: document.getElementById('refreshDownloadsBtn'),
   recentDownloadsList: document.getElementById('recentDownloadsList'),
 };
@@ -225,6 +255,39 @@ function normalizeLoopbackUrl(raw) {
   } catch {
     return { ok: false, error: 'Địa chỉ URL không hợp lệ (ví dụ: http://127.0.0.1:3001).' };
   }
+}
+
+function getQueueItemKey(item) {
+  if (!item || !item.runId) return '';
+  return `${item.runId}::${item.nodeId || 'default'}`;
+}
+
+function formatNodeLabel(item) {
+  if (!item) return 'Flow Bridge';
+  if (typeof item.nodeLabel === 'string' && item.nodeLabel.trim()) {
+    return item.nodeLabel.trim();
+  }
+  const branch = String(item.branchRole || '').toLowerCase();
+  const nid = String(item.nodeId || '').toLowerCase();
+  if (branch === 'ugc_hooks' || nid.includes('hook')) return 'Hooks Bridge';
+  if (branch === 'ugc_locked_body' || nid.includes('body')) return 'Body Bridge';
+  if (nid === 'flow_bridge_handoff' || item.nodeType === 'flow_bridge_handoff') {
+    return 'Flow Bridge';
+  }
+  return item.nodeId || item.nodeType || 'Bridge';
+}
+
+function formatRunOptionLabel(item) {
+  const seriesOrWf =
+    (typeof item.seriesTitle === 'string' && item.seriesTitle.trim()) ||
+    item.workflowName ||
+    item.caseId;
+  const ep = typeof item.episodeTitle === 'string' && item.episodeTitle.trim() ? item.episodeTitle.trim() : '';
+  const nodeLabel = formatNodeLabel(item);
+  const shotsCount = Array.isArray(item.shots) ? item.shots.length : 0;
+  const n8nTag = item.n8nWaiting ? ' [n8n Wait]' : '';
+  const left = ep ? `${seriesOrWf} / ${ep}` : seriesOrWf;
+  return `${item.caseId} · ${left} — ${nodeLabel} (${shotsCount} shots)${n8nTag}`;
 }
 
 function toEpochMs(val) {
@@ -258,6 +321,16 @@ function formatRelativeTime(isoOrMs) {
   return `${Math.floor(diffSec / 3600)} giờ trước`;
 }
 
+function sanitizeFileSlug(text, fallback = 'asset') {
+  const normalized = String(text || '')
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .replace(/[^a-zA-Z0-9_-]+/g, '_')
+    .replace(/^_+|_+$/g, '')
+    .slice(0, 48);
+  return normalized || fallback;
+}
+
 function estimateFlowCredits(shot, run) {
   if (!shot) return 8;
   if (typeof shot.estimatedFlowCredits === 'number' && shot.estimatedFlowCredits > 0) {
@@ -286,22 +359,88 @@ function getCompiledPrompt(shot) {
     .join('. ');
 }
 
-function getFlowModeDisplay(shot, run) {
+function getFlowModeMeta(shot, run) {
   const modeKey = (shot && shot.operationMode) || (run && run.flowMode) || 'ingredients_to_video';
-  return FLOW_MODE_LABELS[modeKey] || modeKey;
+  return (
+    FLOW_MODE_META[modeKey] || {
+      label: modeKey,
+      badgeClass: 'badge badge-orange',
+      kind: 'ingredients',
+    }
+  );
 }
 
+function getFlowModeDisplay(shot, run) {
+  return getFlowModeMeta(shot, run).label;
+}
+
+function getModelRefCapInfo(shot, run) {
+  const refCapVeo = Number((shot && shot.refCapVeo) || (run && run.refCapVeo)) || 3;
+  const refCapOmni = Number((shot && shot.refCapOmni) || (run && run.refCapOmni)) || 6;
+  const modelStr = `${String((shot && shot.modelId) || '')} ${String((run && run.flowQualityTier) || '')}`.toLowerCase();
+  const isOmni = modelStr.includes('omni');
+  const isVeo = modelStr.includes('veo');
+  const uniqueRefIds = Array.isArray(shot && shot.referenceAssetIds)
+    ? Array.from(new Set(shot.referenceAssetIds.filter(Boolean)))
+    : [];
+  const refCount = uniqueRefIds.length;
+  const effectiveCap = isOmni ? refCapOmni : refCapVeo;
+  const modelLabel = isOmni ? 'Omni' : isVeo ? 'Veo' : 'Flow UI (Veo)';
+
+  let severity = 'ok'; // 'ok' | 'warn' | 'error'
+  let warningText = '';
+
+  if (isVeo && refCount > refCapVeo) {
+    severity = 'error';
+    warningText = `Quá giới hạn Veo (${refCount}/${refCapVeo} ảnh): Google Flow Veo chỉ hỗ trợ tối đa ${refCapVeo} ảnh tham chiếu. Hãy bỏ bớt ${refCount - refCapVeo} ảnh hoặc chuyển sang Omni (tối đa ${refCapOmni} ảnh).`;
+  } else if (isOmni && refCount > refCapOmni) {
+    severity = 'error';
+    warningText = `Quá giới hạn Omni (${refCount}/${refCapOmni} ảnh): Omni chỉ hỗ trợ tối đa ${refCapOmni} ảnh tham chiếu. Hãy bỏ bớt ${refCount - refCapOmni} ảnh.`;
+  } else if (!isVeo && !isOmni && refCount > refCapVeo) {
+    severity = refCount > refCapOmni ? 'error' : 'warn';
+    warningText =
+      refCount > refCapOmni
+        ? `Quá giới hạn ảnh tham chiếu (${refCount} ảnh): Veo tối đa ${refCapVeo} ảnh và Omni tối đa ${refCapOmni} ảnh.`
+        : `Cảnh báo Ref Cap (${refCount} ảnh): Veo trên Google Flow chỉ nhận tối đa ${refCapVeo} ảnh — chỉ Omni 1.2 mới hỗ trợ tối đa ${refCapOmni} ảnh!`;
+  }
+
+  return {
+    refCount,
+    refCapVeo,
+    refCapOmni,
+    effectiveCap,
+    isOmni,
+    isVeo,
+    modelLabel,
+    severity,
+    warningText,
+  };
+}
+
+/**
+ * Resolves any FlowForge artifact/media URL cleanly onto the paired loopback origin.
+ * Never returns raw local filesystem paths (e.g. C:\... or relative disk paths).
+ */
 function resolveArtifactUrl(relOrAbsUrl) {
   if (typeof relOrAbsUrl !== 'string' || !relOrAbsUrl.trim()) return null;
   const trimmed = relOrAbsUrl.trim();
-  if (trimmed.startsWith('/api/artifacts/')) {
+  if (trimmed.startsWith('/api/artifacts/') || trimmed.startsWith('/api/media/')) {
     return `${state.serverUrl}${trimmed}`;
+  }
+  if (trimmed.startsWith('api/artifacts/') || trimmed.startsWith('api/media/')) {
+    return `${state.serverUrl}/${trimmed}`;
   }
   try {
     const parsed = new URL(trimmed);
-    const serverOrigin = new URL(state.serverUrl).origin;
-    if (parsed.origin === serverOrigin && parsed.pathname.startsWith('/api/artifacts/')) {
-      return parsed.toString();
+    const host = parsed.hostname.toLowerCase();
+    const isLoopback = host === '127.0.0.1' || host === 'localhost' || host === '[::1]';
+    if (
+      parsed.protocol === 'http:' &&
+      isLoopback &&
+      (parsed.pathname.startsWith('/api/artifacts/') || parsed.pathname.startsWith('/api/media/'))
+    ) {
+      // Normalize onto the paired serverUrl origin so localhost <-> 127.0.0.1 stays consistent
+      return `${state.serverUrl}${parsed.pathname}${parsed.search}`;
     }
   } catch {
     // Ignore non-URL local disk paths
@@ -374,10 +513,27 @@ async function apiRequest(path, options = {}, overrideAuth = null) {
   return { ok: res.ok, status: res.status, data };
 }
 
+/**
+ * Calls the extension-namespaced route first (strict chrome-extension:// CORS boundary),
+ * and cleanly falls back to secondary route(s) if 404/403 (e.g. during staged backend rollouts).
+ */
+async function apiRequestWithFallbacks(paths, options = {}) {
+  let lastRes = { ok: false, status: 0, data: null };
+  for (let i = 0; i < paths.length; i += 1) {
+    const res = await apiRequest(paths[i], options);
+    lastRes = res;
+    if (res.ok) return res;
+    if (res.status !== 404 && res.status !== 403 && res.status !== 405) {
+      return res;
+    }
+  }
+  return lastRes;
+}
+
 async function sendHeartbeat(overrideAuth = null) {
   const manifest = chrome.runtime.getManifest();
   const payload = {
-    extensionVersion: manifest.version || '1.0.0',
+    extensionVersion: manifest.version || '1.1.0',
     activeTabUrl: state.activeTabUrl || null,
     armedState: buildHeartbeatArmedPayload(),
   };
@@ -440,14 +596,10 @@ function startLiveSync() {
   stopLiveSync();
   if (!state.paired || !state.extToken) return;
 
-  // Immediate initial fetch + heartbeat
   fetchQueue();
   sendHeartbeat().catch(() => {});
-
-  // Start SSE stream over fetch() + ReadableStream (token strictly in HTTP header)
   connectSseStream();
 
-  // 12-second heartbeat loop
   state.heartbeatTimer = setInterval(async () => {
     if (!state.paired) return;
     await refreshFlowTabStatus();
@@ -463,7 +615,6 @@ function startLiveSync() {
     }
   }, HEARTBEAT_INTERVAL_MS);
 
-  // 5-second polling fallback whenever SSE is disconnected
   state.pollTimer = setInterval(() => {
     if (!state.paired) return;
     if (!state.sseConnected) {
@@ -491,6 +642,9 @@ const SSE_REFRESH_EVENTS = new Set([
   'queue',
   'take_ingested',
   'take_caught',
+  'take_updated',
+  'take_audited',
+  'shot_retake_armed',
   'take_undone',
   'take_reassigned',
   'take_approved',
@@ -518,6 +672,95 @@ function handleSseEvent(eventName, rawData) {
 
   const effectiveType =
     (parsed && typeof parsed.type === 'string' && parsed.type) || eventName;
+  const payload = (parsed && parsed.payload && typeof parsed.payload === 'object' ? parsed.payload : parsed) || {};
+  const eventShotId = (parsed && parsed.shotId) || payload.shotId || null;
+  const eventRunId = (parsed && parsed.runId) || payload.runId || null;
+  const eventNodeId = (parsed && parsed.nodeId) || payload.nodeId || null;
+  const eventShotCode = payload.shotCode || '';
+
+  if (effectiveType === 'shot_retake_armed') {
+    if (eventRunId) {
+      const matchedItem =
+        state.queue.find(
+          (r) => r.runId === eventRunId && (!eventNodeId || r.nodeId === eventNodeId),
+        ) || state.queue.find((r) => r.runId === eventRunId);
+      if (matchedItem) {
+        state.selectedRunKey = getQueueItemKey(matchedItem);
+      }
+    }
+    if (eventShotId) {
+      state.selectedShotId = eventShotId;
+    }
+    showToast(
+      `Retake Fix${eventShotCode ? ` cho ${eventShotCode}` : ''} đã gửi từ /bridge — Prompt mới đã cập nhật!`,
+      'warn',
+      5000,
+    );
+    fetchQueue();
+    return;
+  }
+
+  if (effectiveType === 'take_updated') {
+    // Trim re-extracts last_frame.png in-place at the same URL -> bust cached image so clean frame shows!
+    if (payload.lastFrameUrl) {
+      invalidateImageCacheUrl(payload.lastFrameUrl);
+    } else {
+      clearImageCache();
+    }
+    if (payload.autoWarpTrim || payload.trimmed || payload.trimEndSec !== undefined) {
+      showToast(
+        `Đã cắt đầu/đuôi lỗi AI & cập nhật last_frame.png sạch${eventShotCode ? ` (${eventShotCode})` : ''}.`,
+        'success',
+        3200,
+      );
+    }
+    fetchQueue();
+    return;
+  }
+
+  if (effectiveType === 'take_audited') {
+    const score =
+      typeof payload.overallScore === 'number'
+        ? `${payload.overallScore.toFixed(1)}/10`
+        : '';
+    showToast(
+      `Vision QA hoàn tất${eventShotCode ? ` (${eventShotCode})` : ''}${score ? ` · ${score}` : ''}.`,
+      'default',
+      3600,
+    );
+    fetchQueue();
+    return;
+  }
+
+  if (effectiveType === 'take_ingested') {
+    if (payload.lastFrameUrl) {
+      invalidateImageCacheUrl(payload.lastFrameUrl);
+    }
+    fetchQueue();
+    return;
+  }
+
+  if (effectiveType === 'run_resumed') {
+    if (
+      eventRunId &&
+      state.armedState.armed &&
+      state.armedState.runId === eventRunId &&
+      (!eventNodeId || !state.armedState.nodeId || state.armedState.nodeId === eventNodeId)
+    ) {
+      sendBgMessage({
+        type: 'SET_ARMED_STATE',
+        payload: { armed: false, runId: eventRunId, nodeId: eventNodeId },
+      }).then((res) => {
+        if (res && res.ok && res.armedState) {
+          state.armedState = res.armedState;
+          renderWorkbench();
+        }
+      });
+    }
+    showToast('Luồng DAG đã tiếp tục chạy!', 'success', 3000);
+    fetchQueue();
+    return;
+  }
 
   if (SSE_REFRESH_EVENTS.has(effectiveType) || SSE_REFRESH_EVENTS.has(eventName)) {
     fetchQueue();
@@ -569,7 +812,6 @@ async function connectSseStream() {
       if (done) break;
       buffer += decoder.decode(value, { stream: true });
 
-      // Normalize CRLF -> LF and split complete SSE frames
       buffer = buffer.replace(/\r\n/g, '\n');
       let sepIndex = buffer.indexOf('\n\n');
       while (sepIndex !== -1) {
@@ -607,19 +849,43 @@ async function connectSseStream() {
 }
 
 // ---------------------------------------------------------------------------
-// Authenticated Image Fetch + PNG Clipboard Copy
+// Authenticated Image Fetch, PNG Clipboard Copy & 1-Click Save PNG
 // ---------------------------------------------------------------------------
 
-async function fetchAuthenticatedImage(artifactUrl) {
+function invalidateImageCacheUrl(artifactUrl) {
+  const fullUrl = resolveArtifactUrl(artifactUrl);
+  if (!fullUrl) return;
+  const existing = state.imageCache.get(fullUrl);
+  if (existing && existing.objectUrl) {
+    URL.revokeObjectURL(existing.objectUrl);
+  }
+  state.imageCache.delete(fullUrl);
+}
+
+function clearImageCache() {
+  for (const entry of state.imageCache.values()) {
+    if (entry && entry.objectUrl) {
+      URL.revokeObjectURL(entry.objectUrl);
+    }
+  }
+  state.imageCache.clear();
+}
+
+async function fetchAuthenticatedImage(artifactUrl, forceFresh = false) {
   const fullUrl = resolveArtifactUrl(artifactUrl);
   if (!fullUrl) return null;
 
-  const cached = state.imageCache.get(fullUrl);
-  if (cached) return cached;
+  if (forceFresh) {
+    invalidateImageCacheUrl(fullUrl);
+  } else {
+    const cached = state.imageCache.get(fullUrl);
+    if (cached) return cached;
+  }
 
   try {
     const res = await fetch(fullUrl, {
       method: 'GET',
+      cache: 'no-store',
       headers: {
         'X-FlowForge-Ext-Token': state.extToken,
       },
@@ -667,6 +933,15 @@ async function convertBlobToPng(blob) {
   }
 }
 
+function blobToDataUrl(blob) {
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onload = () => resolve(String(reader.result || ''));
+    reader.onerror = () => reject(new Error('FileReader failed'));
+    reader.readAsDataURL(blob);
+  });
+}
+
 async function copyArtifactImageAsPng(artifactUrl, label = 'ảnh') {
   try {
     const entry = await fetchAuthenticatedImage(artifactUrl);
@@ -685,22 +960,61 @@ async function copyArtifactImageAsPng(artifactUrl, label = 'ảnh') {
   }
 }
 
-function clearImageCache() {
-  for (const entry of state.imageCache.values()) {
-    if (entry && entry.objectUrl) {
-      URL.revokeObjectURL(entry.objectUrl);
-    }
+async function downloadArtifactAsPng(artifactUrl, suggestedFilename, label = 'ảnh') {
+  const fullUrl = resolveArtifactUrl(artifactUrl);
+  if (!fullUrl) {
+    showToast(`Không tìm thấy đường dẫn hợp lệ cho ${label}.`, 'error');
+    return;
   }
-  state.imageCache.clear();
+
+  let downloadUrl = fullUrl;
+  try {
+    const entry = await fetchAuthenticatedImage(fullUrl);
+    if (entry && entry.blob && entry.blob.type && entry.blob.type !== 'image/png') {
+      const pngBlob = await convertBlobToPng(entry.blob);
+      const dataUrl = await blobToDataUrl(pngBlob);
+      if (dataUrl.startsWith('data:image/png;base64,')) {
+        downloadUrl = dataUrl;
+      }
+    }
+  } catch {
+    // Fallback to direct loopback artifact URL
+    downloadUrl = fullUrl;
+  }
+
+  const res = await sendBgMessage({
+    type: 'DOWNLOAD_ARTIFACT_PNG',
+    url: downloadUrl,
+    filename: suggestedFilename || 'flowforge_asset.png',
+  });
+
+  if (res && res.ok) {
+    showToast(`Đã lưu ${label} (${res.filename}) vào thư mục Downloads!`, 'success');
+  } else {
+    showToast((res && res.error) || `Không thể lưu ${label}.`, 'error');
+  }
+}
+
+async function copyTextWithToast(text, label = 'nội dung') {
+  if (!text) {
+    showToast(`Chưa có ${label} để sao chép.`, 'warn');
+    return;
+  }
+  try {
+    await navigator.clipboard.writeText(text);
+    showToast(`Đã copy ${label} vào clipboard!`, 'success', 2400);
+  } catch {
+    showToast(`Không thể copy ${label}.`, 'error');
+  }
 }
 
 // ---------------------------------------------------------------------------
-// Queue Selection & Rendering
+// Queue Selection & Continuity Resolvers
 // ---------------------------------------------------------------------------
 
 function getSelectedRun() {
   if (!state.queue.length) return null;
-  return state.queue.find((r) => r.runId === state.selectedRunId) || state.queue[0];
+  return state.queue.find((r) => getQueueItemKey(r) === state.selectedRunKey) || state.queue[0];
 }
 
 function getSelectedShot(run) {
@@ -709,23 +1023,36 @@ function getSelectedShot(run) {
   return targetRun.shots.find((s) => s.id === state.selectedShotId) || targetRun.shots[0];
 }
 
+function isArmedOnShot(run, shot) {
+  const armed = state.armedState;
+  const expMs = toEpochMs(armed.armedExpiresAt);
+  if (!armed.armed || expMs <= Date.now() || !run || !shot) return false;
+  if (armed.runId !== run.runId || armed.shotId !== shot.id) return false;
+  if (armed.nodeId && run.nodeId && armed.nodeId !== run.nodeId) return false;
+  return true;
+}
+
 function applyQueueSnapshot(queue) {
   state.queue = Array.isArray(queue) ? queue : [];
 
   if (!state.queue.length) {
-    state.selectedRunId = null;
+    state.selectedRunKey = null;
     state.selectedShotId = null;
     renderWorkbench();
     return;
   }
 
-  // Prefer armed run/shot if currently valid and no explicit selection yet
-  if (!state.selectedRunId || !state.queue.some((r) => r.runId === state.selectedRunId)) {
+  // Keep existing composite runId::nodeId selection if still active; else prefer armed run+node
+  if (!state.selectedRunKey || !state.queue.some((r) => getQueueItemKey(r) === state.selectedRunKey)) {
     const armedRun =
       state.armedState.armed && state.armedState.runId
-        ? state.queue.find((r) => r.runId === state.armedState.runId)
+        ? state.queue.find(
+            (r) =>
+              r.runId === state.armedState.runId &&
+              (!state.armedState.nodeId || r.nodeId === state.armedState.nodeId),
+          ) || state.queue.find((r) => r.runId === state.armedState.runId)
         : null;
-    state.selectedRunId = armedRun ? armedRun.runId : state.queue[0].runId;
+    state.selectedRunKey = getQueueItemKey(armedRun || state.queue[0]);
   }
 
   const run = getSelectedRun();
@@ -744,6 +1071,89 @@ function applyQueueSnapshot(queue) {
 
   renderWorkbench();
 }
+
+/**
+ * Resolves the Start Frame (preferring shot.startFrameUrl for Ep N -> Ep N+1 Closing Hero Frame,
+ * then shot.prevLastFrameUrl / shot.previousLastFrameUrl, then immediate predecessor's winning take).
+ */
+function resolveStartFrameInfo(run, shot) {
+  if (!shot) return null;
+
+  // 1. Explicit startFrameUrl (Ep N -> Ep N+1 Closing Hero Frame or assigned Start Frame)
+  const explicitStartUrl =
+    resolveArtifactUrl(shot.startFrameUrl) || resolveArtifactUrl(shot.startFramePath);
+  if (explicitStartUrl) {
+    const isEpCarry = Number(shot.shotIndex || 0) === 0;
+    return {
+      url: explicitStartUrl,
+      badge: isEpCarry ? 'Hero Frame Tập trước' : 'Start Frame',
+      badgeClass: 'badge badge-orange',
+      title: isEpCarry
+        ? 'Closing Hero Frame (Tập N → Tập N+1)'
+        : `Start Frame · ${shot.shotCode}`,
+      meta: isEpCarry
+        ? 'Khung hình chốt tập trước — thả vào ô Start Frame của Google Flow để giữ liền mạch giữa 2 tập.'
+        : 'Khung hình mở đầu được chỉ định sẵn cho shot này.',
+      filename: `FlowForge_${sanitizeFileSlug(shot.shotCode, 'shot')}_start_frame.png`,
+    };
+  }
+
+  // 2. Server-provided clean prevLastFrameUrl / previousLastFrameUrl
+  const serverPrevUrl =
+    resolveArtifactUrl(shot.prevLastFrameUrl) || resolveArtifactUrl(shot.previousLastFrameUrl);
+  const idx = run && Array.isArray(run.shots) ? run.shots.findIndex((s) => s.id === shot.id) : -1;
+  const prevShot = idx > 0 ? run.shots[idx - 1] : null;
+  const prevTakes = prevShot && Array.isArray(prevShot.takes) ? prevShot.takes : [];
+  const prevChosenTake =
+    prevTakes.find((t) => t.id === prevShot.selectedTakeId && t.lastFrameUrl) ||
+    [...prevTakes].reverse().find((t) => t.status !== 'rejected' && t.lastFrameUrl) ||
+    null;
+
+  const isPrevTrimmed = Boolean(
+    prevChosenTake && (prevChosenTake.trimEndSec != null || Number(prevChosenTake.trimStartSec || 0) > 0),
+  );
+
+  if (serverPrevUrl) {
+    return {
+      url: serverPrevUrl,
+      badge: isPrevTrimmed ? 'Clean Trimmed Last Frame' : 'Last Frame Shot trước',
+      badgeClass: isPrevTrimmed ? 'badge badge-success' : 'badge badge-blue',
+      title: prevShot ? `Last Frame của ${prevShot.shotCode}` : 'Last Frame của Shot trước',
+      meta: isPrevTrimmed
+        ? 'Đã cắt đuôi lỗi AI và trích xuất lại last_frame.png sạch — Copy/Lưu PNG để kéo vào Google Flow.'
+        : 'Trích xuất từ take của shot trước — Copy PNG (Ctrl+V) hoặc Lưu PNG để nối mạch chuyển động.',
+      filename: `FlowForge_${sanitizeFileSlug(prevShot ? prevShot.shotCode : shot.shotCode, 'prev')}_last_frame.png`,
+    };
+  }
+
+  // 3. Local derivation strictly from immediate previous shot (idx - 1 ONLY — never leak across empty shots)
+  if (prevChosenTake && prevChosenTake.lastFrameUrl) {
+    const derivedUrl = resolveArtifactUrl(prevChosenTake.lastFrameUrl);
+    if (derivedUrl) {
+      return {
+        url: derivedUrl,
+        badge: isPrevTrimmed ? 'Clean Trimmed Last Frame' : 'Last Frame Shot trước',
+        badgeClass: isPrevTrimmed ? 'badge badge-success' : 'badge badge-blue',
+        title: `Last Frame của ${prevShot.shotCode} (v${prevChosenTake.takeNumber})`,
+        meta: isPrevTrimmed
+          ? 'Đã cắt đuôi lỗi AI và trích xuất lại frame sạch — sẵn sàng thả vào Google Flow.'
+          : 'Khung hình cuối từ shot ngay trước — Copy PNG hoặc Lưu PNG chỉ với 1 chạm.',
+        filename: `FlowForge_${sanitizeFileSlug(prevShot.shotCode, 'prev')}_v${prevChosenTake.takeNumber}_last_frame.png`,
+      };
+    }
+  }
+
+  return null;
+}
+
+function resolveEndFrameUrl(shot) {
+  if (!shot) return null;
+  return resolveArtifactUrl(shot.endFrameUrl) || resolveArtifactUrl(shot.endFramePath);
+}
+
+// ---------------------------------------------------------------------------
+// Renderers
+// ---------------------------------------------------------------------------
 
 function setConnectionStatus(nextStatus) {
   state.connectionStatus = nextStatus;
@@ -830,7 +1240,9 @@ function renderCaughtTakeCard() {
   }
 
   dom.caughtTakeCard.classList.remove('hidden');
-  dom.caughtShotLabel.textContent = caught.shotCode || 'Shot';
+  dom.approveCaughtBtn.disabled = false;
+  dom.approveCaughtBtn.textContent = 'Duyệt Winner';
+  dom.caughtShotLabel.textContent = `${caught.shotCode || 'Shot'} · v${caught.take.takeNumber || 1}`;
   dom.caughtSourceBadge.textContent = caught.source === 'manual' ? 'Thủ công' : 'Auto-Catch';
   dom.caughtFileName.textContent = caught.fileName || 'video.mp4';
   dom.caughtFileName.title = caught.filePath || caught.fileName || '';
@@ -843,38 +1255,42 @@ function renderCaughtTakeCard() {
   if (m.codec) parts.push(String(m.codec).toUpperCase());
   dom.caughtMetrics.textContent = parts.length ? parts.join(' · ') : 'Đã trích xuất ffprobe + last_frame.png';
 
-  if (caught.nextShot && caught.nextShot.shotCode) {
+  if (caught.shotLocked) {
+    dom.caughtNextNotice.textContent = `🔒 Đang khóa ${caught.shotCode || 'Shot'} (Multi-Take A/B) — tải thêm take mới hoặc chọn Winner ở dưới.`;
+    dom.caughtNextNotice.classList.remove('hidden');
+  } else if (caught.nextShot && caught.nextShot.shotCode) {
     dom.caughtNextNotice.textContent = `Đã tự động bật Auto-Catch cho Shot tiếp theo: ${caught.nextShot.shotCode}`;
     dom.caughtNextNotice.classList.remove('hidden');
   } else {
     dom.caughtNextNotice.classList.add('hidden');
   }
 
-  // Load last_frame.png preview safely via authenticated fetch
   const lastFrameUrl = caught.lastFrameUrl || (caught.take && caught.take.lastFrameUrl) || null;
   dom.caughtLastFrameImg.classList.add('hidden');
-  dom.copyCaughtFrameBtn.classList.add('hidden');
+  dom.caughtThumbBtns.classList.add('hidden');
   dom.caughtThumbFallback.classList.remove('hidden');
   dom.caughtThumbFallback.textContent = lastFrameUrl ? 'Đang tải frame...' : 'Chưa có frame';
 
   if (lastFrameUrl) {
     fetchAuthenticatedImage(lastFrameUrl).then((entry) => {
-      // Ensure card still renders the same caught take
       if (!state.lastCaughtTake || state.lastCaughtTake.take?.id !== caught.take?.id) return;
       if (entry && entry.objectUrl) {
         dom.caughtLastFrameImg.src = entry.objectUrl;
         dom.caughtLastFrameImg.classList.remove('hidden');
         dom.caughtThumbFallback.classList.add('hidden');
-        dom.copyCaughtFrameBtn.classList.remove('hidden');
+        dom.caughtThumbBtns.classList.remove('hidden');
       } else {
         dom.caughtThumbFallback.textContent = 'Không tải được frame';
       }
     });
   }
 
-  // Populate reassign shot dropdown from matching run (or active run), preserving current selection
   const runForTake =
-    state.queue.find((r) => r.runId === caught.runId) || getSelectedRun();
+    state.queue.find(
+      (r) => r.runId === caught.runId && (!caught.nodeId || r.nodeId === caught.nodeId),
+    ) ||
+    state.queue.find((r) => r.runId === caught.runId) ||
+    getSelectedRun();
   const prevSelectedTarget = dom.reassignShotSelect.value;
   dom.reassignShotSelect.innerHTML = '';
   const shots = (runForTake && Array.isArray(runForTake.shots) ? runForTake.shots : []).filter(
@@ -904,19 +1320,20 @@ function renderArmedBox(run, shot) {
   const now = Date.now();
   const expMs = toEpochMs(armed.armedExpiresAt);
   const isArmedValid = Boolean(armed.armed && expMs > now);
-  const isArmedOnThisShot = Boolean(
-    isArmedValid && run && shot && armed.runId === run.runId && armed.shotId === shot.id,
-  );
+  const isArmedOnThisShot = isArmedOnShot(run, shot);
 
   dom.armBox.classList.toggle('arm-on', isArmedOnThisShot);
   dom.armBox.classList.toggle('arm-off', !isArmedOnThisShot);
 
   if (isArmedOnThisShot) {
-    dom.armStatusTitle.textContent = `ĐANG BẬT AUTO-CATCH · ${shot.shotCode}`;
+    dom.armStatusTitle.textContent = state.lockShot
+      ? `AUTO-CATCH (KHÓA A/B) · ${shot.shotCode}`
+      : `ĐANG BẬT AUTO-CATCH · ${shot.shotCode}`;
     dom.armCountdown.textContent = formatCountdown(expMs - now);
     dom.armCountdown.classList.remove('hidden');
-    dom.armStatusDesc.textContent =
-      'Tải video từ Google Flow xuống — Extension sẽ tự động bắt, trích xuất last_frame.png và chuyển sang shot kế tiếp.';
+    dom.armStatusDesc.textContent = state.lockShot
+      ? 'Đang khóa Shot — mọi video tải từ Google Flow sẽ nạp thành v1, v2, v3 cho shot này mà không tự nhảy shot.'
+      : 'Tải video từ Google Flow xuống — Extension sẽ tự động bắt, trích xuất last_frame.png và chuyển sang shot kế tiếp.';
     dom.toggleArmBtn.textContent = 'Tắt Auto-Catch';
   } else if (isArmedValid) {
     dom.armStatusTitle.textContent = `Đang bật cho ${armed.shotCode || 'shot khác'}`;
@@ -931,80 +1348,252 @@ function renderArmedBox(run, shot) {
       'Bật trước khi bấm tải video từ Google Flow để tự động nạp vào shot này (hiệu lực 30 phút).';
     dom.toggleArmBtn.textContent = 'Bật Auto-Catch';
   }
+
+  // Sync Lock Shot (Multi-Take A/B) UI
+  dom.lockShotToggle.checked = Boolean(state.lockShot);
+  dom.lockShotRow.classList.toggle('locked', Boolean(state.lockShot));
+  dom.lockShotBadge.textContent = state.lockShot ? 'Đang khóa' : 'Tắt';
+  dom.lockShotBadge.className = state.lockShot ? 'badge badge-warn' : 'badge badge-neutral';
+  dom.lockShotHint.textContent = state.lockShot
+    ? 'Auto-Catch sẽ giữ nguyên Shot này để bắt nhiều Take A/B (v1, v2, v3).'
+    : 'Tắt tự chuyển Shot để quay 2–3 take A/B trên cùng một shot.';
 }
 
-function collectReferenceImages(run, shot) {
-  const items = [];
-  const seenUrls = new Set();
+function renderFlowRecipeAndRefGuard(run, shot, refCapInfo, startFrameInfo) {
+  const modeMeta = getFlowModeMeta(shot, run);
+  const steps = [];
 
-  const pushItem = (kindLabel, name, rawUrl) => {
-    const resolved = resolveArtifactUrl(rawUrl);
-    if (!resolved || seenUrls.has(resolved)) return;
-    seenUrls.add(resolved);
-    items.push({ kindLabel, name, url: resolved });
-  };
+  if (modeMeta.kind === 'frames') {
+    steps.push(
+      startFrameInfo
+        ? `Bước trên Flow: Chọn "Frames to Video" · Thả Start Frame bên dưới vào ô khung đầu → Dán Prompt → Bấm Generate.`
+        : `Bước trên Flow: Chọn "Frames to Video" · Chuẩn bị Start/End Frame → Dán Prompt → Bấm Generate.`,
+    );
+  } else if (modeMeta.kind === 'extend') {
+    steps.push(
+      `Bước trên Flow: Mở clip liền trước trên Google Flow → Chọn "Extend" → Dán Prompt nối tiếp chuyển động.`,
+    );
+  } else if (modeMeta.kind === 't2v') {
+    steps.push(
+      `Bước trên Flow: Chọn "Text to Video" · Không cần ảnh tham chiếu → Dán Prompt → Bấm Generate.`,
+    );
+  } else {
+    steps.push(
+      `Bước trên Flow: Chọn "Ingredients to Video" · Dùng tối đa ${refCapInfo.effectiveCap} ảnh tham chiếu (${refCapInfo.modelLabel}) bên dưới → Dán Prompt → Bấm Generate.`,
+    );
+  }
 
-  // 1. Previous shot's last_frame.png (server-provided OR derived from queue shots)
-  if (shot.previousLastFrameUrl) {
-    pushItem('Last Frame trước', 'Start Frame (Shot trước)', shot.previousLastFrameUrl);
-  } else if (run && Array.isArray(run.shots)) {
-    const idx = run.shots.findIndex((s) => s.id === shot.id);
-    if (idx > 0) {
-      const prevShot = run.shots[idx - 1];
-      const takes = Array.isArray(prevShot.takes) ? prevShot.takes : [];
-      const chosenTake =
-        takes.find((t) => t.id === prevShot.selectedTakeId && t.lastFrameUrl) ||
-        [...takes].reverse().find((t) => t.lastFrameUrl);
-      if (chosenTake && chosenTake.lastFrameUrl) {
-        pushItem('Last Frame trước', `Last Frame ${prevShot.shotCode}`, chosenTake.lastFrameUrl);
+  dom.flowRecipeBox.innerHTML = '';
+  const stepEl = document.createElement('div');
+  stepEl.className = 'recipe-step';
+  stepEl.textContent = steps[0];
+  dom.flowRecipeBox.appendChild(stepEl);
+
+  const narration =
+    (typeof shot.narrationVi === 'string' && shot.narrationVi.trim()) ||
+    (typeof shot.subtitleText === 'string' && shot.subtitleText.trim()) ||
+    '';
+  if (narration) {
+    const narEl = document.createElement('div');
+    narEl.className = 'recipe-narration';
+    narEl.textContent = `🎙 Lời thoại (VO): “${narration}”`;
+    dom.flowRecipeBox.appendChild(narEl);
+  }
+  dom.flowRecipeBox.classList.remove('hidden');
+
+  if (refCapInfo.warningText) {
+    dom.refCapWarning.textContent = `⚠ ${refCapInfo.warningText}`;
+    dom.refCapWarning.className =
+      refCapInfo.severity === 'error' ? 'alert alert-error' : 'alert alert-warn';
+    dom.refCapWarning.classList.remove('hidden');
+  } else {
+    dom.refCapWarning.classList.add('hidden');
+  }
+}
+
+function renderStartFrameCard(run, shot, startFrameInfo) {
+  dom.startFrameContainer.innerHTML = '';
+  const endFrameUrl = resolveEndFrameUrl(shot);
+
+  if (!startFrameInfo && !endFrameUrl) {
+    dom.startFrameSourceBadge.textContent = 'Chưa có';
+    dom.startFrameSourceBadge.className = 'badge badge-neutral';
+    const empty = document.createElement('div');
+    empty.className = 'assets-empty';
+    empty.textContent =
+      'Chưa có Start Frame hoặc Last Frame từ shot trước. Sau khi bắt/cắt xong shot trước, ảnh last_frame.png sạch sẽ tự hiện tại đây.';
+    dom.startFrameContainer.appendChild(empty);
+    return;
+  }
+
+  const currentShotId = shot.id;
+
+  if (startFrameInfo) {
+    dom.startFrameSourceBadge.textContent = startFrameInfo.badge;
+    dom.startFrameSourceBadge.className = startFrameInfo.badgeClass;
+
+    const card = document.createElement('div');
+    card.className = 'start-frame-card';
+
+    const thumbWrap = document.createElement('div');
+    thumbWrap.className = 'start-frame-thumb-wrap';
+
+    const img = document.createElement('img');
+    img.className = 'start-frame-thumb hidden';
+    img.alt = startFrameInfo.title;
+
+    const fallback = document.createElement('div');
+    fallback.className = 'start-frame-fallback';
+    fallback.textContent = 'Đang tải...';
+
+    thumbWrap.appendChild(img);
+    thumbWrap.appendChild(fallback);
+
+    const body = document.createElement('div');
+    body.className = 'start-frame-body';
+
+    const topCopy = document.createElement('div');
+    const titleEl = document.createElement('div');
+    titleEl.className = 'start-frame-title';
+    titleEl.textContent = startFrameInfo.title;
+
+    const metaEl = document.createElement('div');
+    metaEl.className = 'start-frame-meta';
+    metaEl.textContent = startFrameInfo.meta;
+
+    topCopy.appendChild(titleEl);
+    topCopy.appendChild(metaEl);
+
+    const actions = document.createElement('div');
+    actions.className = 'start-frame-actions';
+
+    const copyBtn = document.createElement('button');
+    copyBtn.type = 'button';
+    copyBtn.className = 'btn btn-primary btn-xs';
+    copyBtn.textContent = 'Copy PNG';
+    copyBtn.addEventListener('click', () => {
+      copyArtifactImageAsPng(startFrameInfo.url, startFrameInfo.title);
+    });
+
+    const saveBtn = document.createElement('button');
+    saveBtn.type = 'button';
+    saveBtn.className = 'btn btn-secondary btn-xs';
+    saveBtn.textContent = 'Lưu PNG';
+    saveBtn.addEventListener('click', () => {
+      downloadArtifactAsPng(startFrameInfo.url, startFrameInfo.filename, startFrameInfo.title);
+    });
+
+    actions.appendChild(copyBtn);
+    actions.appendChild(saveBtn);
+
+    body.appendChild(topCopy);
+    body.appendChild(actions);
+
+    card.appendChild(thumbWrap);
+    card.appendChild(body);
+    dom.startFrameContainer.appendChild(card);
+
+    fetchAuthenticatedImage(startFrameInfo.url).then((entry) => {
+      if (state.selectedShotId !== currentShotId) return;
+      if (entry && entry.objectUrl) {
+        img.src = entry.objectUrl;
+        img.classList.remove('hidden');
+        fallback.classList.add('hidden');
+      } else {
+        fallback.textContent = 'Không có preview';
       }
-    }
+    });
+  } else {
+    dom.startFrameSourceBadge.textContent = 'End Frame';
+    dom.startFrameSourceBadge.className = 'badge badge-blue';
   }
 
-  // 2. Explicit start/end frame URLs if present
-  if (shot.startFramePath) {
-    pushItem('Start Frame', 'Start Frame', shot.startFramePath);
-  }
-  if (shot.endFramePath) {
-    pushItem('End Frame', 'End Frame', shot.endFramePath);
-  }
+  if (endFrameUrl) {
+    const endRow = document.createElement('div');
+    endRow.className = 'end-frame-chip-row';
 
-  // 3. Ingredients from BridgeQueueItem.ingredients (prioritizing shot.referenceAssetIds)
+    const endLabel = document.createElement('span');
+    endLabel.className = 'muted-xs';
+    endLabel.textContent = `🎯 End Frame (${shot.shotCode})`;
+
+    const endBtns = document.createElement('div');
+    endBtns.style.display = 'flex';
+    endBtns.style.gap = '5px';
+
+    const copyEndBtn = document.createElement('button');
+    copyEndBtn.type = 'button';
+    copyEndBtn.className = 'btn btn-secondary btn-xs';
+    copyEndBtn.textContent = 'Copy PNG';
+    copyEndBtn.addEventListener('click', () => {
+      copyArtifactImageAsPng(endFrameUrl, `End Frame ${shot.shotCode}`);
+    });
+
+    const saveEndBtn = document.createElement('button');
+    saveEndBtn.type = 'button';
+    saveEndBtn.className = 'btn btn-ghost btn-xs';
+    saveEndBtn.textContent = 'Lưu PNG';
+    saveEndBtn.addEventListener('click', () => {
+      downloadArtifactAsPng(
+        endFrameUrl,
+        `FlowForge_${sanitizeFileSlug(shot.shotCode, 'shot')}_end_frame.png`,
+        `End Frame ${shot.shotCode}`,
+      );
+    });
+
+    endBtns.appendChild(copyEndBtn);
+    endBtns.appendChild(saveEndBtn);
+    endRow.appendChild(endLabel);
+    endRow.appendChild(endBtns);
+    dom.startFrameContainer.appendChild(endRow);
+  }
+}
+
+function collectVisualBibleIngredients(run, shot) {
   const runIngredients = Array.isArray(run && run.ingredients) ? run.ingredients : [];
-  const refIds = new Set(Array.isArray(shot.referenceAssetIds) ? shot.referenceAssetIds : []);
-  const orderedIngredients =
-    refIds.size > 0
-      ? [
-          ...runIngredients.filter((ing) => refIds.has(ing.id)),
-          ...runIngredients.filter((ing) => !refIds.has(ing.id)),
-        ]
-      : runIngredients;
+  const refIds = new Set(Array.isArray(shot && shot.referenceAssetIds) ? shot.referenceAssetIds : []);
 
-  for (const ing of orderedIngredients) {
-    if (ing && ing.previewUrl) {
-      pushItem(ing.roleTag || ing.assetType || 'Ingredient', ing.name || 'Ingredient', ing.previewUrl);
-    }
-  }
+  const mapped = runIngredients.map((ing) => {
+    const resolvedUrl = resolveArtifactUrl(ing && ing.previewUrl);
+    const isShotRef =
+      refIds.size > 0 ? refIds.has(ing.id) : Boolean(ing && ing.isShotReferenced);
+    return {
+      id: String((ing && ing.id) || ''),
+      name: String((ing && ing.name) || 'Ingredient'),
+      roleLabel:
+        (ing && ing.roleTag && String(ing.roleTag).trim()) ||
+        ASSET_TYPE_LABELS[String((ing && ing.assetType) || '')] ||
+        String((ing && ing.assetType) || 'Ingredient'),
+      promptToken: String((ing && ing.promptToken) || '').trim(),
+      url: resolvedUrl,
+      isShotRef,
+    };
+  });
 
-  return items;
+  // Shot Refs first, then Bible Fallbacks
+  mapped.sort((a, b) => (a.isShotRef === b.isShotRef ? 0 : a.isShotRef ? -1 : 1));
+  return mapped;
 }
 
 function renderAssetsStrip(run, shot) {
   dom.assetsStrip.innerHTML = '';
-  const assets = collectReferenceImages(run, shot);
-  dom.assetsCountLabel.textContent = `${assets.length} ảnh`;
+  const ingredients = collectVisualBibleIngredients(run, shot);
+  const shotRefCount = ingredients.filter((i) => i.isShotRef).length;
+  dom.assetsCountLabel.textContent =
+    shotRefCount > 0
+      ? `${shotRefCount} Shot Ref · ${ingredients.length} tổng`
+      : `${ingredients.length} ảnh`;
 
-  if (!assets.length) {
+  if (!ingredients.length) {
     const empty = document.createElement('div');
     empty.className = 'assets-empty';
     empty.textContent =
-      'Chưa có ảnh Ingredients hoặc Last Frame từ shot trước. Khi bắt xong shot trước, last_frame.png sẽ hiện ngay tại đây để bạn Copy PNG 1 chạm.';
+      'Chưa có ảnh Visual Bible Ingredients cho Episode này. Tải chân dung nhân vật / bối cảnh trong trang Visual Bible để đồng bộ ngay tại đây.';
     dom.assetsStrip.appendChild(empty);
     return;
   }
 
   const currentShotId = shot.id;
-  for (const asset of assets) {
+  for (const ing of ingredients) {
     const card = document.createElement('div');
     card.className = 'asset-card';
 
@@ -1013,54 +1602,132 @@ function renderAssetsStrip(run, shot) {
 
     const img = document.createElement('img');
     img.className = 'asset-thumb-img hidden';
-    img.alt = asset.name;
+    img.alt = ing.name;
 
     const placeholder = document.createElement('div');
     placeholder.className = 'asset-thumb-placeholder';
-    placeholder.textContent = 'Đang tải...';
+    placeholder.textContent = ing.url ? 'Đang tải...' : 'Chưa có ảnh';
 
-    const tag = document.createElement('span');
-    tag.className = 'asset-kind-tag';
-    tag.textContent = asset.kindLabel;
+    const roleTag = document.createElement('span');
+    roleTag.className = 'asset-kind-tag';
+    roleTag.textContent = ing.roleLabel;
+
+    const sourceBadge = document.createElement('span');
+    sourceBadge.className = `asset-source-badge ${ing.isShotRef ? 'asset-source-shot' : 'asset-source-bible'}`;
+    sourceBadge.textContent = ing.isShotRef ? 'Shot Ref' : 'Bible Fallback';
 
     thumbBox.appendChild(img);
     thumbBox.appendChild(placeholder);
-    thumbBox.appendChild(tag);
+    thumbBox.appendChild(roleTag);
+    thumbBox.appendChild(sourceBadge);
 
     const foot = document.createElement('div');
     foot.className = 'asset-card-foot';
 
     const nameEl = document.createElement('div');
     nameEl.className = 'asset-name';
-    nameEl.textContent = asset.name;
-    nameEl.title = asset.name;
+    nameEl.textContent = ing.name;
+    nameEl.title = ing.name;
+    foot.appendChild(nameEl);
 
-    const copyBtn = document.createElement('button');
-    copyBtn.type = 'button';
-    copyBtn.className = 'btn btn-secondary btn-sm btn-full';
-    copyBtn.textContent = 'Copy ảnh PNG';
-    copyBtn.addEventListener('click', () => {
-      copyArtifactImageAsPng(asset.url, asset.name);
+    if (ing.promptToken) {
+      const tokenEl = document.createElement('div');
+      tokenEl.className = 'asset-token-preview';
+      tokenEl.textContent = ing.promptToken;
+      tokenEl.title = ing.promptToken;
+      foot.appendChild(tokenEl);
+    }
+
+    const tokenBtn = document.createElement('button');
+    tokenBtn.type = 'button';
+    tokenBtn.className = 'btn btn-ghost asset-btn-mini btn-full';
+    tokenBtn.textContent = ing.promptToken ? 'Copy Token' : 'Copy Tên';
+    tokenBtn.title = ing.promptToken || ing.name;
+    tokenBtn.addEventListener('click', () => {
+      copyTextWithToast(
+        ing.promptToken || ing.name,
+        ing.promptToken ? `promptToken (${ing.name})` : ing.name,
+      );
+    });
+    foot.appendChild(tokenBtn);
+
+    const imgBtnRow = document.createElement('div');
+    imgBtnRow.className = 'asset-btn-row';
+
+    const copyPngBtn = document.createElement('button');
+    copyPngBtn.type = 'button';
+    copyPngBtn.className = 'btn btn-secondary asset-btn-mini';
+    copyPngBtn.textContent = 'Copy PNG';
+    copyPngBtn.disabled = !ing.url;
+    copyPngBtn.addEventListener('click', () => {
+      if (ing.url) copyArtifactImageAsPng(ing.url, ing.name);
     });
 
-    foot.appendChild(nameEl);
-    foot.appendChild(copyBtn);
+    const savePngBtn = document.createElement('button');
+    savePngBtn.type = 'button';
+    savePngBtn.className = 'btn btn-secondary asset-btn-mini';
+    savePngBtn.textContent = 'Lưu PNG';
+    savePngBtn.disabled = !ing.url;
+    savePngBtn.addEventListener('click', () => {
+      if (ing.url) {
+        downloadArtifactAsPng(
+          ing.url,
+          `FlowForge_Ingredient_${sanitizeFileSlug(ing.name, 'ref')}.png`,
+          ing.name,
+        );
+      }
+    });
+
+    imgBtnRow.appendChild(copyPngBtn);
+    imgBtnRow.appendChild(savePngBtn);
+    foot.appendChild(imgBtnRow);
 
     card.appendChild(thumbBox);
     card.appendChild(foot);
     dom.assetsStrip.appendChild(card);
 
-    fetchAuthenticatedImage(asset.url).then((entry) => {
-      if (state.selectedShotId !== currentShotId) return;
-      if (entry && entry.objectUrl) {
-        img.src = entry.objectUrl;
-        img.classList.remove('hidden');
-        placeholder.classList.add('hidden');
-      } else {
-        placeholder.textContent = 'Không có preview';
-      }
-    });
+    if (ing.url) {
+      fetchAuthenticatedImage(ing.url).then((entry) => {
+        if (state.selectedShotId !== currentShotId) return;
+        if (entry && entry.objectUrl) {
+          img.src = entry.objectUrl;
+          img.classList.remove('hidden');
+          placeholder.classList.add('hidden');
+        } else {
+          placeholder.textContent = 'Không có preview';
+        }
+      });
+    }
   }
+}
+
+function getAuditFromTake(take) {
+  if (!take) return null;
+  const audit = take.auditReport || take.audit || null;
+  return audit && typeof audit === 'object' ? audit : null;
+}
+
+function computeSafeWarpTrimBounds(take, audit) {
+  const dur = Math.max(0.4, Number(take && take.durationSec) || 4);
+  const recStart =
+    audit && typeof audit.recommendedTrimStartSec === 'number' && audit.recommendedTrimStartSec >= 0
+      ? audit.recommendedTrimStartSec
+      : null;
+  const recEnd =
+    audit && typeof audit.recommendedTrimEndSec === 'number' && audit.recommendedTrimEndSec > 0
+      ? audit.recommendedTrimEndSec
+      : null;
+
+  let trimStartSec = recStart != null ? recStart : dur > 1.2 ? 0.4 : dur > 0.65 ? 0.1 : 0;
+  let trimEndSec = recEnd != null ? recEnd : dur > 1.2 ? dur - 0.4 : dur > 0.65 ? dur - 0.1 : dur;
+
+  trimStartSec = Math.max(0, Math.min(trimStartSec, Math.max(0, dur - 0.4)));
+  trimEndSec = Math.min(dur, Math.max(trimStartSec + 0.4, trimEndSec));
+
+  return {
+    trimStartSec: Number(trimStartSec.toFixed(2)),
+    trimEndSec: Number(trimEndSec.toFixed(2)),
+  };
 }
 
 function renderShotTakes(shot) {
@@ -1072,58 +1739,300 @@ function renderShotTakes(shot) {
 
   dom.shotTakesSection.classList.remove('hidden');
   dom.shotTakesCount.textContent = `${takes.length} takes`;
-  dom.shotTakesList.innerHTML = '';
+  dom.takesStripBar.innerHTML = '';
+  dom.activeTakeDetail.innerHTML = '';
 
-  for (const take of [...takes].reverse()) {
-    const row = document.createElement('div');
-    row.className = 'take-row';
+  const sortedTakes = [...takes].sort((a, b) => Number(a.takeNumber || 0) - Number(b.takeNumber || 0));
 
-    const info = document.createElement('div');
-    info.className = 'take-row-info';
+  // Pick currently focused take for this shot: stored selection -> winner -> latest take
+  const savedTakeId = state.selectedTakeByShot.get(shot.id);
+  let activeTake = sortedTakes.find((t) => t.id === savedTakeId) || null;
+  if (!activeTake && shot.selectedTakeId) {
+    activeTake = sortedTakes.find((t) => t.id === shot.selectedTakeId) || null;
+  }
+  if (!activeTake) {
+    activeTake = sortedTakes[sortedTakes.length - 1];
+  }
+  if (activeTake) {
+    state.selectedTakeByShot.set(shot.id, activeTake.id);
+  }
 
-    const title = document.createElement('span');
-    title.className = 'take-row-title';
-    title.textContent = `Take #${take.takeNumber} · ${take.resolution || '720p'} · ${Number(take.durationSec || 0).toFixed(1)}s`;
+  // Render horizontal v1 / v2 / v3 pills
+  for (const take of sortedTakes) {
+    const isWinner = take.id === shot.selectedTakeId || take.status === 'approved';
+    const isRejected = take.status === 'rejected';
+    const isSelected = activeTake && take.id === activeTake.id;
+    const isTrimmed = take.trimEndSec != null || Number(take.trimStartSec || 0) > 0;
+    const audit = getAuditFromTake(take);
 
-    const meta = document.createElement('span');
-    meta.className = 'take-row-meta';
-    meta.textContent =
-      take.status === 'approved'
-        ? 'Đã duyệt (Selected)'
-        : take.status === 'rejected'
-          ? 'Đã loại'
-          : 'Chờ duyệt QA';
+    const pill = document.createElement('button');
+    pill.type = 'button';
+    pill.role = 'tab';
+    pill.className = `take-pill${isSelected ? ' selected' : ''}${isWinner ? ' winner' : ''}${isRejected ? ' rejected' : ''}`;
 
-    info.appendChild(title);
-    info.appendChild(meta);
+    const prefix = isWinner ? '★ ' : isRejected ? '✕ ' : '';
+    const trimIcon = isTrimmed ? ' ✂' : '';
+    const labelSpan = document.createElement('span');
+    labelSpan.textContent = `${prefix}v${take.takeNumber}${trimIcon}`;
+    pill.appendChild(labelSpan);
 
-    const actions = document.createElement('div');
-    actions.style.display = 'flex';
-    actions.style.gap = '6px';
-
-    if (take.lastFrameUrl) {
-      const copyFrame = document.createElement('button');
-      copyFrame.type = 'button';
-      copyFrame.className = 'btn btn-ghost btn-sm';
-      copyFrame.textContent = 'Copy Frame';
-      copyFrame.addEventListener('click', () => {
-        copyArtifactImageAsPng(take.lastFrameUrl, `Last Frame Take #${take.takeNumber}`);
-      });
-      actions.appendChild(copyFrame);
+    if (audit && typeof audit.overallScore === 'number') {
+      const scoreSpan = document.createElement('span');
+      scoreSpan.className = 'take-pill-score';
+      scoreSpan.textContent = audit.overallScore.toFixed(1);
+      pill.appendChild(scoreSpan);
     }
 
-    if (take.status !== 'approved') {
-      const approveBtn = document.createElement('button');
-      approveBtn.type = 'button';
-      approveBtn.className = 'btn btn-primary btn-sm';
-      approveBtn.textContent = 'Duyệt';
-      approveBtn.addEventListener('click', () => approveTakeById(take.id));
-      actions.appendChild(approveBtn);
+    pill.addEventListener('click', () => {
+      state.selectedTakeByShot.set(shot.id, take.id);
+      renderShotTakes(shot);
+    });
+    dom.takesStripBar.appendChild(pill);
+  }
+
+  if (!activeTake) return;
+
+  // Render focused take detail card
+  const isWinner = activeTake.id === shot.selectedTakeId || activeTake.status === 'approved';
+  const isRejected = activeTake.status === 'rejected';
+  const isTrimmed = activeTake.trimEndSec != null || Number(activeTake.trimStartSec || 0) > 0;
+  const audit = getAuditFromTake(activeTake);
+  const currentShotId = shot.id;
+  const currentTakeId = activeTake.id;
+
+  const topRow = document.createElement('div');
+  topRow.className = 'take-detail-top';
+
+  const thumbWrap = document.createElement('div');
+  thumbWrap.className = 'take-detail-thumb-wrap';
+
+  const thumbImg = document.createElement('img');
+  thumbImg.className = 'take-detail-thumb hidden';
+  thumbImg.alt = `Last frame Take v${activeTake.takeNumber}`;
+
+  const thumbFallback = document.createElement('div');
+  thumbFallback.className = 'take-detail-thumb-fallback';
+  thumbFallback.textContent = activeTake.lastFrameUrl ? 'Đang tải...' : 'Không có frame';
+
+  thumbWrap.appendChild(thumbImg);
+  thumbWrap.appendChild(thumbFallback);
+
+  if (activeTake.lastFrameUrl) {
+    const overlay = document.createElement('div');
+    overlay.className = 'thumb-overlay-btns';
+
+    const copyBtn = document.createElement('button');
+    copyBtn.type = 'button';
+    copyBtn.className = 'thumb-copy-btn';
+    copyBtn.textContent = 'Copy';
+    copyBtn.title = 'Copy last_frame.png';
+    copyBtn.addEventListener('click', () => {
+      copyArtifactImageAsPng(activeTake.lastFrameUrl, `Last Frame v${activeTake.takeNumber}`);
+    });
+
+    const saveBtn = document.createElement('button');
+    saveBtn.type = 'button';
+    saveBtn.className = 'thumb-copy-btn thumb-save-btn';
+    saveBtn.textContent = 'Lưu';
+    saveBtn.title = 'Lưu last_frame.png';
+    saveBtn.addEventListener('click', () => {
+      downloadArtifactAsPng(
+        activeTake.lastFrameUrl,
+        `FlowForge_${sanitizeFileSlug(shot.shotCode, 'shot')}_v${activeTake.takeNumber}_last_frame.png`,
+        `Last Frame v${activeTake.takeNumber}`,
+      );
+    });
+
+    overlay.appendChild(copyBtn);
+    overlay.appendChild(saveBtn);
+    thumbWrap.appendChild(overlay);
+
+    fetchAuthenticatedImage(activeTake.lastFrameUrl).then((entry) => {
+      if (state.selectedShotId !== currentShotId) return;
+      if (state.selectedTakeByShot.get(currentShotId) !== currentTakeId) return;
+      if (entry && entry.objectUrl) {
+        thumbImg.src = entry.objectUrl;
+        thumbImg.classList.remove('hidden');
+        thumbFallback.classList.add('hidden');
+      } else {
+        thumbFallback.textContent = 'Lỗi ảnh';
+      }
+    });
+  }
+
+  const infoCol = document.createElement('div');
+  infoCol.className = 'take-detail-info';
+
+  const titleLine = document.createElement('div');
+  titleLine.className = 'take-row-title';
+  titleLine.textContent = `Take v${activeTake.takeNumber} · ${activeTake.resolution || '720p'} · ${Number(activeTake.durationSec || 0).toFixed(1)}s`;
+  infoCol.appendChild(titleLine);
+
+  const badgesRow = document.createElement('div');
+  badgesRow.className = 'take-detail-badges';
+
+  const statusBadge = document.createElement('span');
+  if (isWinner) {
+    statusBadge.className = 'badge badge-success';
+    statusBadge.textContent = '★ Winner';
+  } else if (isRejected) {
+    statusBadge.className = 'badge badge-danger';
+    statusBadge.textContent = 'Đã loại (Retake)';
+  } else {
+    statusBadge.className = 'badge badge-orange';
+    statusBadge.textContent = 'Chờ duyệt QA';
+  }
+  badgesRow.appendChild(statusBadge);
+
+  if (isTrimmed) {
+    const trimStart = Number(activeTake.trimStartSec || 0).toFixed(2);
+    const trimEnd =
+      activeTake.trimEndSec != null
+        ? Number(activeTake.trimEndSec).toFixed(2)
+        : Number(activeTake.durationSec || 0).toFixed(2);
+    const trimBadge = document.createElement('span');
+    trimBadge.className = 'badge badge-blue';
+    trimBadge.textContent = `✂ ${trimStart}s–${trimEnd}s`;
+    badgesRow.appendChild(trimBadge);
+  }
+
+  infoCol.appendChild(badgesRow);
+
+  if (activeTake.rerollReason) {
+    const reasonEl = document.createElement('div');
+    reasonEl.className = 'take-row-meta';
+    reasonEl.textContent = `Lý do quay lại: ${activeTake.rerollReason}`;
+    infoCol.appendChild(reasonEl);
+  }
+
+  topRow.appendChild(thumbWrap);
+  topRow.appendChild(infoCol);
+  dom.activeTakeDetail.appendChild(topRow);
+
+  // Action buttons: Chọn làm Winner + Cắt đầu/đuôi lỗi AI
+  const actionRow = document.createElement('div');
+  actionRow.className = 'take-detail-actions';
+
+  const selectWinnerBtn = document.createElement('button');
+  selectWinnerBtn.type = 'button';
+  selectWinnerBtn.className = isWinner ? 'btn btn-success btn-xs' : 'btn btn-primary btn-xs';
+  selectWinnerBtn.textContent = isWinner ? '★ Đang là Winner' : 'Chọn làm Winner';
+  selectWinnerBtn.disabled = isWinner;
+  selectWinnerBtn.addEventListener('click', () => selectWinnerTake(activeTake, selectWinnerBtn));
+  actionRow.appendChild(selectWinnerBtn);
+
+  const trimWarpBtn = document.createElement('button');
+  trimWarpBtn.type = 'button';
+  trimWarpBtn.className = 'btn btn-secondary btn-xs';
+  trimWarpBtn.textContent = '✂ Cắt đầu/đuôi lỗi AI';
+  trimWarpBtn.title = 'Tự động cắt 0.4s đầu/đuôi lỗi biến dạng AI và trích xuất lại last_frame.png sạch';
+  trimWarpBtn.addEventListener('click', () => autoTrimTakeWarp(activeTake, audit, trimWarpBtn));
+  actionRow.appendChild(trimWarpBtn);
+
+  dom.activeTakeDetail.appendChild(actionRow);
+
+  // Inline Vision QA Verdict + 1-click "Áp dụng Retake Fix"
+  if (audit) {
+    const score = typeof audit.overallScore === 'number' ? audit.overallScore : null;
+    const verdictClass =
+      score === null ? '' : score >= 7.5 ? 'qa-pass' : score >= 5.5 ? 'qa-warn' : 'qa-fail';
+
+    const qaBox = document.createElement('div');
+    qaBox.className = `qa-verdict-box ${verdictClass}`;
+
+    const qaHead = document.createElement('div');
+    qaHead.className = 'qa-verdict-head';
+
+    const qaTitle = document.createElement('strong');
+    qaTitle.style.fontSize = '12.5px';
+    qaTitle.textContent = audit.visionScored
+      ? '👁 Vision QA Verdict'
+      : score !== null
+        ? '📋 Manual QA Verdict'
+        : '📋 QA Report (Dry-Run)';
+
+    const qaBadge = document.createElement('span');
+    if (score !== null) {
+      qaBadge.className =
+        score >= 7.5 ? 'badge badge-success' : score >= 5.5 ? 'badge badge-warn' : 'badge badge-danger';
+      qaBadge.textContent = `${score.toFixed(1)} / 10`;
+    } else {
+      qaBadge.className = 'badge badge-neutral';
+      qaBadge.textContent = 'Chưa chấm Vision';
     }
 
-    row.appendChild(info);
-    row.appendChild(actions);
-    dom.shotTakesList.appendChild(row);
+    qaHead.appendChild(qaTitle);
+    qaHead.appendChild(qaBadge);
+    qaBox.appendChild(qaHead);
+
+    const recText =
+      (typeof audit.recommendation === 'string' && audit.recommendation.trim()) ||
+      (typeof audit.honestNotice === 'string' && audit.honestNotice.trim()) ||
+      '';
+    if (recText) {
+      const recEl = document.createElement('div');
+      recEl.className = 'qa-verdict-rec';
+      recEl.textContent = recText;
+      qaBox.appendChild(recEl);
+    }
+
+    const defects = Array.isArray(audit.defects) ? audit.defects : [];
+    if (defects.length > 0) {
+      const defectsList = document.createElement('div');
+      defectsList.className = 'qa-defects-list';
+      for (const d of defects.slice(0, 4)) {
+        const item = document.createElement('div');
+        const sev = String((d && d.severity) || '').toLowerCase();
+        item.className = `qa-defect-item${sev === 'high' || sev === 'critical' || sev === 'error' ? ' qa-defect-high' : ''}`;
+        const axisPrefix = d && d.axis ? `[${d.axis}] ` : '';
+        item.textContent = `${axisPrefix}${(d && d.description) || String(d)}`;
+        defectsList.appendChild(item);
+      }
+      qaBox.appendChild(defectsList);
+    }
+
+    const retakePrompt =
+      typeof audit.retakeFixPrompt === 'string' ? audit.retakeFixPrompt.trim() : '';
+    if (retakePrompt) {
+      const retakePreview = document.createElement('div');
+      retakePreview.className = 'qa-retake-preview';
+      retakePreview.textContent = retakePrompt;
+      qaBox.appendChild(retakePreview);
+    }
+
+    const shouldOfferRetake =
+      Boolean(retakePrompt) ||
+      defects.length > 0 ||
+      (score !== null && score < 7.5);
+
+    if (shouldOfferRetake) {
+      const retakeActions = document.createElement('div');
+      retakeActions.className = 'qa-retake-actions';
+
+      const applyRetakeBtn = document.createElement('button');
+      applyRetakeBtn.type = 'button';
+      applyRetakeBtn.className = 'btn btn-primary btn-xs';
+      applyRetakeBtn.textContent = '🔄 Áp dụng Retake Fix';
+      applyRetakeBtn.addEventListener('click', () =>
+        applyRetakeFix(activeTake, shot, audit, applyRetakeBtn),
+      );
+      retakeActions.appendChild(applyRetakeBtn);
+
+      if (retakePrompt) {
+        const copyRetakeBtn = document.createElement('button');
+        copyRetakeBtn.type = 'button';
+        copyRetakeBtn.className = 'btn btn-ghost btn-xs';
+        copyRetakeBtn.textContent = 'Copy Fix Prompt';
+        copyRetakeBtn.addEventListener('click', () => {
+          copyTextWithToast(retakePrompt, 'Retake Fix Prompt');
+        });
+        retakeActions.appendChild(copyRetakeBtn);
+      }
+
+      qaBox.appendChild(retakeActions);
+    }
+
+    dom.activeTakeDetail.appendChild(qaBox);
   }
 }
 
@@ -1142,31 +2051,39 @@ function renderWorkbench() {
   dom.emptyQueueCard.classList.add('hidden');
   dom.activeQueueArea.classList.remove('hidden');
 
-  // Populate Run dropdown
+  // Populate Run dropdown keyed by composite `${item.runId}::${item.nodeId}`
   dom.runSelect.innerHTML = '';
   for (const r of state.queue) {
     const opt = document.createElement('option');
-    opt.value = r.runId;
-    const ep = r.episodeTitle ? ` — ${r.episodeTitle}` : '';
-    const n8nTag = r.n8nWaiting ? ' [n8n Wait]' : '';
-    opt.textContent = `${r.caseId} · ${r.workflowName}${ep} (${(r.shots || []).length} shots)${n8nTag}`;
-    if (r.runId === state.selectedRunId) opt.selected = true;
+    const key = getQueueItemKey(r);
+    opt.value = key;
+    opt.textContent = formatRunOptionLabel(r);
+    if (key === state.selectedRunKey) opt.selected = true;
     dom.runSelect.appendChild(opt);
   }
 
   const run = getSelectedRun();
   const shot = getSelectedShot(run);
 
+  // Show dual-bridge subline when a run has multiple paused bridge nodes (e.g. C3 Hooks + Body)
+  const siblingBridges = run
+    ? state.queue.filter((item) => item.runId === run.runId)
+    : [];
+  if (run && siblingBridges.length > 1) {
+    dom.runNodeSubline.textContent = `Đang mở: ${formatNodeLabel(run)} (${run.nodeId}) · Run có ${siblingBridges.length} điểm cầu nối song song`;
+    dom.runNodeSubline.classList.remove('hidden');
+  } else {
+    dom.runNodeSubline.classList.add('hidden');
+  }
+
   // Render Shot pills
   dom.shotPillsContainer.innerHTML = '';
-  const armedValid = Boolean(state.armedState.armed && toEpochMs(state.armedState.armedExpiresAt) > Date.now());
-  for (const s of run.shots || []) {
+  for (const s of (run && run.shots) || []) {
     const pill = document.createElement('button');
     pill.type = 'button';
     pill.role = 'tab';
     const isSelected = shot && s.id === shot.id;
-    const isArmedThis =
-      armedValid && state.armedState.runId === run.runId && state.armedState.shotId === s.id;
+    const isArmedThis = isArmedOnShot(run, s);
     pill.className = `shot-pill${isSelected ? ' selected' : ''}${isArmedThis ? ' armed-pill' : ''}`;
 
     if (isArmedThis) {
@@ -1175,9 +2092,10 @@ function renderWorkbench() {
       pill.appendChild(dot);
     }
 
-    const icon = s.status === 'approved' ? '✓ ' : (s.takes && s.takes.length ? '● ' : '');
+    const icon = s.status === 'approved' ? '✓ ' : s.takes && s.takes.length ? '● ' : '';
+    const takesSuffix = s.takes && s.takes.length > 1 ? ` (${s.takes.length})` : '';
     const label = document.createElement('span');
-    label.textContent = `${icon}${s.shotCode}`;
+    label.textContent = `${icon}${s.shotCode}${takesSuffix}`;
     pill.appendChild(label);
 
     pill.addEventListener('click', () => {
@@ -1190,9 +2108,12 @@ function renderWorkbench() {
   if (!shot) {
     dom.shotCodeTitle.textContent = 'Chưa có Shot';
     dom.flowModeBadge.textContent = 'Trống';
+    dom.flowModeBadge.className = 'badge badge-neutral';
     dom.shotStatusBadge.textContent = 'Chờ tạo Shot';
     dom.shotStatusBadge.className = 'badge badge-neutral';
     dom.shotMetaChips.innerHTML = '';
+    dom.flowRecipeBox.classList.add('hidden');
+    dom.refCapWarning.classList.add('hidden');
     renderArmedBox(run, null);
     if (dom.toggleArmBtn) dom.toggleArmBtn.disabled = true;
     dom.promptTextBox.textContent =
@@ -1200,39 +2121,58 @@ function renderWorkbench() {
     dom.promptCharCount.textContent = '0 ký tự';
     dom.negativePromptBox.textContent = '';
     dom.negativePromptBox.classList.add('hidden');
+    dom.startFrameSourceBadge.textContent = 'Chưa có';
+    dom.startFrameSourceBadge.className = 'badge badge-neutral';
+    dom.startFrameContainer.innerHTML = '';
     dom.assetsStrip.innerHTML = '';
     dom.assetsCountLabel.textContent = '0 ảnh';
     const emptyAssets = document.createElement('div');
     emptyAssets.className = 'assets-empty';
     emptyAssets.textContent = 'Chưa có ảnh tham chiếu vì lượt chạy hiện tại chưa có Shot.';
     dom.assetsStrip.appendChild(emptyAssets);
-    dom.shotTakesList.innerHTML = '';
+    dom.takesStripBar.innerHTML = '';
+    dom.activeTakeDetail.innerHTML = '';
     dom.shotTakesSection.classList.add('hidden');
     return;
   }
 
   if (dom.toggleArmBtn) dom.toggleArmBtn.disabled = false;
 
-  // Active shot header + badges
+  // Active shot header + Google Flow Mode badge
+  const modeMeta = getFlowModeMeta(shot, run);
   dom.shotCodeTitle.textContent = shot.shotCode;
-  dom.flowModeBadge.textContent = getFlowModeDisplay(shot, run);
+  dom.flowModeBadge.textContent = modeMeta.label;
+  dom.flowModeBadge.className = modeMeta.badgeClass;
   dom.shotStatusBadge.textContent = SHOT_STATUS_LABELS[shot.status] || shot.status;
   dom.shotStatusBadge.className =
     shot.status === 'approved'
       ? 'badge badge-success'
       : shot.status === 'qa_review'
         ? 'badge badge-orange'
-        : 'badge badge-neutral';
+        : shot.status === 'rejected'
+          ? 'badge badge-danger'
+          : 'badge badge-neutral';
 
-  // Technical metadata chips
+  // Technical metadata chips + Ref Cap indicator
+  const refCapInfo = getModelRefCapInfo(shot, run);
+  const startFrameInfo = resolveStartFrameInfo(run, shot);
+
   dom.shotMetaChips.innerHTML = '';
   const credits = estimateFlowCredits(shot, run);
   const cameraLabel = CAMERA_LABELS[shot.cameraMovement] || shot.cameraMovement || 'Dolly In';
+  const refChipCls =
+    refCapInfo.severity === 'error'
+      ? 'meta-chip danger-chip'
+      : refCapInfo.severity === 'warn'
+        ? 'meta-chip warn-chip'
+        : 'meta-chip';
+
   const chips = [
     { text: `Tỷ lệ ${shot.aspectRatio || '9:16'}`, cls: 'meta-chip' },
     { text: `${shot.durationSec || 6}s`, cls: 'meta-chip' },
     { text: shot.resolution || '720p', cls: 'meta-chip' },
     { text: `~${credits} Flow Credits`, cls: 'meta-chip credits-chip' },
+    { text: `Refs: ${refCapInfo.refCount}/${refCapInfo.effectiveCap} (${refCapInfo.isOmni ? 'Omni' : 'Veo'})`, cls: refChipCls },
     { text: `Camera: ${cameraLabel}`, cls: 'meta-chip' },
   ];
   for (const ch of chips) {
@@ -1242,7 +2182,10 @@ function renderWorkbench() {
     dom.shotMetaChips.appendChild(span);
   }
 
-  // Armed Auto-Catch box
+  // Flow Action Recipe & Ref-Cap Guard
+  renderFlowRecipeAndRefGuard(run, shot, refCapInfo, startFrameInfo);
+
+  // Armed Auto-Catch + Lock Shot box
   renderArmedBox(run, shot);
 
   // Compiled Flow Prompt
@@ -1258,10 +2201,13 @@ function renderWorkbench() {
     dom.negativePromptBox.classList.add('hidden');
   }
 
-  // Ingredients & previous last_frame strip
+  // Visual Continuity Chain: Start Frame / Clean Prev Shot last_frame.png
+  renderStartFrameCard(run, shot, startFrameInfo);
+
+  // Visual Bible Ingredients Strip
   renderAssetsStrip(run, shot);
 
-  // Existing takes
+  // Inline Multi-Take Strip (v1, v2, v3) & Vision QA
   renderShotTakes(shot);
 }
 
@@ -1359,15 +2305,16 @@ async function handleToggleArm() {
   const shot = getSelectedShot(run);
   if (!run || !shot) return;
 
-  const expMs = toEpochMs(state.armedState.armedExpiresAt);
-  const currentlyArmedThis =
-    state.armedState.armed &&
-    expMs > Date.now() &&
-    state.armedState.runId === run.runId &&
-    state.armedState.shotId === shot.id;
+  const currentlyArmedThis = isArmedOnShot(run, shot);
 
   const payload = currentlyArmedThis
-    ? { armed: false, runId: run.runId, nodeId: run.nodeId, episodeTitle: run.episodeTitle }
+    ? {
+        armed: false,
+        runId: run.runId,
+        nodeId: run.nodeId,
+        episodeTitle: run.episodeTitle,
+        lockShot: state.lockShot,
+      }
     : {
         armed: true,
         runId: run.runId,
@@ -1375,19 +2322,41 @@ async function handleToggleArm() {
         shotId: shot.id,
         shotCode: shot.shotCode,
         episodeTitle: run.episodeTitle || null,
+        lockShot: state.lockShot,
       };
 
   const res = await sendBgMessage({ type: 'SET_ARMED_STATE', payload });
   if (res && res.ok && res.armedState) {
     state.armedState = res.armedState;
+    if (typeof res.lockShot === 'boolean') state.lockShot = res.lockShot;
     renderWorkbench();
-    // Immediately sync armed state to FlowForge Studio header badge
     sendHeartbeat().catch(() => {});
     if (res.armedState.armed) {
-      showToast(`Đã bật Auto-Catch cho ${shot.shotCode} (hiệu lực 30 phút).`, 'success');
+      showToast(
+        state.lockShot
+          ? `Đã bật Auto-Catch (Khóa A/B) cho ${shot.shotCode} (30 phút).`
+          : `Đã bật Auto-Catch cho ${shot.shotCode} (hiệu lực 30 phút).`,
+        'success',
+      );
     } else {
       showToast('Đã tắt Auto-Catch.', 'default');
     }
+  }
+}
+
+async function handleToggleLockShot() {
+  const nextLock = Boolean(dom.lockShotToggle.checked);
+  const res = await sendBgMessage({ type: 'SET_LOCK_SHOT', lockShot: nextLock });
+  if (res && res.ok) {
+    state.lockShot = Boolean(res.lockShot);
+    if (res.armedState) state.armedState = res.armedState;
+    renderWorkbench();
+    showToast(
+      state.lockShot
+        ? '🔒 Đã bật Khóa Shot — Auto-Catch sẽ giữ nguyên shot để nạp nhiều Take A/B.'
+        : 'Đã tắt Khóa Shot — Auto-Catch sẽ tự chuyển sang shot kế tiếp.',
+      state.lockShot ? 'warn' : 'default',
+    );
   }
 }
 
@@ -1454,20 +2423,144 @@ async function handleFillPromptIntoFlow() {
   }
 }
 
-async function approveTakeById(takeId) {
+async function selectWinnerTake(take, buttonEl = null) {
+  const takeId = typeof take === 'string' ? take : take && take.id;
   if (!takeId) return;
+  if (buttonEl) buttonEl.disabled = true;
   try {
-    const res = await apiRequest(`/api/bridge/extension/takes/${encodeURIComponent(takeId)}/approve`, {
-      method: 'POST',
-    });
+    const encoded = encodeURIComponent(takeId);
+    const res = await apiRequestWithFallbacks(
+      [
+        `/api/bridge/extension/takes/${encoded}/select`,
+        `/api/bridge/takes/${encoded}/select`,
+        `/api/bridge/extension/takes/${encoded}/approve`,
+      ],
+      { method: 'POST' },
+    );
     if (res.ok) {
-      showToast('Đã duyệt Take thành công!', 'success');
+      const num = typeof take === 'object' && take && take.takeNumber ? ` v${take.takeNumber}` : '';
+      showToast(`Đã chọn Take${num} làm Winner!`, 'success');
       await fetchQueue();
     } else {
-      showToast((res.data && res.data.error) || `Duyệt Take thất bại (HTTP ${res.status}).`, 'error');
+      showToast((res.data && res.data.error) || `Chọn Winner thất bại (HTTP ${res.status}).`, 'error');
     }
   } catch {
     showToast('Không kết nối được tới FlowForge Studio.', 'error');
+  } finally {
+    if (buttonEl) buttonEl.disabled = false;
+  }
+}
+
+async function autoTrimTakeWarp(take, audit, buttonEl = null) {
+  if (!take || !take.id) return;
+  const origLabel = buttonEl ? buttonEl.textContent : '';
+  if (buttonEl) {
+    buttonEl.disabled = true;
+    buttonEl.textContent = 'Đang cắt...';
+  }
+  try {
+    const encoded = encodeURIComponent(take.id);
+    const bounds = computeSafeWarpTrimBounds(take, audit);
+    const res = await apiRequestWithFallbacks(
+      [
+        `/api/bridge/extension/takes/${encoded}/trim`,
+        `/api/bridge/takes/${encoded}/trim`,
+      ],
+      {
+        method: 'PATCH',
+        body: JSON.stringify({
+          trimStartSec: bounds.trimStartSec,
+          trimEndSec: bounds.trimEndSec,
+          autoWarpTrim: true,
+        }),
+      },
+    );
+
+    if (res.ok) {
+      if (take.lastFrameUrl) {
+        invalidateImageCacheUrl(take.lastFrameUrl);
+      } else {
+        clearImageCache();
+      }
+      showToast(
+        `Đã cắt đầu/đuôi lỗi AI (${bounds.trimStartSec}s–${bounds.trimEndSec}s) & trích xuất lại last_frame.png sạch!`,
+        'success',
+        4000,
+      );
+      await fetchQueue();
+    } else {
+      showToast(
+        (res.data && res.data.error) || `Cắt đầu/đuôi lỗi AI thất bại (HTTP ${res.status}).`,
+        'error',
+      );
+    }
+  } catch {
+    showToast('Không kết nối được tới FlowForge Studio.', 'error');
+  } finally {
+    if (buttonEl) {
+      buttonEl.disabled = false;
+      buttonEl.textContent = origLabel || '✂ Cắt đầu/đuôi lỗi AI';
+    }
+  }
+}
+
+async function applyRetakeFix(take, shot, audit, buttonEl = null) {
+  if (!take || !take.id) return;
+  const origLabel = buttonEl ? buttonEl.textContent : '';
+  if (buttonEl) {
+    buttonEl.disabled = true;
+    buttonEl.textContent = 'Đang áp dụng...';
+  }
+  try {
+    const encoded = encodeURIComponent(take.id);
+    const patchedPrompt =
+      (audit && typeof audit.retakeFixPrompt === 'string' && audit.retakeFixPrompt.trim()) ||
+      getCompiledPrompt(shot);
+    const negativePromptAdditions =
+      audit && Array.isArray(audit.negativePromptAdditions) ? audit.negativePromptAdditions : [];
+    const reason =
+      (audit && typeof audit.recommendation === 'string' && audit.recommendation.trim()) ||
+      (audit && Array.isArray(audit.defects) && audit.defects[0] && audit.defects[0].description) ||
+      'Áp dụng Vision QA Retake Fix từ Side Panel';
+
+    const res = await apiRequestWithFallbacks(
+      [
+        `/api/bridge/extension/takes/${encoded}/apply-retake`,
+        `/api/bridge/takes/${encoded}/apply-retake`,
+      ],
+      {
+        method: 'POST',
+        body: JSON.stringify({
+          patchedPrompt,
+          negativePromptAdditions,
+          reason,
+        }),
+      },
+    );
+
+    if (res.ok) {
+      showToast(
+        `Đã áp dụng Retake Fix cho ${shot ? shot.shotCode : 'Shot'} — Prompt mới đã sẵn sàng để điền vào Google Flow!`,
+        'success',
+        4500,
+      );
+      await fetchQueue();
+      if (dom.promptTextBox && typeof dom.promptTextBox.scrollIntoView === 'function') {
+        dom.promptTextBox.scrollIntoView({ behavior: 'smooth', block: 'center' });
+      }
+    } else {
+      showToast(
+        (res.data && res.data.error) || `Áp dụng Retake Fix thất bại (HTTP ${res.status}).`,
+        'error',
+      );
+    }
+  } catch {
+    showToast('Không kết nối được tới FlowForge Studio.', 'error');
+  } finally {
+    if (buttonEl) {
+      buttonEl.disabled = false;
+      buttonEl.textContent = origLabel || '🔄 Áp dụng Retake Fix';
+    }
   }
 }
 
@@ -1476,18 +2569,28 @@ async function handleUndoCaughtTake() {
   const takeId = caught && caught.take && caught.take.id;
   if (!takeId) return;
 
+  const downloadIdToClear = caught.downloadId;
   dom.undoCaughtBtn.disabled = true;
   try {
     const res = await apiRequest(`/api/bridge/extension/takes/${encodeURIComponent(takeId)}/undo-ingest`, {
       method: 'POST',
     });
     if (res.ok) {
+      if (typeof downloadIdToClear === 'number') {
+        await sendBgMessage({
+          type: 'CLEAR_INGESTED_DOWNLOAD',
+          downloadId: downloadIdToClear,
+        });
+      }
       await sendBgMessage({ type: 'CLEAR_LAST_CAUGHT' });
       state.lastCaughtTake = null;
       dom.reassignRow.classList.add('hidden');
-      showToast('Đã hoàn tác Take vừa nạp.', 'default');
+      showToast('Đã hoàn tác Take vừa nạp — tệp tải xuống có thể bắt/gắn lại sạch sẽ.', 'default');
       renderWorkbench();
       await fetchQueue();
+      if (state.recentDrawerOpen) {
+        await loadRecentDownloads();
+      }
     } else {
       showToast((res.data && res.data.error) || `Hoàn tác thất bại (HTTP ${res.status}).`, 'error');
     }
@@ -1534,7 +2637,12 @@ async function handleReassignCaughtTake() {
 }
 
 async function resumeRunById(runId, nodeIdOverride = null) {
-  const run = state.queue.find((r) => r.runId === runId) || getSelectedRun();
+  const run =
+    state.queue.find(
+      (r) => r.runId === runId && (!nodeIdOverride || r.nodeId === nodeIdOverride),
+    ) ||
+    state.queue.find((r) => r.runId === runId) ||
+    getSelectedRun();
   const targetRunId = runId || (run && run.runId);
   const targetNodeId = nodeIdOverride || (run && run.nodeId);
   if (!targetRunId || !targetNodeId) {
@@ -1554,14 +2662,22 @@ async function resumeRunById(runId, nodeIdOverride = null) {
       }),
     });
     if (res.ok) {
-      if (state.armedState.armed && state.armedState.runId === targetRunId) {
+      if (
+        state.armedState.armed &&
+        state.armedState.runId === targetRunId &&
+        (!state.armedState.nodeId || state.armedState.nodeId === targetNodeId)
+      ) {
         const disarmRes = await sendBgMessage({
           type: 'SET_ARMED_STATE',
-          payload: { armed: false, runId: targetRunId },
+          payload: { armed: false, runId: targetRunId, nodeId: targetNodeId },
         });
         if (disarmRes && disarmRes.ok) state.armedState = disarmRes.armedState;
       }
-      if (state.lastCaughtTake && state.lastCaughtTake.runId === targetRunId) {
+      if (
+        state.lastCaughtTake &&
+        state.lastCaughtTake.runId === targetRunId &&
+        (!state.lastCaughtTake.nodeId || state.lastCaughtTake.nodeId === targetNodeId)
+      ) {
         await sendBgMessage({ type: 'CLEAR_LAST_CAUGHT' });
         state.lastCaughtTake = null;
       }
@@ -1612,6 +2728,9 @@ async function handleManualCatchDownload(downloadItem, buttonEl) {
       state.lastCaughtTake = res.data;
       state.lastCatchError = null;
       if (res.armedState) state.armedState = res.armedState;
+      if (res.data && res.data.take && res.data.take.id) {
+        state.selectedTakeByShot.set(shot.id, res.data.take.id);
+      }
       showToast(`Đã gắn ${downloadItem.basename} vào ${shot.shotCode}!`, 'success');
       await fetchQueue();
       await loadRecentDownloads();
@@ -1704,6 +2823,9 @@ async function handleDisconnect() {
   state.paired = false;
   state.showingSettings = true;
   state.queue = [];
+  state.selectedRunKey = null;
+  state.selectedShotId = null;
+  state.selectedTakeByShot.clear();
   state.armedState = {
     armed: false,
     runId: null,
@@ -1711,6 +2833,7 @@ async function handleDisconnect() {
     shotId: null,
     shotCode: null,
     episodeTitle: null,
+    lockShot: state.lockShot,
     armedAt: null,
     armedExpiresAt: null,
   };
@@ -1729,10 +2852,17 @@ chrome.runtime.onMessage.addListener((message, sender) => {
   if (!message || typeof message.type !== 'string') return;
 
   if (message.type === 'TAKE_CAUGHT') {
-    state.lastCaughtTake = message.payload || null;
+    const caught = message.payload || null;
+    state.lastCaughtTake = caught;
     state.lastCatchError = null;
+    if (caught && caught.shotId && caught.take && caught.take.id) {
+      state.selectedTakeByShot.set(caught.shotId, caught.take.id);
+    }
     if (message.armedState) {
       state.armedState = message.armedState;
+      if (typeof message.armedState.lockShot === 'boolean') {
+        state.lockShot = message.armedState.lockShot;
+      }
       if (message.armedState.armed && message.armedState.shotId) {
         state.selectedShotId = message.armedState.shotId;
       }
@@ -1742,7 +2872,9 @@ chrome.runtime.onMessage.addListener((message, sender) => {
     fetchQueue();
     if (state.recentDrawerOpen) loadRecentDownloads();
     showToast(
-      `Đã bắt tự động video cho ${(message.payload && message.payload.shotCode) || 'Shot'}!`,
+      caught && caught.shotLocked
+        ? `🔒 Đã bắt Take cho ${caught.shotCode || 'Shot'} (giữ nguyên Shot để nạp nhiều Take A/B)!`
+        : `Đã bắt tự động video cho ${(caught && caught.shotCode) || 'Shot'}!`,
       'success',
     );
   } else if (message.type === 'AUTO_INGEST_ERROR') {
@@ -1757,7 +2889,6 @@ chrome.runtime.onMessage.addListener((message, sender) => {
 });
 
 function startLocalTimers() {
-  // 1-second countdown refresh for 30-min armed TTL
   state.countdownTimer = setInterval(() => {
     if (!state.armedState.armed) return;
     const expMs = toEpochMs(state.armedState.armedExpiresAt);
@@ -1774,7 +2905,6 @@ function startLocalTimers() {
     }
   }, 1000);
 
-  // Periodic Flow tab detection so button stays accurate when switching tabs
   state.tabPollTimer = setInterval(() => {
     refreshFlowTabStatus();
   }, 4000);
@@ -1786,6 +2916,7 @@ function startLocalTimers() {
 
 function wireEvents() {
   dom.refreshBtn.addEventListener('click', () => {
+    clearImageCache();
     fetchQueue();
     refreshFlowTabStatus();
     if (state.recentDrawerOpen) loadRecentDownloads();
@@ -1861,9 +2992,23 @@ function wireEvents() {
     if (url) copyArtifactImageAsPng(url, 'Last Frame');
   });
 
+  dom.saveCaughtFrameBtn.addEventListener('click', () => {
+    const caught = state.lastCaughtTake;
+    const url =
+      (caught && caught.lastFrameUrl) ||
+      (caught && caught.take && caught.take.lastFrameUrl);
+    if (url) {
+      downloadArtifactAsPng(
+        url,
+        `FlowForge_${sanitizeFileSlug((caught && caught.shotCode) || 'shot', 'shot')}_last_frame.png`,
+        'Last Frame',
+      );
+    }
+  });
+
   dom.approveCaughtBtn.addEventListener('click', async () => {
-    const takeId = state.lastCaughtTake && state.lastCaughtTake.take && state.lastCaughtTake.take.id;
-    if (takeId) await approveTakeById(takeId);
+    const take = state.lastCaughtTake && state.lastCaughtTake.take;
+    if (take && take.id) await selectWinnerTake(take, dom.approveCaughtBtn);
   });
 
   dom.resumeCaughtBtn.addEventListener('click', async () => {
@@ -1879,9 +3024,14 @@ function wireEvents() {
   dom.undoCaughtBtn.addEventListener('click', handleUndoCaughtTake);
 
   dom.runSelect.addEventListener('change', () => {
-    state.selectedRunId = dom.runSelect.value;
+    state.selectedRunKey = dom.runSelect.value;
     const run = getSelectedRun();
-    state.selectedShotId = run && run.shots && run.shots[0] ? run.shots[0].id : null;
+    if (run && Array.isArray(run.shots) && run.shots.length) {
+      const firstUnapproved = run.shots.find((s) => s.status !== 'approved');
+      state.selectedShotId = (firstUnapproved || run.shots[0]).id;
+    } else {
+      state.selectedShotId = null;
+    }
     renderWorkbench();
     if (state.recentDrawerOpen) renderRecentDownloads();
   });
@@ -1892,17 +3042,12 @@ function wireEvents() {
   });
 
   dom.toggleArmBtn.addEventListener('click', handleToggleArm);
+  dom.lockShotToggle.addEventListener('change', handleToggleLockShot);
 
   dom.copyPromptMiniBtn.addEventListener('click', async () => {
     const shot = getSelectedShot();
     const promptText = getCompiledPrompt(shot);
-    if (!promptText) return;
-    try {
-      await navigator.clipboard.writeText(promptText);
-      showToast('Đã copy prompt vào clipboard!', 'success', 2200);
-    } catch {
-      showToast('Không thể copy prompt.', 'error');
-    }
+    await copyTextWithToast(promptText, 'prompt');
   });
 
   dom.fillPromptBtn.addEventListener('click', handleFillPromptIntoFlow);
@@ -1914,6 +3059,14 @@ function wireEvents() {
     dom.recentDrawerChevron.textContent = state.recentDrawerOpen ? '▾' : '▸';
     if (state.recentDrawerOpen) {
       loadRecentDownloads();
+    }
+  });
+
+  dom.clearAllIngestedBtn.addEventListener('click', async () => {
+    const res = await sendBgMessage({ type: 'CLEAR_ALL_INGESTED_DOWNLOADS' });
+    if (res && res.ok) {
+      showToast('Đã xóa dấu Đã nạp — bạn có thể bắt/gắn lại tệp video cũ.', 'default');
+      await loadRecentDownloads();
     }
   });
 
@@ -1931,7 +3084,6 @@ async function init() {
   wireEvents();
   startLocalTimers();
 
-  // Clear caught badge ('✓') as soon as user opens Side Panel
   await sendBgMessage({ type: 'CLEAR_BADGE' });
 
   const stored = await chrome.storage.local.get([STORAGE_KEYS.SERVER_URL, STORAGE_KEYS.EXT_TOKEN]);
@@ -1946,6 +3098,10 @@ async function init() {
   const bgState = await sendBgMessage({ type: 'GET_STATE' });
   if (bgState && bgState.ok) {
     if (bgState.armedState) state.armedState = bgState.armedState;
+    state.lockShot =
+      typeof bgState.lockShot === 'boolean'
+        ? bgState.lockShot
+        : Boolean(bgState.armedState && bgState.armedState.lockShot);
     state.lastCaughtTake = bgState.lastCaughtTake || null;
     state.lastCatchError = bgState.lastCatchError || null;
     state.activeTabUrl = bgState.activeTabUrl || '';

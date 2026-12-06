@@ -1,7 +1,7 @@
 // FlowForge Companion — 100% ToS-Safe Assistive Prompt Filler (Isolated World)
 // HARD INVARIANTS:
 // - NEVER reads extToken or chrome.storage.
-// - NEVER calls fetch() or contacts 127.0.0.1:3001 or any private API.
+// - NEVER calls fetch() or contacts 127.0.0.1:3001 / localhost:3001 or any private API.
 // - NEVER clicks Generate / Create / Download / Submit buttons.
 // - NEVER touches CAPTCHAs, cookies, or authentication state.
 // - ONLY fills the prompt text input when explicitly triggered by user click in Side Panel.
@@ -11,6 +11,7 @@
   globalThis.__flowForgeCompanionContentReady = true;
 
   const MAX_SHADOW_DEPTH = 12;
+  const EDITOR_SETTLE_MS = 120;
   const CANDIDATE_SELECTOR =
     'textarea, [contenteditable="true"], [contenteditable="plaintext-only"], [contenteditable=""], [role="textbox"]';
 
@@ -178,7 +179,40 @@
     return new Promise((resolve) => setTimeout(resolve, ms));
   }
 
+  function nextAnimationFrame(timeoutMs = 45) {
+    return new Promise((resolve) => {
+      let settled = false;
+      const done = () => {
+        if (settled) return;
+        settled = true;
+        resolve();
+      };
+      const timer = setTimeout(done, timeoutMs);
+      if (typeof window.requestAnimationFrame === 'function') {
+        window.requestAnimationFrame(() => {
+          clearTimeout(timer);
+          done();
+        });
+      }
+    });
+  }
+
+  /**
+   * Waits for Slate / Lexical / React reconciliation frames (~120ms: 2× rAF + micro-delay)
+   * before verifying whether the editor accepted or reverted the injected prompt.
+   */
+  async function waitForEditorSettle(targetMs = EDITOR_SETTLE_MS) {
+    const startedAt = Date.now();
+    await nextAnimationFrame(40);
+    await nextAnimationFrame(40);
+    const remaining = targetMs - (Date.now() - startedAt);
+    if (remaining > 0) {
+      await delay(remaining);
+    }
+  }
+
   function readElementText(el) {
+    if (!el) return '';
     const tag = (el.tagName || '').toUpperCase();
     if (tag === 'TEXTAREA' || tag === 'INPUT') {
       return String(el.value || '');
@@ -186,11 +220,44 @@
     return String(el.innerText || el.textContent || '');
   }
 
+  function normalizeEditorText(raw) {
+    return String(raw || '')
+      .replace(/[\u200B-\u200D\uFEFF]/g, '')
+      .replace(/\u00A0/g, ' ')
+      .replace(/\s+/g, ' ')
+      .trim();
+  }
+
+  /**
+   * Hardened acceptance verifier for Slate / Lexical / ProseMirror rich editors:
+   * - Re-checks element connectivity (re-locates prompt box if editor replaced DOM node).
+   * - Compares normalized length AND start (first 16 chars) + end (last 12 chars) snippets
+   *   so truncated inserts or stale prompts with matching prefixes are never misclassified.
+   */
   function textWasAccepted(el, promptText) {
-    const current = readElementText(el).trim();
-    if (!current) return false;
-    const probe = promptText.trim().slice(0, Math.min(20, promptText.trim().length));
-    return current.includes(probe);
+    const targetEl = el && el.isConnected ? el : findBestPromptInput();
+    if (!targetEl) return false;
+
+    const current = normalizeEditorText(readElementText(targetEl));
+    const expected = normalizeEditorText(promptText);
+    if (!current || !expected) return false;
+
+    if (expected.length <= 28) {
+      return (
+        current === expected ||
+        (current.includes(expected) && current.length <= expected.length + 4)
+      );
+    }
+
+    const startSnippet = expected.slice(0, 16);
+    const endSnippet = expected.slice(-12);
+    if (!current.includes(startSnippet) || !current.includes(endSnippet)) {
+      return false;
+    }
+
+    const minAcceptedLen = Math.floor(expected.length * 0.85);
+    const maxAcceptedLen = Math.ceil(expected.length * 1.15) + 8;
+    return current.length >= minAcceptedLen && current.length <= maxAcceptedLen;
   }
 
   function selectAllInContentEditable(el) {
@@ -212,6 +279,30 @@
     }
   }
 
+  function dispatchCleanInputEvent(el, eventName, inputType, promptText, dataTransfer = null) {
+    try {
+      const init = {
+        bubbles: true,
+        cancelable: eventName === 'beforeinput',
+        composed: true,
+        inputType,
+        data: promptText,
+      };
+      if (dataTransfer) {
+        init.dataTransfer = dataTransfer;
+      }
+      el.dispatchEvent(new InputEvent(eventName, init));
+      return true;
+    } catch {
+      try {
+        el.dispatchEvent(new Event(eventName, { bubbles: true, composed: true }));
+        return true;
+      } catch {
+        return false;
+      }
+    }
+  }
+
   async function fillTextareaElement(el, promptText) {
     try {
       el.scrollIntoView({ behavior: 'instant', block: 'nearest' });
@@ -219,6 +310,8 @@
       // Ignore
     }
     el.focus();
+
+    dispatchCleanInputEvent(el, 'beforeinput', 'insertReplacementText', promptText);
 
     const tag = (el.tagName || '').toUpperCase();
     const proto =
@@ -231,21 +324,10 @@
       el.value = promptText;
     }
 
-    try {
-      el.dispatchEvent(
-        new InputEvent('input', {
-          bubbles: true,
-          composed: true,
-          inputType: 'insertReplacementText',
-          data: promptText,
-        }),
-      );
-    } catch {
-      el.dispatchEvent(new Event('input', { bubbles: true, composed: true }));
-    }
+    dispatchCleanInputEvent(el, 'input', 'insertReplacementText', promptText);
     el.dispatchEvent(new Event('change', { bubbles: true, composed: true }));
 
-    await delay(40);
+    await waitForEditorSettle(EDITOR_SETTLE_MS);
     if (textWasAccepted(el, promptText)) {
       return {
         ok: true,
@@ -259,6 +341,7 @@
       ok: false,
       method: 'textarea_native_setter',
       reason: 'textarea_value_reverted',
+      fallbackClipboard: true,
     };
   }
 
@@ -280,10 +363,10 @@
     try {
       document.execCommand('insertText', false, promptText);
     } catch {
-      // Ignore and try paste fallback
+      // Ignore and continue to Strategy 2
     }
 
-    await delay(50);
+    await waitForEditorSettle(EDITOR_SETTLE_MS);
     if (textWasAccepted(el, promptText)) {
       return {
         ok: true,
@@ -294,36 +377,79 @@
     }
 
     // Strategy 2: Synthetic ClipboardEvent('paste') for Slate / ProseMirror / Lexical
-    el.focus();
-    selectAllInContentEditable(el);
-    try {
-      const dt = new DataTransfer();
-      dt.setData('text/plain', promptText);
-      const pasteEvent = new ClipboardEvent('paste', {
-        bubbles: true,
-        cancelable: true,
-        composed: true,
-        clipboardData: dt,
-      });
-      el.dispatchEvent(pasteEvent);
-    } catch {
-      // Ignore
+    const activeTarget2 = el.isConnected ? el : findBestPromptInput();
+    if (activeTarget2) {
+      activeTarget2.focus();
+      selectAllInContentEditable(activeTarget2);
+      try {
+        const dt = new DataTransfer();
+        dt.setData('text/plain', promptText);
+        const pasteEvent = new ClipboardEvent('paste', {
+          bubbles: true,
+          cancelable: true,
+          composed: true,
+          clipboardData: dt,
+        });
+        activeTarget2.dispatchEvent(pasteEvent);
+      } catch {
+        // Ignore and continue to Strategy 3
+      }
+
+      await waitForEditorSettle(EDITOR_SETTLE_MS);
+      if (textWasAccepted(activeTarget2, promptText)) {
+        return {
+          ok: true,
+          method: 'contenteditable_synthetic_paste',
+          elementTag: (activeTarget2.tagName || 'div').toLowerCase(),
+          previewLength: promptText.length,
+        };
+      }
     }
 
-    await delay(50);
-    if (textWasAccepted(el, promptText)) {
-      return {
-        ok: true,
-        method: 'contenteditable_synthetic_paste',
-        elementTag: (el.tagName || 'div').toLowerCase(),
-        previewLength: promptText.length,
-      };
+    // Strategy 3: Clean InputEvent('beforeinput' + 'input') for Slate/Lexical controlled handlers
+    const activeTarget3 = el.isConnected ? el : findBestPromptInput();
+    if (activeTarget3) {
+      activeTarget3.focus();
+      selectAllInContentEditable(activeTarget3);
+      try {
+        const dt = new DataTransfer();
+        dt.setData('text/plain', promptText);
+        dispatchCleanInputEvent(activeTarget3, 'beforeinput', 'insertFromPaste', promptText, dt);
+      } catch {
+        dispatchCleanInputEvent(activeTarget3, 'beforeinput', 'insertReplacementText', promptText);
+      }
+
+      await waitForEditorSettle(EDITOR_SETTLE_MS);
+      if (textWasAccepted(activeTarget3, promptText)) {
+        return {
+          ok: true,
+          method: 'contenteditable_beforeinput',
+          elementTag: (activeTarget3.tagName || 'div').toLowerCase(),
+          previewLength: promptText.length,
+        };
+      }
+
+      // If beforeinput did not mutate content, emit clean input event as final non-destructive attempt
+      if (!textWasAccepted(activeTarget3, promptText)) {
+        dispatchCleanInputEvent(activeTarget3, 'input', 'insertReplacementText', promptText);
+        await waitForEditorSettle(EDITOR_SETTLE_MS);
+        if (textWasAccepted(activeTarget3, promptText)) {
+          return {
+            ok: true,
+            method: 'contenteditable_input_event',
+            elementTag: (activeTarget3.tagName || 'div').toLowerCase(),
+            previewLength: promptText.length,
+          };
+        }
+      }
     }
 
+    // Editor rejected programmatic insert -> Side Panel will cleanly copy prompt to clipboard
     return {
       ok: false,
       method: 'contenteditable_failed',
       reason: 'rich_editor_rejected_input',
+      fallbackClipboard: true,
     };
   }
 
@@ -334,7 +460,7 @@
 
     const target = findBestPromptInput();
     if (!target) {
-      return { ok: false, method: 'none', reason: 'no_prompt_input_found' };
+      return { ok: false, method: 'none', reason: 'no_prompt_input_found', fallbackClipboard: true };
     }
 
     const tag = (target.tagName || '').toUpperCase();
@@ -367,6 +493,7 @@
             ok: false,
             method: 'none',
             reason: err instanceof Error ? err.message : 'unexpected_error',
+            fallbackClipboard: true,
           });
         });
       return true;
