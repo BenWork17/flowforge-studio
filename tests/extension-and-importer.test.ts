@@ -656,8 +656,46 @@ describe('Hardened Extension Security, Auto-Ingest, n8n Wait-Webhook & Flow Impo
 
       const shotDirectorNode = c4N8n.nodes.find((n) => n.notes?.includes('"c4_shot_director"'));
       expect(shotDirectorNode?.type).toBe('n8n-nodes-base.httpRequest');
-      expect(shotDirectorNode?.parameters.url).toBe('http://127.0.0.1:3001/api/bridge/n8n/enqueue');
-      expect(String(shotDirectorNode?.parameters.jsonBody ?? '')).toContain('$execution.resumeUrl');
+      expect(shotDirectorNode?.parameters.url).toBe(
+        'http://127.0.0.1:3001/api/ai/prompt/validate-and-repair',
+      );
+
+      // Dedicated `FlowBridge Enqueue` node holds `/api/bridge/n8n/enqueue` + `$execution.resumeUrl`
+      // without clobbering predecessor `c4_shot_director` or `c4_director_cut`!
+      const pass1EnqueueNode = c4N8n.nodes.find((n) =>
+        n.notes?.includes('FlowForge dedicated Bridge Enqueue for "c4_pass1_proxy"'),
+      );
+      expect(pass1EnqueueNode?.type).toBe('n8n-nodes-base.httpRequest');
+      expect(pass1EnqueueNode?.parameters.url).toBe('http://127.0.0.1:3001/api/bridge/n8n/enqueue');
+      expect(String(pass1EnqueueNode?.parameters.jsonBody ?? '')).toContain('$execution.resumeUrl');
+
+      const pass1WaitNode = c4N8n.nodes.find((n) =>
+        n.notes?.includes('FlowForge node "c4_pass1_proxy"'),
+      );
+      expect(pass1WaitNode?.type).toBe('n8n-nodes-base.wait');
+      expect(c4N8n.connections[shotDirectorNode!.name]?.main[0]?.[0]?.node).toBe(
+        pass1EnqueueNode!.name,
+      );
+      expect(c4N8n.connections[pass1EnqueueNode!.name]?.main[0]?.[0]?.node).toBe(
+        pass1WaitNode!.name,
+      );
+
+      const pass2EnqueueNode = c4N8n.nodes.find((n) =>
+        n.notes?.includes('FlowForge dedicated Bridge Enqueue for "c4_pass2_master"'),
+      );
+      const pass2WaitNode = c4N8n.nodes.find((n) =>
+        n.notes?.includes('FlowForge node "c4_pass2_master"'),
+      );
+      expect(pass2EnqueueNode?.type).toBe('n8n-nodes-base.httpRequest');
+      expect(pass2EnqueueNode?.parameters.url).toBe('http://127.0.0.1:3001/api/bridge/n8n/enqueue');
+      expect(String(pass2EnqueueNode?.parameters.jsonBody ?? '')).toContain('$execution.resumeUrl');
+      expect(pass2WaitNode?.type).toBe('n8n-nodes-base.wait');
+      expect(c4N8n.connections[directorCutNode!.name]?.main[0]?.[0]?.node).toBe(
+        pass2EnqueueNode!.name,
+      );
+      expect(c4N8n.connections[pass2EnqueueNode!.name]?.main[0]?.[0]?.node).toBe(
+        pass2WaitNode!.name,
+      );
     } finally {
       mockN8nServer.close();
       db.close();

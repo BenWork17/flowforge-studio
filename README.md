@@ -3,6 +3,14 @@
 **FlowForge Studio** là nền tảng full-stack (React 19 + Vite 6 + Tailwind v4 + `@xyflow/react` v12 + Hono + `node:sqlite` WAL + local FFmpeg 9.0.2) hỗ trợ bạn phối hợp đội ngũ 8 vai trò AI Agent sản xuất, kiểm duyệt và phân phối hàng loạt video liên kết hình ảnh & cốt truyện cho nhiều kênh truyền thông trên nền **Google Flow (`flow.google.com`)** và **Gemini / Vertex AI API chính thức (cập nhật T12/2026)**.
 
 > Tài liệu vận hành chi tiết cho 8 vai trò Agent, 3 Human Gates, 5 khóa liên tục hình ảnh và 4 sổ cái nội dung xem tại **[`docs/AGENT_OPERATING_PLAYBOOK.md`](./docs/AGENT_OPERATING_PLAYBOOK.md)**.
+>
+> Báo cáo kiểm toán chuyên sâu 8 luồng logic, kiến trúc **Tier-1 Breakthrough** và lộ trình chiến lược **Tier-2 (V2 Roadmap)** xem tại **[`docs/DEEP_LOGIC_AUDIT_AND_BREAKTHROUGH_ROADMAP.md`](./docs/DEEP_LOGIC_AUDIT_AND_BREAKTHROUGH_ROADMAP.md)**.
+
+### Điểm Nổi Bật Bản Nâng Cấp Tier-1 (Khép Kín Từ Ý Tưởng Đến Master Phát Sóng)
+- **Precision Multi-Take NLE Finishing (`720p`/`1080p`):** So sánh Multi-Take A/B đồng bộ và chốt Winner (`selected_take_id`), cắt đầu/đuôi lỗi AI (`Auto-Trim Warp 0.4s/0.4s`) kèm tách lại `last_frame.png` sạch tại `trimEndSec - 0.08s`, nối cảnh `xfade`/`acrossfade` an toàn, đốt phụ đề tiếng Việt UTF-8 NFC qua `libass` (`.ass` preset `tiktok_bold`/`cinema_16_9`/`minimal`), đóng gói đủ `MasterVideo.mp4` + `MasterVideo_subtitled.mp4` + `subtitles.srt` + `subtitles.ass` trong `PublishKit.zip`.
+- **Voiceover Tiếng Việt Gemini 3.8 TTS & Hậu Kỳ Âm Thanh Studio:** Hỗ trợ `gemini-3.8-flash-tts` / `gemini-3.8-flash-lite-tts` (giọng đơn hoặc hội thoại 2 nhân vật, tự bọc header RIFF WAV 44 byte cho luồng PCM 24kHz), tải lên VO/BGM cục bộ (≤ 50 MB), tùy chọn nhạc nền `lyria-3.5`, trộn `sidechaincompress` ducking và chuẩn âm lượng `-14 LUFS` (`loudnorm`).
+- **3-Frame Bible-Anchored Vision QA & 1-Click Surgical Retake:** Tự động trích xuất 3 keyframe thật (`head`/`mid`/`tail`, `-fps_mode vfr`) đối chiếu trực tiếp ảnh chân dung Visual Bible và `last_frame.png` của shot trước bằng `gemini-3.8-flash` (hoặc chế độ Dry-Run trung thực `visionScored: false`), hỗ trợ nút 1 chạm **Áp dụng Retake Fix** làm sạch prompt (0 rò rỉ thuật ngữ) và đẩy SSE tức thì sang Chrome Side-Panel.
+- **Side-Panel Continuity Chain (`v1.1.0`) & Trí Nhớ Tập N → Tập N+1:** Khóa hàng đợi theo `${runId}::${nodeId}` (hỗ trợ C3 dual-bridge), hiển thị Start Frame / Clean Last Frame + Lưu PNG + phân biệt `Shot Ref`/`Bible Fallback` + bộ đếm `3/3 Veo` vs `6/6 Omni` + **Khóa Shot (Nhiều Take A/B)**, tự động kế thừa `state_out_json.finalFramePath` từ Tập N sang Shot 1 của Tập N+1 trong `/autopilot`.
 
 ---
 
@@ -23,8 +31,8 @@ FlowForge Studio vận hành theo cơ chế **Dual Engine** hợp pháp 100%, tu
 | **`/studio`** | Canvas kéo-thả kiểu n8n (`@xyflow/react` v12 + `@dagrejs/dagre` Auto-Layout + Kahn Cycle Validator), 15 Custom Nodes, Dynamic Launch Form, Batch Fan-Out, Live SSE Inspector, Prompt Auto-Repair Diff, Retry-from-Node và xuất `n8n-workflow.json` riêng cho từng Case. |
 | **`/channels`** | Cây `Channel → Series → Episodes`, **Episode State Graph Diff** (`state_in` vs `state_out`), **3-Second Hook Doctor** (chấm 0–100 + 4 biến thể A/B Apply), bảng **Post-Mortem Tuning** từ tập trước và kiểm Anti-Slop Jaccard N-gram. |
 | **`/bible`** | Kho Visual Bible xuyên dự án (`character`, `location`, `prop`, `product_plate` C3), bộ đếm trần reference (3 ảnh Veo / 6 ảnh Omni), và **2x2 / 3x3 Contact Sheet Builder + Local FFmpeg Auto Grid-Slicer**. |
-| **`/bridge`** | Hàng đợi `paused_human` bền vững qua restart server SQLite WAL, tải `FlowProductionPack.zip`, 1-Click Copy Prompt, tạo clip mẫu FFmpeg local hoặc nạp từ Watch-Folder, xem `last_frame.png`, **Honest Continuity Auditor** và `Approve & Resume DAG`. |
-| **`/distribution`** | Trình phát HTML5 `<video controls>` (HTTP Range 206) phát `MasterVideo.mp4` ghép thật bằng FFmpeg, tải `.srt` và `PublishKit.zip`, kiểm tuân thủ YT `private` / FTC / Same-Platform Duplicate, bảng **Cost & VN Watermark Ledger**, và form **Post-Mortem Analytics Loop**. |
+| **`/bridge`** | Hàng đợi `paused_human` đồng bộ thời gian thực qua SSE (`/api/bridge/stream`), so sánh **Multi-Take A/B** & chọn Winner, **AI Warp Trimmer** (tách `last_frame.png` sạch), **3-Frame Vision QA + 1-Click Surgical Retake**, **NLE Finishing Studio** (Gemini 3.8 TTS / Upload VO+BGM, `-14 LUFS`, burn-in `.ass` `720p`/`1080p`), tải `FlowProductionPack.zip`, quét thư mục thủ công và `Approve & Resume DAG`. |
+| **`/distribution`** | Trình phát HTML5 `<video controls>` (HTTP Range 206 streaming) chuyển đổi bản sạch vs bản burn-in `.ass`, tải `.srt`/`.ass` và `PublishKit.zip`, kiểm tuân thủ YT `private` / FTC / Same-Platform Duplicate / **VN Flow UI Watermark tự động** (`detectEpisodeFlowUiWatermarkRisk`), bảng **Cost & VN Watermark Ledger**, và form **Post-Mortem Analytics Loop**. |
 | **`/settings`** | Cấu hình tách biệt `GEMINI_API_KEY` (Đường A) & `VERTEX_API_KEY`/GCP (Đường B) lưu cục bộ tại `data/secrets.local.json` (gitignored, luôn mask khi trả về UI), chính sách Watermark VN, chẩn đoán `ffmpeg` / `node:sqlite` WAL và Reset/Reseed dữ liệu mẫu. |
 
 ---
@@ -117,8 +125,8 @@ Extension **FlowForge Companion** hoạt động hoàn toàn ở chế độ h�
 3. Mở **`/settings`** trong FlowForge Studio → mục **Chrome Extension Pairing** → bấm **Reveal Token** để sao chép mã 256-bit `X-FlowForge-Ext-Token`.
 4. Mở Google Flow (`https://flow.google`, `https://flow.google.com` hoặc `https://labs.google/fx/tools/flow`), bấm biểu tượng **FlowForge Companion** trên thanh công cụ để mở Side Panel → dán Pairing Token → hệ thống tự ghim (`pairedExtensionId`) và hiển thị trạng thái **Connected**.
 5. Khi workflow tạm dừng tại node **Google Flow Operation Node**:
-   - Bấm **Fill Prompt into Flow** (hoặc fallback Copy → `Ctrl+V`), copy ảnh Ingredient / `last_frame.png` của shot trước.
-   - Bật **Arm Auto-Catch** trước khi tải video từ Google Flow — extension tự bắt file tải xong trong thư mục Downloads cho phép, gọi `/api/bridge/extension/auto-ingest` trích xuất `last_frame.png` + `ffprobe`, hỗ trợ **1-Click Undo**, **Reassign Shot**, **Approve** và **Resume DAG** ngay trong Side Panel.
+   - Bấm **Fill Prompt into Flow** (hoặc fallback Copy → `Ctrl+V`), sao chép hoặc **Lưu PNG** cho ảnh Ingredient (`Shot Ref` / `Bible Fallback`, giới hạn `3/3 Veo` vs `6/6 Omni`) và `last_frame.png` sạch của shot trước (hoặc Closing Hero Frame từ Tập N).
+   - Bật **Arm Auto-Catch** (và tuỳ chọn **Khóa Shot — Nhiều Take A/B** nếu muốn quay nhiều biến thể cho cùng 1 cảnh) trước khi tải video từ Google Flow — extension tự bắt file tải xong trong thư mục Downloads cho phép, hỗ trợ **1-Click Undo**, **Chọn Winner**, **Cắt Warp 0.4s**, **Áp dụng Retake Fix**, **Approve** và **Resume DAG** ngay trong Side Panel (`http://127.0.0.1:3001/*` và `http://localhost:3001/*`).
 
 ### Nhập clip Google Flow sẵn có (Takeout ZIP / Folder / Multi-Clip)
 - **Takeout ZIP (`POST /api/bridge/import/takeout-zip`):** Nhập trực tiếp gói `Takeout/Google Flow/` (≤ 250 MB, chống Zip-Slip/symlink/Zip-Bomb bằng `yauzl` streaming), tự động đọc `projects.json`, `scenes.json`, sidecar `*.json` + `ffprobe` + trích xuất `last_frame.png`.
@@ -127,8 +135,8 @@ Extension **FlowForge Companion** hoạt động hoàn toàn ở chế độ h�
 
 ### Vòng lặp n8n Wait-Webhook (`$execution.resumeUrl`) & Import `n8n-workflow.json`
 1. Mở một workflow bất kỳ ở `/studio` và bấm **Export n8n JSON** (hoặc gọi `GET /api/workflows/:id/export-n8n?download=1`).
-2. File JSON xuất ra giữ đúng **`nodeCount + 2` Sticky Notes**, dùng UUID v4, `settings.executionOrder = "v1"`, nhánh 2 đầu `main: [[pass], [escalate]]` cho node `if`.
-3. Node `HTTP Request` ngay trước **`flow_bridge_handoff`** tự động gọi `POST http://127.0.0.1:3001/api/bridge/n8n/enqueue` kèm `={{ $execution.resumeUrl }}` và `={{ $execution.id }}`, còn node **`flow_bridge_handoff`** xuất thành `n8n-nodes-base.wait` (bỏ `options.webhookSuffix` để nhận callback trực tiếp từ `$execution.resumeUrl`; node `human_approval_gate` như `c4_director_cut` được giữ nguyên là Wait node).
+2. File JSON xuất ra gồm **`nodeCount + bridgeEnqueueNodeCount + 2` Sticky Notes**, dùng UUID v4, `settings.executionOrder = "v1"`, nhánh 2 đầu `main: [[pass], [escalate]]` cho node `if`.
+3. Trước mỗi node **`flow_bridge_handoff`**, bộ xuất tự động chèn một node chuyên biệt **`FlowBridge Enqueue`** (`HTTP Request` gọi `POST http://127.0.0.1:3001/api/bridge/n8n/enqueue` kèm `={{ $execution.resumeUrl }}` và `={{ $execution.id }}`) mà **không ghi đè** URL/hành động của node tiền nhiệm (như `c4_shot_director` hay `c4_director_cut`), còn node **`flow_bridge_handoff`** xuất thành `n8n-nodes-base.wait` (bỏ `options.webhookSuffix` để nhận callback trực tiếp từ `$execution.resumeUrl`).
 4. Khi bạn bấm **Approve & Resume** trên Chrome Side Panel hoặc `/bridge`, FlowForge Studio tự động POST danh sách take + `lastFrameUrl` về `n8nResumeUrl` (được bảo vệ SSRF chỉ cho phép loopback hoặc host `n8nWebhookUrl` đã cấu hình) để đánh thức luồng n8n chạy tiếp.
 5. **Lưu ý n8n Self-Hosted vs n8n Cloud:** Các bước chạy local FFmpeg (`n8n-nodes-base.executeCommand`) **chỉ hoạt động trên n8n Self-Hosted** có cài sẵn `ffmpeg` trong `PATH` (n8n Cloud không hỗ trợ node `executeCommand`).
 
@@ -138,7 +146,7 @@ Extension **FlowForge Companion** hoạt động hoàn toàn ở chế độ h�
 
 ```powershell
 pnpm typecheck   # Kiểm tra TypeScript strict (tsc --noEmit) trên shared/, server/, client/, tests/
-pnpm test        # Chạy toàn bộ 6 bộ Vitest (DAG WAL restart, 6 Cases + n8n, Veo/FTC validators, FFmpeg 9.0.2 thật, E2E Hono API, Extension Security + n8n Wait-Webhook + Takeout/Folder Importer)
+pnpm test        # Chạy toàn bộ 8 bộ Vitest (DAG WAL restart + mutex, 6 Cases + n8n Enqueue, Veo/FTC validators, FFmpeg 9.0.2 thật, E2E Hono API, Extension Security + Takeout/Folder Importer, AI Autopilot, và Tier-1 NLE Finishing / Gemini PCM-WAV / 3-Frame Vision QA / Ep N+1 Continuity)
 pnpm build       # Build Vite production bundle + kiểm tra TypeScript
 ```
 

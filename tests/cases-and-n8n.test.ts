@@ -95,8 +95,23 @@ describe('6 Pure Expert Case Blueprints (C1–C6) & Case-Specific n8n Exports', 
       expect(n8n.meta.flowforgeCaseId).toBe(bp.id);
       expect(n8n.meta.flowforgeWorkflowNodeCount).toBe(bp.nodeCount);
 
-      // Exact workflow nodes + 2 Sticky Notes
-      expect(n8n.nodes.length).toBe(bp.nodeCount + 2);
+      // Exact workflow nodes + dedicated FlowBridge Enqueue nodes + 2 Sticky Notes
+      const flowBridgeCount = bp.defaultGraph.nodes.filter(
+        (n) => n.type === 'flow_bridge_handoff',
+      ).length;
+      expect(n8n.meta.bridgeEnqueueNodeCount).toBe(flowBridgeCount);
+      expect(n8n.nodes.length).toBe(bp.nodeCount + n8n.meta.bridgeEnqueueNodeCount + 2);
+
+      // Dedicated FlowBridge Enqueue nodes must precede every flow_bridge_handoff Wait node
+      const dedicatedEnqueueNodes = n8n.nodes.filter((n) =>
+        n.notes?.includes('FlowForge dedicated Bridge Enqueue'),
+      );
+      expect(dedicatedEnqueueNodes).toHaveLength(flowBridgeCount);
+      for (const enq of dedicatedEnqueueNodes) {
+        expect(enq.type).toBe('n8n-nodes-base.httpRequest');
+        expect(enq.parameters.url).toBe('http://127.0.0.1:3001/api/bridge/n8n/enqueue');
+        expect(String(enq.parameters.jsonBody ?? '')).toContain('$execution.resumeUrl');
+      }
 
       const nodeNames = new Set(n8n.nodes.map((n) => n.name));
       expect(nodeNames.size).toBe(n8n.nodes.length);
