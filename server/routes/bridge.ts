@@ -79,10 +79,10 @@ import {
 import { dispatchN8nCallbacksForRun } from '../services/n8n-callback-service';
 
 function deriveResolutionTier(width: number, height: number): Resolution {
-  const maxDim = Math.max(width, height);
-  if (maxDim >= 2160) return '4k';
-  if (maxDim >= 1080) return '1080p';
-  if (maxDim >= 720) return '720p';
+  const shortSide = Math.min(width, height);
+  if (shortSide >= 2160) return '4k';
+  if (shortSide >= 1080) return '1080p';
+  if (shortSide >= 720) return '720p';
   return '360p';
 }
 

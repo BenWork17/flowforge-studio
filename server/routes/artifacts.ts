@@ -35,29 +35,41 @@ function createFileWebStream(
   opts?: { start?: number; end?: number },
 ): ReadableStream<Uint8Array> {
   let nodeStream: fs.ReadStream | null = null;
+  let closed = false;
   return new ReadableStream<Uint8Array>({
     start(controller) {
       nodeStream = fs.createReadStream(filePath, opts);
       nodeStream.on('data', (chunk) => {
+        if (closed) return;
         const buf = typeof chunk === 'string' ? Buffer.from(chunk) : chunk;
-        controller.enqueue(new Uint8Array(buf.buffer, buf.byteOffset, buf.byteLength));
+        try {
+          controller.enqueue(new Uint8Array(buf.buffer, buf.byteOffset, buf.byteLength));
+        } catch {
+          closed = true;
+          nodeStream?.destroy();
+        }
       });
       nodeStream.on('end', () => {
+        if (closed) return;
+        closed = true;
         try {
           controller.close();
         } catch {
-          // Stream already closed/cancelled
+          nodeStream?.destroy();
         }
       });
       nodeStream.on('error', (err) => {
+        if (closed) return;
+        closed = true;
         try {
           controller.error(err);
         } catch {
-          // Stream already closed/cancelled
+          nodeStream?.destroy();
         }
       });
     },
     cancel() {
+      closed = true;
       if (nodeStream && !nodeStream.destroyed) {
         nodeStream.destroy();
       }
