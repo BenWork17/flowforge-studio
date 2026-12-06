@@ -1,22 +1,22 @@
 import fs from 'node:fs';
 import path from 'node:path';
-import {
-  PRICING_2026,
-  type ExecutionArtifact,
-} from '@shared/index';
+import type { ExecutionArtifact } from '@shared/index';
 import { resolveDataPaths } from '../../db/client';
 import {
   centerSafeCropTo916,
   extractLocalSceneCuts,
   generateMultiSceneDemoVideo,
   generateSampleTake,
+  resolveDimensions,
   sanitizeSlug,
   swapAudioTrack,
   toArtifactUrl,
+  toArtifactUrlIfWithin,
   writeVietnameseSrt,
 } from '../../services/ffmpeg-service';
 import { DualGoogleAiAdapter } from '../../services/gemini-adapter';
 import type { NodeExecutionContext, NodeExecutionResult } from '../types';
+import { resolveEffectiveRunContext } from './creative';
 
 /**
  * Node #14: reference_video_analyzer (Cross-Case Upstream Module)
@@ -89,7 +89,7 @@ export async function executeReferenceVideoAnalyzer(
         kind: 'video',
         label: 'Reference Source MP4',
         path: targetMp4,
-        url: targetMp4.startsWith(artifactsDir) ? toArtifactUrl(artifactsDir, targetMp4) : undefined,
+        url: toArtifactUrlIfWithin(artifactsDir, targetMp4) ?? undefined,
       },
     ],
     output: {
@@ -104,28 +104,22 @@ export async function executeReferenceVideoAnalyzer(
 /**
  * Node #15: repurpose_localize_engine (Case C5 Zero-Video-Gen)
  * ZERO Veo/Omni calls (<$0.50/episode):
- * - `center_safe_9_16_slicer`: Local FFmpeg Center-Safe 16:9->9:16 crop into vertical Shorts
- * - `multilang_cultural_dub`: Local FFmpeg Audio Track Swap + localized SRT + Gemini 3.8 TTS budget
+ * - `center_safe_9_16_slicer`: Local FFmpeg Center-Safe 16:9->9:16 crop into vertical Shorts at eff.resolution (default 720p)
+ * - `multilang_cultural_dub`: Local FFmpeg Audio Track Swap (uses real episode VO / TTS or clean `anullsrc` — NEVER sine beeps!)
  */
 export async function executeRepurposeLocalizeEngine(
   ctx: NodeExecutionContext,
 ): Promise<NodeExecutionResult> {
   const mode = String(ctx.node.config.mode ?? 'center_safe_9_16_slicer');
+  const eff = resolveEffectiveRunContext(ctx);
   const { artifactsDir } = resolveDataPaths(ctx.dataDir);
   const outDir = path.join(artifactsDir, 'runs', sanitizeSlug(ctx.run.id), sanitizeSlug(ctx.node.id));
   fs.mkdirSync(outDir, { recursive: true });
 
-  const episodeId = ctx.run.episodeId ?? ctx.workflow.episodeId;
-  const ep = episodeId
-    ? (ctx.db.prepare('SELECT * FROM episodes WHERE id = ?').get(episodeId) as
-        | Record<string, unknown>
-        | undefined)
-    : undefined;
-  const series = ctx.workflow.seriesId
-    ? (ctx.db.prepare('SELECT * FROM series WHERE id = ?').get(ctx.workflow.seriesId) as
-        | Record<string, unknown>
-        | undefined)
-    : undefined;
+  const episodeId = eff.episodeId;
+  const ep = eff.episode;
+  const series = eff.series;
+  const resolutionTier: '360p' | '720p' | '1080p' = eff.resolution === '360p' ? '720p' : eff.resolution;
 
   // Locate real 16:9 master MP4 or synthesize a real local 16:9 demo master for self-contained Dry-Run
   let sourceMaster = ep?.master_video_path ? String(ep.master_video_path) : '';
@@ -134,9 +128,9 @@ export async function executeRepurposeLocalizeEngine(
     await generateSampleTake({
       outPath: sourceMaster,
       label: String(ep?.title ?? 'C5 MASTER 16:9'),
-      subLabel: 'Center-Safe Source Master (16:9)',
+      subLabel: `Center-Safe Source Master (16:9 · ${resolutionTier})`,
       aspectRatio: '16:9',
-      resolutionTier: '360p',
+      resolutionTier,
       durationSec: 6,
       backgroundColor: '0x1c1917',
     });
@@ -159,6 +153,7 @@ export async function executeRepurposeLocalizeEngine(
       1,
       Math.min(4, Number(ctx.launchParams.shortClipCount ?? ctx.node.config.shortClipCount ?? 3)),
     );
+    const { width: targetWidth, height: targetHeight } = resolveDimensions('9:16', resolutionTier);
     const slicedShorts: Array<{ index: number; path: string; url: string; width: number; height: number; durationSec: number }> = [];
 
     for (let i = 0; i < shortCount; i++) {
@@ -168,8 +163,8 @@ export async function executeRepurposeLocalizeEngine(
         outPath: outShort,
         startSec: i * 1.5,
         durationSec: 2,
-        targetWidth: 360,
-        targetHeight: 640,
+        targetWidth,
+        targetHeight,
       });
       const url = toArtifactUrl(artifactsDir, res.outputPath);
       slicedShorts.push({
@@ -182,23 +177,24 @@ export async function executeRepurposeLocalizeEngine(
       });
       artifacts.push({
         kind: 'video',
-        label: `Center-Safe 9:16 Short #${i + 1}`,
+        label: `Center-Safe 9:16 Short #${i + 1} (${targetWidth}x${targetHeight})`,
         path: res.outputPath,
         url,
       });
     }
 
     ctx.log(
-      `Zero-Video-Gen Center-Safe 9:16 Slicer produced ${slicedShorts.length} real vertical Shorts via local FFmpeg crop ($0.00 video API cost).`,
+      `Zero-Video-Gen Center-Safe 9:16 Slicer produced ${slicedShorts.length} real vertical Shorts (${targetWidth}x${targetHeight}) via local FFmpeg crop ($0.00 video API cost).`,
     );
 
     return {
       status: 'completed',
-      estimatedCostUsd: 0.03, // thumbnail only
+      estimatedCostUsd: 0,
       artifacts,
       output: {
         mode,
         zeroVideoGen: true,
+        resolutionTier,
         centerSafeFraming: centerSafeFlag,
         warnings,
         masterVideoPath: slicedShorts[0]?.path ?? sourceMaster,
@@ -207,7 +203,7 @@ export async function executeRepurposeLocalizeEngine(
     };
   }
 
-  // Mode: multilang_cultural_dub (Audio Track Swap + Gemini 3.8 TTS budget)
+  // Mode: multilang_cultural_dub (Audio Track Swap using real VO / Gemini TTS or clean `anullsrc` — NEVER sine beeps!)
   if (audioMode === 'native_dialogue_hero') {
     warnings.push(
       'Master gốc dùng native_dialogue_hero (có khẩu hình) — Audio Track Swap đa ngôn ngữ có thể lộ lệch môi.',
@@ -216,10 +212,35 @@ export async function executeRepurposeLocalizeEngine(
 
   const targetLanguage = String(ctx.launchParams.targetLanguage ?? 'en-US');
   const dubbedOut = path.join(outDir, `dubbed_${sanitizeSlug(targetLanguage)}.mp4`);
+  let audioToSwap: string | undefined =
+    ep?.voiceover_path && fs.existsSync(String(ep.voiceover_path))
+      ? String(ep.voiceover_path)
+      : undefined;
+  let dubCost = 0;
+  let audioGenerated = false;
+
+  const adapter = new DualGoogleAiAdapter(ctx.dataDir);
+  if (!audioToSwap && ctx.executionMode !== 'dry_run' && adapter.getCredentialStatus().hasGeminiApiKey) {
+    const dubScript = String(ep?.script_text ?? ep?.hook_text ?? ep?.title ?? '').trim();
+    if (dubScript) {
+      const ttsRes = await adapter.generateVietnameseVoiceoverLive({
+        text: dubScript,
+        voiceName: 'Kore',
+      });
+      if (ttsRes.ok && ttsRes.audioBuffer) {
+        const dubWavPath = path.join(outDir, `dub_${sanitizeSlug(targetLanguage)}.wav`);
+        fs.writeFileSync(dubWavPath, ttsRes.audioBuffer);
+        audioToSwap = dubWavPath;
+        dubCost = ttsRes.estimatedCostUsd;
+        audioGenerated = true;
+      }
+    }
+  }
+
   const swapped = await swapAudioTrack({
     videoPath: sourceMaster,
     outPath: dubbedOut,
-    syntheticToneHz: targetLanguage.startsWith('ja') ? 587 : 523,
+    newAudioPath: audioToSwap,
   });
   const dubUrl = toArtifactUrl(artifactsDir, swapped.outputPath);
   const srtPath = writeVietnameseSrt(
@@ -246,21 +267,19 @@ export async function executeRepurposeLocalizeEngine(
     url: toArtifactUrl(artifactsDir, srtPath),
   });
 
-  const dubCost =
-    PRICING_2026.geminiDeveloperApi.gemini38TtsPerMinuteUsd +
-    PRICING_2026.geminiDeveloperApi.imagePer1kUsd['nano-banana-2.1'];
-
   ctx.log(
-    `Zero-Video-Gen Multi-Lang Cultural Dub (${targetLanguage}) completed via FFmpeg audio track swap ($${dubCost.toFixed(3)} — <$0.50 budget).`,
+    `Zero-Video-Gen Multi-Lang Cultural Dub (${targetLanguage}) completed via FFmpeg audio track swap (audioSource=${audioToSwap ? (audioGenerated ? 'gemini_tts' : 'episode_voiceover') : 'anullsrc_silence'}, $${dubCost.toFixed(4)}).`,
   );
 
   return {
     status: 'completed',
-    estimatedCostUsd: Math.round(dubCost * 1000) / 1000,
+    estimatedCostUsd: Math.round(dubCost * 10000) / 10000,
     artifacts,
     output: {
       mode,
       zeroVideoGen: true,
+      dryRun: !audioToSwap,
+      audioGenerated,
       targetLanguage,
       warnings,
       masterVideoPath: swapped.outputPath,

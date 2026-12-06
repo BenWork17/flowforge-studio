@@ -89,31 +89,40 @@ export function createCasesRoutes(db: DatabaseSync, overrideDataDir?: string): H
       req.name?.trim() ||
       `${bp.id} · ${bp.name}${req.attachUpstreamRefModule ? ' (+ #14 Ref DNA)' : ''}`;
 
-    // Pick sensible default channel/series/episode if omitted
-    const defaultChannel =
-      req.channelId ??
-      (req.caseId === 'C1' || req.caseId === 'C5' ? 'ch_su_viet' : 'ch_saigon_2099');
-    const channelExists = db
-      .prepare('SELECT id FROM channels WHERE id = ?')
-      .get(defaultChannel) as { id?: string } | undefined;
+    // Pick sensible default channel/series/episode if omitted — fallback to the user's latest existing
+    // channel instead of hardcoding demo IDs ('ch_su_viet' / 'ch_saigon_2099').
+    let resolvedChannelId: string | null = null;
+    if (req.channelId && req.channelId.trim()) {
+      const explicitChannel = db
+        .prepare('SELECT id FROM channels WHERE id = ?')
+        .get(req.channelId.trim()) as { id?: string } | undefined;
+      resolvedChannelId = explicitChannel?.id ?? null;
+    } else {
+      const latestChannel = db
+        .prepare('SELECT id FROM channels ORDER BY updated_at DESC, created_at DESC LIMIT 1')
+        .get() as { id?: string } | undefined;
+      resolvedChannelId = latestChannel?.id ?? null;
+    }
 
     const defaultSeries =
       req.seriesId ??
-      (
-        db
-          .prepare('SELECT id FROM series WHERE channel_id = ? LIMIT 1')
-          .get(channelExists?.id ?? '') as { id?: string } | undefined
-      )?.id ??
-      null;
+      (resolvedChannelId
+        ? (
+            db
+              .prepare('SELECT id FROM series WHERE channel_id = ? ORDER BY created_at DESC LIMIT 1')
+              .get(resolvedChannelId) as { id?: string } | undefined
+          )?.id ?? null
+        : null);
 
     const defaultEpisode =
       req.episodeId ??
-      (
-        db
-          .prepare('SELECT id FROM episodes WHERE series_id = ? ORDER BY episode_number DESC LIMIT 1')
-          .get(defaultSeries ?? '') as { id?: string } | undefined
-      )?.id ??
-      null;
+      (defaultSeries
+        ? (
+            db
+              .prepare('SELECT id FROM episodes WHERE series_id = ? ORDER BY episode_number DESC LIMIT 1')
+              .get(defaultSeries) as { id?: string } | undefined
+          )?.id ?? null
+        : null);
 
     db.prepare(
       `INSERT INTO workflows (
@@ -125,7 +134,7 @@ export function createCasesRoutes(db: DatabaseSync, overrideDataDir?: string): H
       name,
       bp.tagline,
       req.caseId,
-      channelExists?.id ?? null,
+      resolvedChannelId,
       defaultSeries,
       defaultEpisode,
       req.attachUpstreamRefModule ? 1 : 0,

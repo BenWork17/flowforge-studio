@@ -15,6 +15,7 @@ import { resolveDataPaths } from '../db/client';
 import {
   ALLOWED_INGEST_MEDIA_EXTS,
   ExtensionSecurityError,
+  MAX_INGEST_FILE_BYTES,
   TEMP_DOWNLOAD_EXTS,
   WINDOWS_RESERVED_DEVICE_RE,
   copyFileWithRetry,
@@ -830,6 +831,13 @@ export async function importUploadedClips(
 
   for (const file of opts.files) {
     const base = path.basename(file.name);
+    if (file.buffer.byteLength > MAX_INGEST_FILE_BYTES) {
+      throw new ExtensionSecurityError(
+        413,
+        'FILE_SIZE_INVALID',
+        `Uploaded file "${base}" exceeds maximum ${Math.round(MAX_INGEST_FILE_BYTES / (1024 * 1024))} MB limit.`,
+      );
+    }
     const lower = base.toLowerCase();
     if (TEMP_DOWNLOAD_EXTS.some((t) => lower.endsWith(t))) {
       skippedFiles.push({ filename: base, reason: 'Temporary download file skipped.' });

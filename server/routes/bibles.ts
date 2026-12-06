@@ -9,6 +9,7 @@ import {
   PRICING_2026,
   SliceGridRequestSchema,
   UpdateBibleAssetRequestSchema,
+  UpdateVisualBibleRequestSchema,
   type BibleAsset,
 } from '@shared/index';
 import { resolveDataPaths } from '../db/client';
@@ -18,6 +19,7 @@ import {
   sanitizeSlug,
   sliceContactSheetGrid,
   toArtifactUrl,
+  toArtifactUrlIfWithin,
 } from '../services/ffmpeg-service';
 
 const MAX_BIBLE_IMAGE_BYTES = 15 * 1024 * 1024; // 15 MB
@@ -176,13 +178,38 @@ export function createBibleRoutes(
     );
   });
 
+  const safeUnlinkOwnedArtifacts = (filePaths: Array<string | null | undefined>) => {
+    const { artifactsDir } = resolveDataPaths(overrideDataDir);
+    const seen = new Set<string>();
+    for (const raw of filePaths) {
+      if (!raw || typeof raw !== 'string') continue;
+      const trimmed = raw.trim();
+      if (!trimmed || seen.has(trimmed)) continue;
+      seen.add(trimmed);
+      if (!toArtifactUrlIfWithin(artifactsDir, trimmed)) continue;
+      try {
+        if (fs.existsSync(trimmed)) {
+          fs.rmSync(trimmed, { force: true });
+        }
+      } catch {
+        // best-effort disk cleanup
+      }
+    }
+  };
+
   // ---- Delete Visual Bible ----
   biblesApp.delete('/:id', (c) => {
     const bibleId = c.req.param('id');
+    const assetRows = db
+      .prepare('SELECT file_path FROM bible_assets WHERE bible_id = ?')
+      .all(bibleId) as Array<{ file_path?: string | null }>;
+
     const info = db.prepare('DELETE FROM visual_bibles WHERE id = ?').run(bibleId);
     if (info.changes === 0) {
       return c.json({ error: `Visual Bible "${bibleId}" not found.` }, 404);
     }
+
+    safeUnlinkOwnedArtifacts(assetRows.map((r) => r.file_path));
     emitBibleQueueUpdate('bible_deleted', { bibleId });
     return c.json({ deleted: true, id: bibleId });
   });
@@ -194,7 +221,12 @@ export function createBibleRoutes(
     if (!existing) {
       return c.json({ error: `Visual Bible "${bibleId}" not found.` }, 404);
     }
-    const body = (await c.req.json().catch(() => ({}))) as Record<string, unknown>;
+    const body = await c.req.json().catch(() => ({}));
+    const parsed = UpdateVisualBibleRequestSchema.safeParse(body);
+    if (!parsed.success) {
+      return c.json({ error: 'Invalid visual bible update payload', details: parsed.error.flatten() }, 400);
+    }
+    const req = parsed.data;
     const now = new Date().toISOString();
 
     db.prepare(
@@ -209,18 +241,19 @@ export function createBibleRoutes(
            updated_at = ?
        WHERE id = ?`,
     ).run(
-      typeof body.name === 'string' ? body.name : null,
-      typeof body.styleToken === 'string' ? body.styleToken : null,
-      typeof body.lightingLock === 'string' ? body.lightingLock : null,
-      Array.isArray(body.colorPalette) ? JSON.stringify(body.colorPalette) : null,
-      typeof body.lensGrammar === 'string' ? body.lensGrammar : null,
-      typeof body.audioTheme === 'string' ? body.audioTheme : null,
-      typeof body.negativePromptGlobal === 'string' ? body.negativePromptGlobal : null,
+      req.name !== undefined ? req.name.trim() : null,
+      req.styleToken !== undefined ? req.styleToken.trim() : null,
+      req.lightingLock ?? null,
+      req.colorPalette !== undefined ? JSON.stringify(req.colorPalette) : null,
+      req.lensGrammar ?? null,
+      req.audioTheme ?? null,
+      req.negativePromptGlobal ?? null,
       now,
       bibleId,
     );
 
     const updated = db.prepare('SELECT * FROM visual_bibles WHERE id = ?').get(bibleId) as Record<string, unknown>;
+    emitBibleQueueUpdate('bible_updated', { bibleId });
     return c.json({
       bible: {
         id: String(updated.id),
@@ -550,9 +583,20 @@ export function createBibleRoutes(
   };
 
   const handleDeleteAsset = (assetId: string) => {
+    const existing = db
+      .prepare('SELECT file_path FROM bible_assets WHERE id = ?')
+      .get(assetId) as { file_path?: string | null } | undefined;
     const info = db.prepare('DELETE FROM bible_assets WHERE id = ?').run(assetId);
     if (info.changes === 0) {
       return { status: 404 as const, json: { error: `Bible asset "${assetId}" not found.` } };
+    }
+    if (existing?.file_path) {
+      const stillReferenced = db
+        .prepare('SELECT 1 FROM bible_assets WHERE file_path = ? LIMIT 1')
+        .get(existing.file_path);
+      if (!stillReferenced) {
+        safeUnlinkOwnedArtifacts([existing.file_path]);
+      }
     }
     emitBibleQueueUpdate('bible_asset_deleted', { assetId });
     return { status: 200 as const, json: { deleted: true, id: assetId } };
@@ -593,6 +637,16 @@ export function createBibleRoutes(
     });
 
     router.post('/assets/:id/upload', async (c) => {
+      const contentLen = Number(c.req.header('content-length') ?? 0);
+      if (Number.isFinite(contentLen) && contentLen > MAX_BIBLE_IMAGE_BYTES + 1024 * 1024) {
+        return c.json(
+          {
+            error: `Image upload exceeds maximum 15 MB limit (${Math.round(contentLen / (1024 * 1024))} MB).`,
+            code: 'IMAGE_TOO_LARGE',
+          },
+          413,
+        );
+      }
       const formData = await c.req.formData();
       const file = formData.get('file');
       if (!(file instanceof File)) {

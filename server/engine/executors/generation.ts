@@ -1,4 +1,5 @@
 import crypto from 'node:crypto';
+import fs from 'node:fs';
 import path from 'node:path';
 import {
   PRICING_2026,
@@ -10,7 +11,9 @@ import {
   type AudioMode,
   type CameraMovement,
   type ExecutionArtifact,
+  type FlowQualityTier,
   type Resolution,
+  type ShotBranchRole,
   type ShotOperationMode,
   type ShotPromptDna,
   type VideoModelId,
@@ -147,6 +150,57 @@ export async function executeContactSheetKeyframer(
     mode === 'contact_sheet_3x3' || ctx.launchParams.contactSheetGrid === '3x3' ? '3x3' : '2x2';
 
   const { artifactsDir } = resolveDataPaths(ctx.dataDir);
+
+  // P0-3(e): Skip synthetic contact-sheet tax when real uploaded Visual Bible portraits already exist on disk!
+  const realBibleImages = eff.bibleAssets.filter((a) => {
+    const fp = typeof a.file_path === 'string' ? a.file_path.trim() : '';
+    if (!fp || !fs.existsSync(fp)) return false;
+    if (mode === 'product_keyframe') {
+      return String(a.asset_type) === 'product_plate';
+    }
+    return String(a.asset_type) !== 'sliced_tile';
+  });
+
+  if (realBibleImages.length > 0 && mode !== 'paired_start_end') {
+    const reusedTiles = realBibleImages.slice(0, 6).map((a, idx) => {
+      const fp = String(a.file_path);
+      const url = toArtifactUrlIfWithin(artifactsDir, fp) ?? String(a.preview_url ?? '');
+      return {
+        index: idx,
+        label: String(a.name ?? `Ref ${idx + 1}`),
+        path: fp,
+        url,
+      };
+    });
+    const artifacts: ExecutionArtifact[] = reusedTiles
+      .filter((t) => t.url.length > 0)
+      .map((t) => ({
+        kind: 'image' as const,
+        label: `Bible Ref ${t.index + 1}: ${t.label}`,
+        path: t.path,
+        url: t.url,
+      }));
+    ctx.log(
+      `Reused ${reusedTiles.length} existing real Visual Bible portrait(s) directly (skipped synthetic contact sheet generation; $0.00).`,
+    );
+    return {
+      status: 'completed',
+      estimatedCostUsd: 0,
+      artifacts,
+      output: {
+        mode,
+        gridLayout,
+        imageModel: 'reused_bible_portraits',
+        skippedSyntheticSheet: true,
+        packagingLocked: mode === 'product_keyframe',
+        forbid360Spin: mode === 'product_keyframe',
+        gridPath: reusedTiles[0]!.path,
+        gridUrl: reusedTiles[0]!.url,
+        tiles: reusedTiles,
+      },
+    };
+  }
+
   const outDir = path.join(artifactsDir, 'runs', sanitizeSlug(ctx.run.id), 'contact_sheet');
   const gridPath = path.join(outDir, `${sanitizeSlug(ctx.node.id)}_${gridLayout}.png`);
 
@@ -338,11 +392,12 @@ export async function executeShotPromptDirector(
     ? 'first_last_frame'
     : 'ingredients_to_video';
   const modelId: VideoModelId =
-    ctx.caseId === 'C1'
+    eff.videoModel ??
+    (ctx.caseId === 'C1'
       ? 'veo-3.1-lite-generate-001'
       : ctx.caseId === 'C6'
         ? 'veo-3.1-fast-generate-001'
-        : 'gemini-omni-1.2-flash';
+        : 'gemini-omni-1.2-flash');
   const audioMode: AudioMode = isBeatSync ? 'lyria_bpm_grid' : eff.audioMode;
   const aspectRatio: AspectRatio = eff.aspectRatio;
 
@@ -401,6 +456,10 @@ export async function executeShotPromptDirector(
     referenceAssetIds: string[];
     hasLastFrame: boolean;
     productPlateLocked: boolean;
+    narrationVi: string;
+    subtitleText: string;
+    transitionType: 'cut' | 'fade' | 'dissolve';
+    branchRole: ShotBranchRole;
     promptDna: ShotPromptDna;
   }> = [];
 
@@ -509,7 +568,7 @@ export async function executeShotPromptDirector(
       modelId,
       operationMode,
       aspectRatio,
-      resolution: '720p',
+      resolution: eff.resolution,
       durationSec,
       audioMode,
       cameraMovement: camera,
@@ -517,6 +576,10 @@ export async function executeShotPromptDirector(
       referenceAssetIds: refAssetIds,
       hasLastFrame,
       productPlateLocked: false,
+      narrationVi: String(beat.narration ?? '').trim(),
+      subtitleText: String(beat.narration ?? '').trim(),
+      transitionType: 'cut',
+      branchRole: 'main',
       promptDna,
     });
   }
@@ -758,11 +821,15 @@ function buildGeneratorJobs(
 export async function executeApiVideoGenerator(
   ctx: NodeExecutionContext,
 ): Promise<NodeExecutionResult> {
+  const eff = resolveEffectiveRunContext(ctx);
   const mode = String(ctx.node.config.mode ?? 'omni_master_720p_1080p');
   const branchRole = String(ctx.node.config.branchRole ?? 'standard');
-  const modelId = (ctx.node.config.modelId as VideoModelId) ?? 'gemini-omni-1.2-flash';
+  const modelId: VideoModelId =
+    eff.videoModel && eff.videoModel !== 'google-flow-ui-manual'
+      ? eff.videoModel
+      : ((ctx.node.config.modelId as VideoModelId) ?? 'gemini-omni-1.2-flash');
   const resolution =
-    (ctx.node.config.resolution as Resolution) ?? (mode === 'omni_proxy_360p' ? '360p' : '720p');
+    (ctx.node.config.resolution as Resolution) ?? (mode === 'omni_proxy_360p' ? '360p' : eff.resolution);
 
   const { artifactsDir } = resolveDataPaths(ctx.dataDir);
   const outDir = path.join(artifactsDir, 'runs', sanitizeSlug(ctx.run.id), sanitizeSlug(ctx.node.id));
@@ -782,6 +849,7 @@ export async function executeApiVideoGenerator(
     id: string;
     label: string;
     role: string;
+    prompt: string;
     path: string;
     url: string;
     lastFramePath: string | null;
@@ -878,6 +946,7 @@ export async function executeApiVideoGenerator(
       id: job.id,
       label: job.label,
       role: branchRole,
+      prompt: job.prompt,
       path: outMp4,
       url,
       lastFramePath: outLastPng,
@@ -926,9 +995,12 @@ export async function executeFlowBridgeHandoff(
 
   const eff = resolveEffectiveRunContext(ctx);
   const flowMode = String(ctx.node.config.flowMode ?? ctx.node.config.mode ?? 'flow_ingredients');
-  const flowQualityTier = String(ctx.node.config.flowQualityTier ?? 'veo_3_1_lite_720p');
+  const flowQualityTier = String(
+    ctx.launchParams.flowQualityTier ?? ctx.node.config.flowQualityTier ?? 'veo_3_1_lite_720p',
+  ) as FlowQualityTier;
   const branchRole = String(ctx.node.config.branchRole ?? 'flow_bridge_take');
-  const modelId = (ctx.node.config.modelId as VideoModelId) ?? 'google-flow-ui-manual';
+  const modelId: VideoModelId =
+    eff.videoModel ?? ((ctx.node.config.modelId as VideoModelId) ?? 'google-flow-ui-manual');
   const resolution =
     (ctx.node.config.resolution as Resolution) ??
     (flowQualityTier === 'omni_1_2_360p_proxy'
@@ -941,11 +1013,12 @@ export async function executeFlowBridgeHandoff(
 
   const jobs = buildGeneratorJobs(ctx, flowMode, branchRole, 'omni_standalone_upscale', false);
 
-  // Mandatory Pre-Flight Hard Validator on EVERY job (never bypass C3/Veo/Flow rules!)
+  // Mandatory Pre-Flight Hard Validator on EVERY job (enforces Veo 3 vs Omni 6 ref cap + C3/Flow rules!)
   for (const job of jobs) {
     const validation = validateShotParameters({
       caseId: ctx.caseId,
       modelId,
+      flowQualityTier,
       operationMode: job.operationMode,
       aspectRatio: job.aspectRatio,
       resolution,
@@ -1020,13 +1093,21 @@ export async function executeFlowBridgeHandoff(
   const { artifactsDir } = resolveDataPaths(ctx.dataDir);
   const clips: Array<{
     id: string;
+    shotId?: string;
+    takeId?: string;
     label: string;
     role: string;
+    prompt?: string;
     path: string;
     url: string;
     lastFramePath: string | null;
     lastFrameUrl: string | null;
     durationSec: number;
+    trimStartSec?: number;
+    trimEndSec?: number | null;
+    narrationVi?: string;
+    subtitleText?: string;
+    transitionType?: string;
   }> = [];
   const artifacts: ExecutionArtifact[] = [];
 
@@ -1056,6 +1137,7 @@ export async function executeFlowBridgeHandoff(
         id: job.id,
         label: job.label,
         role: branchRole,
+        prompt: job.prompt,
         path: outMp4,
         url,
         lastFramePath: outLastPng,
@@ -1087,43 +1169,118 @@ export async function executeFlowBridgeHandoff(
     };
   }
 
-  // Resumed after director approval — gather takes from DB (or synthesize local FFmpeg take if none uploaded yet)
-  const takes = episodeId
+  // Resumed after director approval — gather winning NON-REJECTED takes from DB
+  // P0-2 & P0-3: Strictly prioritize `s.selected_take_id` (when not rejected), fallback to latest
+  // non-rejected take, NEVER stitch rejected takes, and filter by `branch_role` for C3 dual-bridge!
+  const effectiveBranchFilter: 'ugc_hooks' | 'ugc_locked_body' | null =
+    branchRole === 'ugc_hooks' || branchRole === 'ugc_locked_body' ? branchRole : null;
+
+  const allEpisodeShots = episodeId
     ? (ctx.db
-        .prepare(
-          `SELECT rt.*, s.shot_code, s.aspect_ratio
-           FROM render_takes rt
-           JOIN shots s ON s.id = rt.shot_id
-           WHERE s.episode_id = ?
-           ORDER BY s.shot_index ASC, rt.take_number DESC`,
-        )
+        .prepare('SELECT * FROM shots WHERE episode_id = ? ORDER BY shot_index ASC')
         .all(episodeId) as Array<Record<string, unknown>>)
     : [];
 
-  if (takes.length > 0) {
-    const seenShots = new Set<string>();
-    for (const t of takes) {
-      const sid = String(t.shot_id);
-      if (seenShots.has(sid)) continue;
-      seenShots.add(sid);
-      const fp = String(t.file_path);
-      const lf = t.last_frame_path ? String(t.last_frame_path) : null;
-      const url = toArtifactUrlIfWithin(artifactsDir, fp) ?? '';
-      const lfUrl = toArtifactUrlIfWithin(artifactsDir, lf);
-      clips.push({
-        id: String(t.shot_code ?? sid),
-        label: String(t.shot_code ?? sid),
-        role: branchRole,
-        path: fp,
-        url,
-        lastFramePath: lf,
-        lastFrameUrl: lfUrl,
-        durationSec: Number(t.duration_sec ?? 2.5),
-      });
-      if (url) artifacts.push({ kind: 'video', label: `${t.shot_code} Take`, path: fp, url });
-      if (lf && lfUrl) artifacts.push({ kind: 'image', label: `${t.shot_code} Last Frame`, path: lf, url: lfUrl });
+  const matchedShots = effectiveBranchFilter
+    ? allEpisodeShots.filter((s) => {
+        const sr = String(s.branch_role ?? 'main');
+        if (sr === effectiveBranchFilter) return true;
+        if (sr === 'main') {
+          const isLocked = Boolean(s.product_plate_locked ?? 0);
+          return effectiveBranchFilter === 'ugc_locked_body' ? isLocked : !isLocked;
+        }
+        return false;
+      })
+    : allEpisodeShots;
+
+  let anyFlowUiTake = false;
+  let totalTakeCredits = 0;
+
+  for (const s of matchedShots) {
+    const sid = String(s.id);
+    const selectedTakeId = s.selected_take_id ? String(s.selected_take_id) : null;
+
+    // 1. Prioritize `shots.selected_take_id` (ONLY if status != 'rejected')
+    let winningTake = selectedTakeId
+      ? (ctx.db
+          .prepare("SELECT * FROM render_takes WHERE id = ? AND status != 'rejected'")
+          .get(selectedTakeId) as Record<string, unknown> | undefined)
+      : undefined;
+
+    // 2. Fallback to latest non-rejected take for this shot
+    if (!winningTake) {
+      winningTake = ctx.db
+        .prepare(
+          `SELECT * FROM render_takes
+           WHERE shot_id = ? AND status != 'rejected'
+           ORDER BY CASE WHEN status = 'approved' THEN 0 ELSE 1 END, take_number DESC
+           LIMIT 1`,
+        )
+        .get(sid) as Record<string, unknown> | undefined;
     }
-  } else {
+
+    if (!winningTake) {
+      // Never stitch rejected takes!
+      continue;
+    }
+
+    const fp = String(winningTake.file_path ?? '');
+    if (!fp || !fs.existsSync(fp)) continue;
+
+    const lf = winningTake.last_frame_path ? String(winningTake.last_frame_path) : null;
+    const url = toArtifactUrlIfWithin(artifactsDir, fp) ?? '';
+    const lfUrl = toArtifactUrlIfWithin(artifactsDir, lf);
+    const takeId = String(winningTake.id);
+    const shotCode = String(s.shot_code ?? sid);
+    let compiledPrompt = '';
+    try {
+      const dna = JSON.parse(String(s.prompt_dna_json ?? '{}')) as { compiledPrompt?: string };
+      compiledPrompt = String(dna.compiledPrompt ?? '');
+    } catch {
+      compiledPrompt = '';
+    }
+
+    if (
+      Boolean(winningTake.visible_watermark_risk) ||
+      String(winningTake.engine_track ?? '') === 'flow_ui_bridge'
+    ) {
+      anyFlowUiTake = true;
+    }
+    totalTakeCredits += Number(
+      winningTake.flow_credits_used ?? PRICING_2026.flowCreditsConsumption.veoLite720pPerClip,
+    );
+
+    clips.push({
+      id: shotCode,
+      shotId: sid,
+      takeId,
+      label: shotCode,
+      role: branchRole,
+      prompt: compiledPrompt,
+      path: fp,
+      url,
+      lastFramePath: lf,
+      lastFrameUrl: lfUrl,
+      durationSec: Number(winningTake.duration_sec ?? s.duration_sec ?? 2.5),
+      trimStartSec:
+        typeof winningTake.trim_start_sec === 'number' && Number.isFinite(winningTake.trim_start_sec)
+          ? Math.max(0, winningTake.trim_start_sec)
+          : 0,
+      trimEndSec:
+        typeof winningTake.trim_end_sec === 'number' && Number.isFinite(winningTake.trim_end_sec)
+          ? winningTake.trim_end_sec
+          : null,
+      narrationVi: String(s.narration_vi ?? ''),
+      subtitleText: String(s.subtitle_text ?? ''),
+      transitionType: String(s.transition_type ?? 'cut'),
+    });
+    if (url) artifacts.push({ kind: 'video', label: `${shotCode} Take`, path: fp, url });
+    if (lf && lfUrl) artifacts.push({ kind: 'image', label: `${shotCode} Last Frame`, path: lf, url: lfUrl });
+  }
+
+  let usedFallbackSample = false;
+  if (clips.length === 0) {
+    usedFallbackSample = true;
     const outDir = path.join(artifactsDir, 'runs', sanitizeSlug(ctx.run.id), 'flow_bridge');
     const mp4 = path.join(outDir, 'bridge_take_01.mp4');
     const png = path.join(outDir, 'bridge_take_01_last_frame.png');
@@ -1132,7 +1289,7 @@ export async function executeFlowBridgeHandoff(
       label: `${ctx.caseId} FLOW BRIDGE TAKE`,
       subLabel: `Google Flow (${flowMode}) Local FFmpeg Sample`,
       aspectRatio: eff.aspectRatio,
-      resolutionTier: '360p',
+      resolutionTier: eff.resolution === '360p' ? '360p' : '720p',
       durationSec: 2.5,
       extractLastFramePath: png,
     });
@@ -1150,16 +1307,21 @@ export async function executeFlowBridgeHandoff(
     });
     if (url) artifacts.push({ kind: 'video', label: 'Flow Bridge Take 01', path: mp4, url });
     if (lfUrl) artifacts.push({ kind: 'image', label: 'Flow Bridge Last Frame', path: png, url: lfUrl });
+    totalTakeCredits = PRICING_2026.flowCreditsConsumption.veoLite720pPerClip;
   }
+
+  // Avoid double-counting flow credits already synced on workflow_runs during live take ingest
+  const existingRunCredits = Number(ctx.run.totalFlowCredits ?? 0);
+  const flowCreditsDelta = Math.max(0, totalTakeCredits - existingRunCredits);
 
   const reviewer = ctx.humanResumePayload?.reviewer ?? 'Director';
   ctx.log(
-    `Google Flow Operation Node (${flowMode}) resumed by ${reviewer} with ${clips.length} take(s) ready for downstream QA/Post-Prod.`,
+    `Google Flow Operation Node (${flowMode}, branch="${branchRole}") resumed by ${reviewer} with ${clips.length} non-rejected take(s) ready for downstream QA/Post-Prod.`,
   );
 
   return {
     status: 'completed',
-    flowCreditsUsed: clips.length * PRICING_2026.flowCreditsConsumption.veoLite720pPerClip,
+    flowCreditsUsed: flowCreditsDelta,
     artifacts,
     output: {
       flowMode,
@@ -1168,7 +1330,7 @@ export async function executeFlowBridgeHandoff(
       branchRole,
       resumedBy: reviewer,
       clips,
-      usesFlowUiRender: true,
+      usesFlowUiRender: usedFallbackSample ? ctx.executionMode === 'hybrid_flow_bridge' : anyFlowUiTake,
     },
   };
 }
@@ -1372,9 +1534,10 @@ function ensureEpisodeShotsExist(
       `INSERT INTO shots (
         id, scene_id, episode_id, shot_code, shot_index, operation_mode, model_id,
         aspect_ratio, resolution, duration_sec, audio_mode, camera_movement,
-        reference_asset_ids_json, extend_step_count, center_safe_framing,
+        reference_asset_ids_json, narration_vi, subtitle_text, transition_type, branch_role,
+        extend_step_count, center_safe_framing,
         product_plate_locked, prompt_dna_json, status, estimated_cost_usd, created_at
-      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, ?, ?, ?, 'awaiting_flow_bridge', 0.35, ?)`,
+      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, ?, ?, ?, 'awaiting_flow_bridge', 0.35, ?)`,
     );
 
     const styleToken = sanitizeFlowPrompt(
@@ -1401,6 +1564,8 @@ function ensureEpisodeShotsExist(
               (s.operationMode as ShotOperationMode) ?? 'ingredients_to_video',
               (s.modelId as VideoModelId) ?? 'google-flow-ui-manual',
             ).map((a) => a.id);
+        const narr = String(s.narrationVi ?? '').trim();
+        const sub = String(s.subtitleText ?? narr).trim();
 
         insertShot.run(
           `shot_${crypto.randomUUID().slice(0, 10)}`,
@@ -1411,11 +1576,15 @@ function ensureEpisodeShotsExist(
           String(s.operationMode ?? 'ingredients_to_video'),
           String(s.modelId ?? 'google-flow-ui-manual'),
           String(s.aspectRatio ?? eff.aspectRatio),
-          String(s.resolution ?? '720p'),
+          String(s.resolution ?? eff.resolution),
           Number(s.durationSec ?? 4),
           String(s.audioMode ?? eff.audioMode),
           String(s.cameraMovement ?? 'dolly_in'),
           JSON.stringify(refIds),
+          narr,
+          sub,
+          String(s.transitionType ?? 'cut'),
+          String(s.branchRole ?? 'main'),
           eff.centerSafeFraming ? 1 : 0,
           s.productPlateLocked ? 1 : 0,
           JSON.stringify(s.promptDna ?? {}),
@@ -1471,11 +1640,15 @@ function ensureEpisodeShotsExist(
           productAsset ? 'ingredients_to_video' : 'text_to_video',
           'google-flow-ui-manual',
           eff.aspectRatio,
-          '720p',
+          eff.resolution,
           Math.min(4, Number(h.durationSec ?? 2.5)),
           'voiceover_first',
           'dolly_in',
           JSON.stringify(productAsset ? [productAsset.id] : []),
+          String(h.hookText ?? '').trim(),
+          String(h.hookText ?? '').trim(),
+          'cut',
+          'ugc_hooks',
           eff.centerSafeFraming ? 1 : 0,
           0,
           JSON.stringify(dna),
@@ -1509,6 +1682,7 @@ function ensureEpisodeShotsExist(
         compiledPrompt: bodyCompiled,
         compiledAt: now,
       };
+      const bodyNarr = String(lockedBody?.narration ?? '').trim();
       insertShot.run(
         `shot_${crypto.randomUUID().slice(0, 10)}`,
         sceneId,
@@ -1518,11 +1692,15 @@ function ensureEpisodeShotsExist(
         'ingredients_to_video',
         'google-flow-ui-manual',
         eff.aspectRatio,
-        '720p',
+        eff.resolution,
         Math.min(6, Number(lockedBody?.durationSec ?? 3)),
         'voiceover_first',
         'dolly_in',
         JSON.stringify(productAsset ? [productAsset.id] : []),
+        bodyNarr,
+        bodyNarr,
+        'cut',
+        'ugc_locked_body',
         eff.centerSafeFraming ? 1 : 0,
         1,
         JSON.stringify(bodyDna),
@@ -1533,6 +1711,10 @@ function ensureEpisodeShotsExist(
 
     // Source 3: Current node jobs (if provided) or clean synthesized fallback shot
     if (currentNodeJobs.length > 0) {
+      const nodeBranchRole: ShotBranchRole =
+        ctx.node.config.branchRole === 'ugc_hooks' || ctx.node.config.branchRole === 'ugc_locked_body'
+          ? (ctx.node.config.branchRole as ShotBranchRole)
+          : 'main';
       currentNodeJobs.forEach((job, idx) => {
         const cleanPrompt = sanitizeFlowPrompt(job.prompt);
         const dna: ShotPromptDna = job.promptDna ?? {
@@ -1556,11 +1738,15 @@ function ensureEpisodeShotsExist(
           job.operationMode,
           'google-flow-ui-manual',
           job.aspectRatio,
-          '720p',
+          eff.resolution,
           job.durationSec,
           job.audioMode,
           job.camera,
           JSON.stringify(job.referenceAssetIds),
+          '',
+          '',
+          'cut',
+          nodeBranchRole,
           eff.centerSafeFraming ? 1 : 0,
           job.productPlateLocked ? 1 : 0,
           JSON.stringify(dna),
@@ -1611,11 +1797,15 @@ function ensureEpisodeShotsExist(
       'ingredients_to_video',
       'google-flow-ui-manual',
       eff.aspectRatio,
-      '720p',
+      eff.resolution,
       4,
       eff.audioMode,
       'dolly_in',
       JSON.stringify(fallbackRefs.map((a) => a.id)),
+      String(eff.episode?.hook_text ?? '').trim(),
+      String(eff.episode?.hook_text ?? '').trim(),
+      'cut',
+      'main',
       eff.centerSafeFraming ? 1 : 0,
       0,
       JSON.stringify(fallbackDna),

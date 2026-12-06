@@ -35,6 +35,7 @@ import {
   planAutopilotProject,
   rewriteAutopilotShot,
 } from '../services/autopilot-service';
+import { MAX_INGEST_FILE_BYTES } from '../services/extension-security';
 import { assertSafePathWithin, sanitizeSlug } from '../services/ffmpeg-service';
 
 export interface AiRoutesDeps {
@@ -114,6 +115,10 @@ export function createAiRoutes(
   app.post('/reference/extract-dna', async (c) => {
     const contentType = c.req.header('content-type') ?? '';
     if (contentType.includes('multipart/form-data')) {
+      const contentLength = Number(c.req.header('content-length') ?? 0);
+      if (Number.isFinite(contentLength) && contentLength > MAX_INGEST_FILE_BYTES + 2 * 1024 * 1024) {
+        return c.json({ error: 'Uploaded reference video exceeds 500 MB cap.', code: 'FILE_SIZE_INVALID' }, 413);
+      }
       const formData = await c.req.formData();
       const file = formData.get('file');
       const thresholdRaw = Number(formData.get('sceneThreshold') ?? 0.35);
@@ -121,6 +126,9 @@ export function createAiRoutes(
 
       if (!(file instanceof File)) {
         return c.json({ error: 'Expected multipart form field "file" containing an MP4 video.' }, 400);
+      }
+      if (file.size > MAX_INGEST_FILE_BYTES) {
+        return c.json({ error: 'Uploaded reference video exceeds 500 MB cap.', code: 'FILE_SIZE_INVALID' }, 413);
       }
 
       const { artifactsDir } = resolveDataPaths(overrideDataDir);

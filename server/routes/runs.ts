@@ -51,7 +51,9 @@ export function createRunsRoutes(
       const isAsync = c.req.query('async') === '1';
       if (isAsync) {
         const created = runner.createRun(req);
-        void runner.executeRun(created.id);
+        void runner.executeRun(created.id).catch((err) => {
+          console.error(`[flowforge-runs] async executeRun(${created.id}) failed:`, err);
+        });
         const workflow = runner.loadWorkflow(created.workflowId);
         const nodeExecutions = runner.loadNodeExecutions(created.id);
         return c.json(
@@ -128,6 +130,19 @@ export function createRunsRoutes(
         resumedNodeId: parsed.data.nodeId,
         reviewer: parsed.data.reviewer,
       });
+      const now = new Date().toISOString();
+      sseHub.publishBridge({
+        type: 'run_resumed',
+        runId,
+        payload: { status: run.status, nodeId: parsed.data.nodeId, reviewer: parsed.data.reviewer },
+        timestamp: now,
+      });
+      sseHub.publishBridge({
+        type: 'queue_updated',
+        runId,
+        payload: { source: 'run_resumed', status: run.status, nodeId: parsed.data.nodeId },
+        timestamp: now,
+      });
       return c.json({
         run,
         workflow,
@@ -166,44 +181,71 @@ export function createRunsRoutes(
       const nodeExecutions = runner.loadNodeExecutions(runId);
 
       return streamSSE(c, async (stream) => {
+        let closed = false;
+        let resolveWait!: () => void;
+        let heartbeat: ReturnType<typeof setInterval> | null = null;
+        let unsubscribe: (() => void) | null = null;
+
+        const cleanup = () => {
+          if (closed) return;
+          closed = true;
+          if (heartbeat) {
+            clearInterval(heartbeat);
+            heartbeat = null;
+          }
+          unsubscribe?.();
+          unsubscribe = null;
+          resolveWait?.();
+        };
+
         const snapshot: RunSseEvent = {
           type: 'run_snapshot',
           run,
           nodeExecutions,
           timestamp: new Date().toISOString(),
         };
-        await stream.writeSSE({
-          event: snapshot.type,
-          data: JSON.stringify(snapshot),
-        });
-
-        let closed = false;
-        const unsubscribe = sseHub.subscribe(runId, (event) => {
-          if (closed) return;
-          void stream.writeSSE({
-            event: event.type,
-            data: JSON.stringify(event),
+        try {
+          await stream.writeSSE({
+            event: snapshot.type,
+            data: JSON.stringify(snapshot),
           });
+        } catch {
+          cleanup();
+          return;
+        }
+
+        unsubscribe = sseHub.subscribe(runId, (event) => {
+          if (closed) return;
+          return stream
+            .writeSSE({
+              event: event.type,
+              data: JSON.stringify(event),
+            })
+            .catch(() => {
+              cleanup();
+            });
         });
 
-        const heartbeat = setInterval(() => {
+        heartbeat = setInterval(() => {
           if (closed) return;
           const hb: RunSseEvent = {
             type: 'heartbeat',
             timestamp: new Date().toISOString(),
           };
-          void stream.writeSSE({
-            event: 'heartbeat',
-            data: JSON.stringify(hb),
-          });
+          void stream
+            .writeSSE({
+              event: 'heartbeat',
+              data: JSON.stringify(hb),
+            })
+            .catch(() => {
+              cleanup();
+            });
         }, 15_000);
 
         await new Promise<void>((resolve) => {
+          resolveWait = resolve;
           stream.onAbort(() => {
-            closed = true;
-            clearInterval(heartbeat);
-            unsubscribe();
-            resolve();
+            cleanup();
           });
         });
       });

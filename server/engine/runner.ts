@@ -72,6 +72,7 @@ export interface BatchExecutionSummary {
 
 export class WorkflowRunner {
   private readonly dataDir: string;
+  private readonly runMutexes = new Map<string, Promise<void>>();
 
   constructor(
     private readonly db: DatabaseSync,
@@ -80,6 +81,34 @@ export class WorkflowRunner {
     overrideDataDir?: string,
   ) {
     this.dataDir = resolveDataPaths(overrideDataDir).dataDir;
+  }
+
+  /**
+   * Serializes all state transitions (`executeRun`, `resumeRunNode`, `retryFromNode`)
+   * per `runId` so concurrent `/api/runs/:id/resume` and `/api/bridge/extension/runs/:runId/resume`
+   * calls NEVER race or double-execute nodes.
+   */
+  private async withRunMutex<T>(runId: string, task: () => Promise<T>): Promise<T> {
+    const previous = this.runMutexes.get(runId) ?? Promise.resolve();
+    let release!: () => void;
+    const current = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    const chain = previous.then(() => current);
+    this.runMutexes.set(runId, chain);
+    await previous;
+    try {
+      return await task();
+    } finally {
+      release();
+      if (this.runMutexes.get(runId) === chain) {
+        this.runMutexes.delete(runId);
+      }
+    }
+  }
+
+  isRunInFlight(runId: string): boolean {
+    return this.runMutexes.has(runId);
   }
 
   // ==========================================================================
@@ -212,6 +241,16 @@ export class WorkflowRunner {
    * Optional `allowedNodeTypes` lets Batch Phase A run sequential script/state nodes first.
    */
   async executeRun(
+    runId: string,
+    options?: {
+      allowedNodeTypes?: Set<NodeType>;
+      resumePayloads?: Record<string, ResumeRunRequest>;
+    },
+  ): Promise<WorkflowRun> {
+    return this.withRunMutex(runId, () => this.executeRunUnlocked(runId, options));
+  }
+
+  private async executeRunUnlocked(
     runId: string,
     options?: {
       allowedNodeTypes?: Set<NodeType>;
@@ -395,72 +434,74 @@ export class WorkflowRunner {
    * Resumes a specific `paused_human` node (persisted in SQLite across restarts).
    */
   async resumeRunNode(runId: string, req: ResumeRunRequest): Promise<WorkflowRun> {
-    const run = this.loadRun(runId);
-    const workflow = this.loadWorkflow(run.workflowId);
-    const executions = this.loadNodeExecutions(runId);
-    const target = executions.find((e) => e.nodeId === req.nodeId);
+    return this.withRunMutex(runId, async () => {
+      const run = this.loadRun(runId);
+      const workflow = this.loadWorkflow(run.workflowId);
+      const executions = this.loadNodeExecutions(runId);
+      const target = executions.find((e) => e.nodeId === req.nodeId);
 
-    if (!target) {
-      throw new Error(`Node "${req.nodeId}" not found in run "${runId}".`);
-    }
-    if (target.status !== 'paused_human') {
-      throw new Error(
-        `Node "${req.nodeId}" is in status "${target.status}", expected "paused_human".`,
-      );
-    }
+      if (!target) {
+        throw new Error(`Node "${req.nodeId}" not found in run "${runId}".`);
+      }
+      if (target.status !== 'paused_human') {
+        throw new Error(
+          `Node "${req.nodeId}" is in status "${target.status}", expected "paused_human".`,
+        );
+      }
 
-    if (req.decision === 'rejected') {
-      const now = new Date().toISOString();
-      const reason = req.notes || `Rejected at human gate by ${req.reviewer}.`;
+      if (req.decision === 'rejected') {
+        const now = new Date().toISOString();
+        const reason = req.notes || `Rejected at human gate by ${req.reviewer}.`;
+        this.updateNodeExecution(runId, req.nodeId, {
+          status: 'failed',
+          finishedAt: now,
+          errorMessage: reason,
+          logs: [...target.logs, `[Human Gate] Rejected by ${req.reviewer}: ${reason}`],
+        });
+        this.updateRunStatus(runId, 'failed', reason);
+        this.sseHub.publish(runId, {
+          type: 'run_failed',
+          runId,
+          errorMessage: reason,
+          timestamp: now,
+        });
+        return this.loadRun(runId);
+      }
+
+      // Record human audit log on linked episode when applicable
+      if (run.episodeId) {
+        const nodeDef = workflow.graph.nodes.find((n) => n.id === req.nodeId);
+        const rawGate = String(nodeDef?.config?.gate ?? 'G2_VISUAL_CONTINUITY');
+        const normalizedGate: 'G1_STORY_FACT' | 'G2_VISUAL_CONTINUITY' | 'G3_COMPLIANCE_PUBLISH' =
+          rawGate === 'G1_STORY_FACT'
+            ? 'G1_STORY_FACT'
+            : rawGate === 'G3_COMPLIANCE_PUBLISH'
+              ? 'G3_COMPLIANCE_PUBLISH'
+              : 'G2_VISUAL_CONTINUITY';
+        this.appendEpisodeAuditLog(run.episodeId, {
+          gate: normalizedGate,
+          reviewer: req.reviewer,
+          decision: 'approved',
+          notes: req.notes,
+          checkedItems: req.checkedItems,
+          timestamp: new Date().toISOString(),
+        });
+      }
+
+      // Move only this paused node back to pending and pass the human approval payload
       this.updateNodeExecution(runId, req.nodeId, {
-        status: 'failed',
-        finishedAt: now,
-        errorMessage: reason,
-        logs: [...target.logs, `[Human Gate] Rejected by ${req.reviewer}: ${reason}`],
+        status: 'pending',
+        logs: [
+          ...target.logs,
+          `[Human Gate] Approved by ${req.reviewer}${req.notes ? `: ${req.notes}` : ''}`,
+        ],
       });
-      this.updateRunStatus(runId, 'failed', reason);
-      this.sseHub.publish(runId, {
-        type: 'run_failed',
-        runId,
-        errorMessage: reason,
-        timestamp: now,
+
+      return this.executeRunUnlocked(runId, {
+        resumePayloads: {
+          [req.nodeId]: req,
+        },
       });
-      return this.loadRun(runId);
-    }
-
-    // Record human audit log on linked episode when applicable
-    if (run.episodeId) {
-      const nodeDef = workflow.graph.nodes.find((n) => n.id === req.nodeId);
-      const rawGate = String(nodeDef?.config?.gate ?? 'G2_VISUAL_CONTINUITY');
-      const normalizedGate: 'G1_STORY_FACT' | 'G2_VISUAL_CONTINUITY' | 'G3_COMPLIANCE_PUBLISH' =
-        rawGate === 'G1_STORY_FACT'
-          ? 'G1_STORY_FACT'
-          : rawGate === 'G3_COMPLIANCE_PUBLISH'
-            ? 'G3_COMPLIANCE_PUBLISH'
-            : 'G2_VISUAL_CONTINUITY';
-      this.appendEpisodeAuditLog(run.episodeId, {
-        gate: normalizedGate,
-        reviewer: req.reviewer,
-        decision: 'approved',
-        notes: req.notes,
-        checkedItems: req.checkedItems,
-        timestamp: new Date().toISOString(),
-      });
-    }
-
-    // Move only this paused node back to pending and pass the human approval payload
-    this.updateNodeExecution(runId, req.nodeId, {
-      status: 'pending',
-      logs: [
-        ...target.logs,
-        `[Human Gate] Approved by ${req.reviewer}${req.notes ? `: ${req.notes}` : ''}`,
-      ],
-    });
-
-    return this.executeRun(runId, {
-      resumePayloads: {
-        [req.nodeId]: req,
-      },
     });
   }
 
@@ -469,45 +510,47 @@ export class WorkflowRunner {
    * all upstream `completed` outputs and artifacts in SQLite.
    */
   async retryFromNode(runId: string, targetNodeId: string): Promise<WorkflowRun> {
-    const run = this.loadRun(runId);
-    const workflow = this.loadWorkflow(run.workflowId);
-    const nodeExists = workflow.graph.nodes.some((n) => n.id === targetNodeId);
-    if (!nodeExists) {
-      throw new Error(`Node "${targetNodeId}" does not exist in workflow "${workflow.id}".`);
-    }
-
-    const toReset = getDownstreamNodeIds(workflow.graph, targetNodeId);
-    const now = new Date().toISOString();
-
-    withTransaction(this.db, () => {
-      const resetStmt = this.db.prepare(
-        `UPDATE node_executions
-         SET status = 'pending',
-             attempt = 0,
-             branch_taken = NULL,
-             output_json = NULL,
-             artifacts_json = '[]',
-             logs_json = ?,
-             started_at = NULL,
-             finished_at = NULL,
-             error_message = NULL
-         WHERE run_id = ? AND node_id = ?`,
-      );
-      for (const nodeId of toReset) {
-        resetStmt.run(
-          JSON.stringify([`[Retry] Reset downstream from node "${targetNodeId}" at ${now}`]),
-          runId,
-          nodeId,
-        );
+    return this.withRunMutex(runId, async () => {
+      const run = this.loadRun(runId);
+      const workflow = this.loadWorkflow(run.workflowId);
+      const nodeExists = workflow.graph.nodes.some((n) => n.id === targetNodeId);
+      if (!nodeExists) {
+        throw new Error(`Node "${targetNodeId}" does not exist in workflow "${workflow.id}".`);
       }
-      this.db
-        .prepare(
-          'UPDATE workflow_runs SET status = ?, finished_at = NULL, error_message = NULL, updated_at = ? WHERE id = ?',
-        )
-        .run('running', now, runId);
-    });
 
-    return this.executeRun(runId);
+      const toReset = getDownstreamNodeIds(workflow.graph, targetNodeId);
+      const now = new Date().toISOString();
+
+      withTransaction(this.db, () => {
+        const resetStmt = this.db.prepare(
+          `UPDATE node_executions
+           SET status = 'pending',
+               attempt = 0,
+               branch_taken = NULL,
+               output_json = NULL,
+               artifacts_json = '[]',
+               logs_json = ?,
+               started_at = NULL,
+               finished_at = NULL,
+               error_message = NULL
+           WHERE run_id = ? AND node_id = ?`,
+        );
+        for (const nodeId of toReset) {
+          resetStmt.run(
+            JSON.stringify([`[Retry] Reset downstream from node "${targetNodeId}" at ${now}`]),
+            runId,
+            nodeId,
+          );
+        }
+        this.db
+          .prepare(
+            'UPDATE workflow_runs SET status = ?, finished_at = NULL, error_message = NULL, updated_at = ? WHERE id = ?',
+          )
+          .run('running', now, runId);
+      });
+
+      return this.executeRunUnlocked(runId);
+    });
   }
 
   /**

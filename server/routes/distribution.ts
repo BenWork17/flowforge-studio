@@ -17,6 +17,7 @@ import {
 import { toArtifactUrlIfWithin } from '../services/ffmpeg-service';
 import {
   buildPublishKitZip,
+  detectEpisodeFlowUiWatermarkRisk,
   dispatchDistributionJob,
   mapDistributionJobRow,
 } from '../services/publish-service';
@@ -73,26 +74,51 @@ export function createDistributionRoutes(db: DatabaseSync, overrideDataDir?: str
     const jobs = rows.map((row) => {
       const mapped = mapDistributionJobRow(row);
       const ep = db
-        .prepare('SELECT master_video_path, srt_path, title FROM episodes WHERE id = ?')
-        .get(mapped.episodeId) as { master_video_path?: string | null; srt_path?: string | null; title?: string } | undefined;
+        .prepare(
+          `SELECT master_video_path, burned_master_video_path, srt_path, subtitles_ass_path, title
+           FROM episodes WHERE id = ?`,
+        )
+        .get(mapped.episodeId) as
+        | {
+            master_video_path?: string | null;
+            burned_master_video_path?: string | null;
+            srt_path?: string | null;
+            subtitles_ass_path?: string | null;
+            title?: string;
+          }
+        | undefined;
 
       const effectiveVideoPath = mapped.videoPath || (ep?.master_video_path ?? '');
+      const effectiveBurnedVideoPath = ep?.burned_master_video_path ?? null;
       const effectiveSrtPath = mapped.srtPath || (ep?.srt_path ?? null);
+      const effectiveAssPath = ep?.subtitles_ass_path ?? null;
 
       const videoUrl =
         effectiveVideoPath && fs.existsSync(effectiveVideoPath)
           ? toArtifactUrlIfWithin(artifactsDir, effectiveVideoPath)
           : null;
+      const burnedVideoUrl =
+        effectiveBurnedVideoPath && fs.existsSync(effectiveBurnedVideoPath)
+          ? toArtifactUrlIfWithin(artifactsDir, effectiveBurnedVideoPath)
+          : null;
       const srtUrl =
         effectiveSrtPath && fs.existsSync(effectiveSrtPath)
           ? toArtifactUrlIfWithin(artifactsDir, effectiveSrtPath)
           : null;
+      const assUrl =
+        effectiveAssPath && fs.existsSync(effectiveAssPath)
+          ? toArtifactUrlIfWithin(artifactsDir, effectiveAssPath)
+          : null;
+      const usesFlowUiRender = detectEpisodeFlowUiWatermarkRisk(db, mapped.episodeId);
 
       return {
         ...mapped,
         episodeTitle: ep?.title ?? mapped.title,
         videoUrl,
+        burnedVideoUrl,
         srtUrl,
+        assUrl,
+        usesFlowUiRender,
       };
     });
 
@@ -149,7 +175,7 @@ export function createDistributionRoutes(db: DatabaseSync, overrideDataDir?: str
       platformAccountId: req.platformAccountId ?? undefined,
       privacyStatus: enforcedPrivacy,
       commercialDisclosure: disclosure,
-      usesFlowUiRender: false,
+      usesFlowUiRender: detectEpisodeFlowUiWatermarkRisk(db, req.episodeId),
       targetMarketVietnam: req.regionCode === 'VN',
       centerSafeFraming: true,
       audioMode: 'voiceover_first',
@@ -310,9 +336,23 @@ export function createDistributionRoutes(db: DatabaseSync, overrideDataDir?: str
 
   // ---- Delete Distribution Job ----
   const handleDeleteJob = (jobId: string) => {
+    const existing = db
+      .prepare('SELECT publish_kit_zip_path FROM distribution_jobs WHERE id = ?')
+      .get(jobId) as { publish_kit_zip_path?: string | null } | undefined;
     const info = db.prepare('DELETE FROM distribution_jobs WHERE id = ?').run(jobId);
     if (info.changes === 0) {
       return { status: 404 as const, json: { error: `Distribution job "${jobId}" not found.` } };
+    }
+    const zipPath = existing?.publish_kit_zip_path;
+    if (zipPath && typeof zipPath === 'string') {
+      const { artifactsDir } = resolveDataPaths(overrideDataDir);
+      if (toArtifactUrlIfWithin(artifactsDir, zipPath) && fs.existsSync(zipPath)) {
+        try {
+          fs.rmSync(zipPath, { force: true });
+        } catch {
+          // best-effort disk cleanup
+        }
+      }
     }
     return { status: 200 as const, json: { deleted: true, id: jobId } };
   };

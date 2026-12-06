@@ -1,13 +1,25 @@
+import fs from 'node:fs';
+import path from 'node:path';
 import {
   PRICING_2026,
+  VideoModelIdSchema,
   compileCleanFlowPrompt,
   sanitizeFlowPrompt,
   type AspectRatio,
   type AudioMode,
+  type EpisodeFinishingConfig,
   type EpisodeStateLedger,
   type NextEpisodeTuning,
+  type VideoModelId,
 } from '@shared/index';
-import { calculateBeatBarGrid } from '../../services/ffmpeg-service';
+import { resolveDataPaths } from '../../db/client';
+import {
+  calculateBeatBarGrid,
+  probeMedia,
+  sanitizeSlug,
+  toArtifactUrl,
+  toArtifactUrlIfWithin,
+} from '../../services/ffmpeg-service';
 import { DualGoogleAiAdapter } from '../../services/gemini-adapter';
 import type { NodeExecutionContext, NodeExecutionResult } from '../types';
 
@@ -37,6 +49,12 @@ function asAudioMode(raw: unknown): AudioMode | null {
   return null;
 }
 
+function asResolutionTier(raw: unknown): '360p' | '720p' | '1080p' | null {
+  if (raw === '360p' || raw === '720p' || raw === '1080p') return raw;
+  if (raw === '4k') return '1080p';
+  return null;
+}
+
 export interface EffectiveRunContext {
   episodeId: string | null;
   episode: Record<string, unknown> | undefined;
@@ -49,6 +67,8 @@ export interface EffectiveRunContext {
   bibleAssets: Array<Record<string, unknown>>;
   aspectRatio: AspectRatio;
   audioMode: AudioMode;
+  resolution: '360p' | '720p' | '1080p';
+  videoModel: VideoModelId | null;
   centerSafeFraming: boolean;
 }
 
@@ -144,6 +164,19 @@ export function resolveEffectiveRunContext(ctx: NodeExecutionContext): Effective
           ? Boolean(series.center_safe_framing)
           : true;
 
+  const finishingCfg = episode?.finishing_config_json
+    ? safeJson<Partial<EpisodeFinishingConfig> | null>(episode.finishing_config_json, null)
+    : null;
+  const resolution: '360p' | '720p' | '1080p' =
+    asResolutionTier(ctx.node.config.resolution) ??
+    asResolutionTier(ctx.launchParams.resolution) ??
+    asResolutionTier(ctx.launchParams.resolutionTier) ??
+    asResolutionTier(finishingCfg?.resolutionTier) ??
+    '720p';
+
+  const parsedVideoModel = VideoModelIdSchema.safeParse(ctx.launchParams.videoModel);
+  const videoModel: VideoModelId | null = parsedVideoModel.success ? parsedVideoModel.data : null;
+
   return {
     episodeId,
     episode,
@@ -156,6 +189,8 @@ export function resolveEffectiveRunContext(ctx: NodeExecutionContext): Effective
     bibleAssets,
     aspectRatio,
     audioMode,
+    resolution,
+    videoModel,
     centerSafeFraming,
   };
 }
@@ -456,23 +491,50 @@ export async function executeStoryScriptAgent(
 
   const prevState = bibleOut.stateIn as EpisodeStateLedger | null | undefined;
   const nextEpNumber = Number(episode?.episode_number ?? (prevState?.episodeNumber ?? 0) + 1);
+  // Preserve rich existing `state_out_json` (e.g. from Autopilot commit) instead of clobbering it with empty arrays!
+  const existingStateOut = episode?.state_out_json
+    ? safeJson<EpisodeStateLedger | null>(episode.state_out_json, null)
+    : null;
+  const preservedChars =
+    existingStateOut && Array.isArray(existingStateOut.characters) && existingStateOut.characters.length > 0
+      ? existingStateOut.characters
+      : (prevState?.characters ?? []);
+  const preservedThreads =
+    existingStateOut &&
+    Array.isArray(existingStateOut.activePlotThreads) &&
+    existingStateOut.activePlotThreads.length > 0
+      ? existingStateOut.activePlotThreads
+      : [
+          ...(prevState?.activePlotThreads ?? []),
+          {
+            id: `pt_ep_${nextEpNumber}`,
+            summary: `Diễn biến mở khóa từ tập ${nextEpNumber}: ${title}`,
+            status: 'escalated' as const,
+          },
+        ];
+  const preservedFacts =
+    existingStateOut &&
+    Array.isArray(existingStateOut.continuityFacts) &&
+    existingStateOut.continuityFacts.length > 0
+      ? existingStateOut.continuityFacts
+      : [
+          ...(prevState?.continuityFacts ?? []),
+          `Tập ${nextEpNumber} hoàn tất kịch bản với ${beats.length} beat chuẩn hóa.`,
+        ];
   const stateOutDraft: EpisodeStateLedger = {
-    episodeNumber: nextEpNumber,
-    worldStateSummary: `Sau diễn biến "${title}", mạch xung đột chính tiếp tục leo thang sang tập ${nextEpNumber + 1}.`,
-    characters: prevState?.characters ?? [],
-    activePlotThreads: [
-      ...(prevState?.activePlotThreads ?? []),
-      {
-        id: `pt_ep_${nextEpNumber}`,
-        summary: `Diễn biến mở khóa từ tập ${nextEpNumber}: ${title}`,
-        status: 'escalated',
-      },
-    ],
-    continuityFacts: [
-      ...(prevState?.continuityFacts ?? []),
-      `Tập ${nextEpNumber} hoàn tất kịch bản với ${beats.length} beat chuẩn hóa.`,
-    ],
-    cliffhangerHook: beats[beats.length - 1]?.narration ?? existingHook,
+    episodeNumber: existingStateOut?.episodeNumber ?? nextEpNumber,
+    worldStateSummary:
+      existingStateOut?.worldStateSummary?.trim() ||
+      `Sau diễn biến "${title}", mạch xung đột chính tiếp tục leo thang sang tập ${nextEpNumber + 1}.`,
+    characters: preservedChars,
+    activePlotThreads: preservedThreads,
+    continuityFacts: preservedFacts,
+    cliffhangerHook:
+      existingStateOut?.cliffhangerHook?.trim() ||
+      beats[beats.length - 1]?.narration ||
+      existingHook,
+    ...(existingStateOut?.finalFramePath ? { finalFramePath: existingStateOut.finalFramePath } : {}),
+    ...(existingStateOut?.finalFrameUrl ? { finalFrameUrl: existingStateOut.finalFrameUrl } : {}),
   };
 
   // During Batch Phase A, persist draft state_out on Episode N and chain into Episode N+1 (draft)
@@ -517,6 +579,9 @@ export async function executeStoryScriptAgent(
 /**
  * Node #6: audio_tts_bgm_engine
  * Runs BEFORE Shot Director in C1 (Audio-First) and C6 (Music BPM-First).
+ * HONEST DRY-RUN BOUNDARY: Generates real WAV/MP3 via Gemini 3.8 TTS / Lyria 3.5 when
+ * `GEMINI_API_KEY` is configured (in live_api or hybrid_flow_bridge). In Dry-Run or when
+ * no key is set, reports `dryRun: true, audioGenerated: false, estimatedCostUsd: 0` (NEVER fake cost!).
  */
 export async function executeAudioTtsBgmEngine(
   ctx: NodeExecutionContext,
@@ -537,22 +602,85 @@ export async function executeAudioTtsBgmEngine(
     { beatIndex: 3, narration: `Cú chốt hình ảnh ấn tượng khép lại ${epTitle}.`, estimatedDurationSec: 3 },
   ];
 
+  const adapter = new DualGoogleAiAdapter(ctx.dataDir);
+  const hasGeminiKey = adapter.getCredentialStatus().hasGeminiApiKey;
+  const { artifactsDir } = resolveDataPaths(ctx.dataDir);
+
   if (mode === 'lyria_bpm_grid' || ctx.caseId === 'C6') {
     const bpm = Number(ctx.launchParams.bpm ?? ctx.node.config.bpm ?? 124);
     const beatsPerBar = Number(ctx.launchParams.beatsPerBar ?? ctx.node.config.beatsPerBar ?? 4);
     const durationSec = Math.max(8, Number(ctx.launchParams.durationSec ?? 16));
     const grid = calculateBeatBarGrid({ bpm, beatsPerBar, durationSec });
 
+    const existingBgmPath =
+      eff.episode?.bgm_path && fs.existsSync(String(eff.episode.bgm_path))
+        ? String(eff.episode.bgm_path)
+        : null;
+
+    if (hasGeminiKey && ctx.executionMode !== 'dry_run' && !existingBgmPath) {
+      const bgmPrompt = String(
+        ctx.launchParams.bgmPrompt ??
+          eff.bible?.audio_theme ??
+          `Cinematic instrumental trailer soundtrack for ${epTitle}`,
+      );
+      const lyriaRes = await adapter.generateLyriaBgmLive({ prompt: bgmPrompt, bpm });
+      if (lyriaRes.ok && lyriaRes.audioBuffer) {
+        const audioDir = path.join(artifactsDir, 'audio', sanitizeSlug(eff.episodeId ?? ctx.run.id));
+        fs.mkdirSync(audioDir, { recursive: true });
+        const bgmPath = path.join(audioDir, `bgm_lyria_${Date.now()}${lyriaRes.extension}`);
+        fs.writeFileSync(bgmPath, lyriaRes.audioBuffer);
+        const bgmUrl = toArtifactUrl(artifactsDir, bgmPath);
+        if (eff.episodeId) {
+          ctx.db
+            .prepare('UPDATE episodes SET bgm_path = ?, updated_at = ? WHERE id = ?')
+            .run(bgmPath, new Date().toISOString(), eff.episodeId);
+        }
+        ctx.log(
+          `Generated real Lyria 3.5 BGM (${grid.bpm} BPM, ${grid.bars.length} bars, $${lyriaRes.estimatedCostUsd.toFixed(4)}).`,
+        );
+        return {
+          status: 'completed',
+          estimatedCostUsd: lyriaRes.estimatedCostUsd,
+          artifacts: [
+            {
+              kind: 'audio',
+              label: `Lyria 3.5 BGM (${grid.bpm} BPM)`,
+              path: bgmPath,
+              url: bgmUrl,
+            },
+          ],
+          output: {
+            mode: 'lyria_bpm_grid',
+            bgmModel: lyriaRes.modelUsed ?? 'lyria-3.5',
+            dryRun: false,
+            audioGenerated: true,
+            bgmPath,
+            bgmUrl,
+            contentIdClean: true,
+            forbidBackgroundMusicInVideo: true,
+            beatGrid: grid,
+          },
+        };
+      }
+      ctx.log(
+        `Lyria 3.5 live BGM unavailable (${lyriaRes.error ?? 'error'}) — returning honest dry-run beat-bar grid ($0.00).`,
+      );
+    }
+
     ctx.log(
-      `Generated Lyria 3.5 beat-bar grid (${grid.bpm} BPM, ${grid.beatsPerBar} beats/bar, ${grid.secondsPerBar}s/bar, ${grid.bars.length} bars, clean of Content ID).`,
+      `Computed deterministic beat-bar grid (${grid.bpm} BPM, ${grid.beatsPerBar} beats/bar, ${grid.secondsPerBar}s/bar, ${grid.bars.length} bars; dryRun=${!existingBgmPath}, $0.00 billed).`,
     );
 
     return {
       status: 'completed',
-      estimatedCostUsd: PRICING_2026.geminiDeveloperApi.lyria35PerTrackUsd,
+      estimatedCostUsd: 0,
       output: {
         mode: 'lyria_bpm_grid',
         bgmModel: 'lyria-3.5',
+        dryRun: !existingBgmPath,
+        audioGenerated: false,
+        bgmPath: existingBgmPath,
+        bgmUrl: toArtifactUrlIfWithin(artifactsDir, existingBgmPath),
         contentIdClean: true,
         forbidBackgroundMusicInVideo: true,
         beatGrid: grid,
@@ -574,19 +702,120 @@ export async function executeAudioTtsBgmEngine(
     };
   });
 
-  const ttsCost = (cursor / 60) * PRICING_2026.geminiDeveloperApi.gemini38TtsPerMinuteUsd;
-  const bgmCost = PRICING_2026.geminiDeveloperApi.lyria35PerTrackUsd;
+  // Collect real Vietnamese narration from shots / episode / beats
+  let narrationText = '';
+  if (eff.episodeId) {
+    const shotNarrRows = ctx.db
+      .prepare('SELECT narration_vi FROM shots WHERE episode_id = ? ORDER BY shot_index ASC')
+      .all(eff.episodeId) as Array<{ narration_vi?: string | null }>;
+    const joinedShotNarr = shotNarrRows
+      .map((r) => String(r.narration_vi ?? '').trim())
+      .filter(Boolean)
+      .join(' ');
+    if (joinedShotNarr) narrationText = joinedShotNarr;
+  }
+  if (!narrationText) {
+    narrationText =
+      String(eff.episode?.script_text ?? '').trim() ||
+      beats
+        .map((b) => String(b.narration ?? '').trim())
+        .filter(Boolean)
+        .join(' ');
+  }
+
+  const existingVoPath =
+    eff.episode?.voiceover_path && fs.existsSync(String(eff.episode.voiceover_path))
+      ? String(eff.episode.voiceover_path)
+      : null;
+
+  // Generate REAL Vietnamese WAV via Gemini 3.8 TTS when GEMINI_API_KEY is configured and narration exists
+  if (hasGeminiKey && narrationText.length > 0 && ctx.executionMode !== 'dry_run' && !existingVoPath) {
+    const voiceName = String(ctx.launchParams.voiceName ?? ctx.node.config.voiceName ?? 'Kore');
+    const ttsRes = await adapter.generateVietnameseVoiceoverLive({
+      text: narrationText,
+      voiceName,
+    });
+    if (ttsRes.ok && ttsRes.audioBuffer) {
+      const audioDir = path.join(artifactsDir, 'audio', sanitizeSlug(eff.episodeId ?? ctx.run.id));
+      fs.mkdirSync(audioDir, { recursive: true });
+      const voPath = path.join(audioDir, `voiceover_tts_${Date.now()}.wav`);
+      fs.writeFileSync(voPath, ttsRes.audioBuffer);
+      const voUrl = toArtifactUrl(artifactsDir, voPath);
+      let realDurationSec = Math.round(cursor * 100) / 100;
+      try {
+        const meta = await probeMedia(voPath);
+        if (meta.durationSec > 0) realDurationSec = meta.durationSec;
+      } catch {
+        // keep estimated timeline cursor
+      }
+      if (eff.episodeId) {
+        const now = new Date().toISOString();
+        ctx.db
+          .prepare(
+            'UPDATE episodes SET voiceover_path = ?, voiceover_config_json = ?, updated_at = ? WHERE id = ?',
+          )
+          .run(
+            voPath,
+            JSON.stringify({
+              voiceName,
+              multiSpeaker: false,
+              modelUsed: ttsRes.modelUsed,
+              source: 'gemini_tts',
+              durationSec: realDurationSec,
+              updatedAt: now,
+            }),
+            now,
+            eff.episodeId,
+          );
+      }
+      ctx.log(
+        `Generated real Vietnamese WAV voiceover via ${ttsRes.modelUsed} (${realDurationSec}s, $${ttsRes.estimatedCostUsd.toFixed(4)}).`,
+      );
+      return {
+        status: 'completed',
+        estimatedCostUsd: ttsRes.estimatedCostUsd,
+        artifacts: [
+          {
+            kind: 'audio',
+            label: `Vietnamese Voiceover (${ttsRes.modelUsed}, ${realDurationSec}s)`,
+            path: voPath,
+            url: voUrl,
+          },
+        ],
+        output: {
+          mode: 'voiceover_first',
+          dryRun: false,
+          audioGenerated: true,
+          voiceoverPath: voPath,
+          voiceoverUrl: voUrl,
+          ttsModel: ttsRes.modelUsed ?? 'gemini-3.8-flash-tts',
+          bgmModel: 'lyria-3.5',
+          contentIdClean: true,
+          forbidLipSync: true,
+          totalDurationSec: realDurationSec,
+          timedBeats,
+        },
+      };
+    }
+    ctx.log(
+      `Gemini TTS live call did not return audio (${ttsRes.error ?? 'error'}) — falling back honestly to dry-run timing ($0.00).`,
+    );
+  }
 
   ctx.log(
-    `Locked voiceover_first audio timeline (${timedBeats.length} beats, ${cursor.toFixed(1)}s total) with Gemini 3.8 TTS + Lyria 3.5 ($${(ttsCost + bgmCost).toFixed(3)}).`,
+    `Locked voiceover_first audio timeline (${timedBeats.length} beats, ${cursor.toFixed(1)}s total; dryRun=${!existingVoPath}, audioGenerated=false, $0.00 billed).`,
   );
 
   return {
     status: 'completed',
-    estimatedCostUsd: Math.round((ttsCost + bgmCost) * 1000) / 1000,
+    estimatedCostUsd: 0,
     output: {
       mode: 'voiceover_first',
-      ttsModel: 'gemini-3.8-tts',
+      dryRun: !existingVoPath,
+      audioGenerated: false,
+      voiceoverPath: existingVoPath,
+      voiceoverUrl: toArtifactUrlIfWithin(artifactsDir, existingVoPath),
+      ttsModel: 'gemini-3.8-flash-tts',
       bgmModel: 'lyria-3.5',
       contentIdClean: true,
       forbidLipSync: true,

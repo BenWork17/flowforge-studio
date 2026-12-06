@@ -5,13 +5,16 @@ import type { DatabaseSync } from 'node:sqlite';
 import { Hono } from 'hono';
 import { streamSSE } from 'hono/streaming';
 import {
+  ApplyRetakeRequestSchema,
   AuditTakeRequestSchema,
   ExtensionAutoIngestRequestSchema,
   ExtensionHeartbeatRequestSchema,
   FlowFolderImportRequestSchema,
   N8nEnqueueRequestSchema,
+  PRICING_2026,
   ReassignTakeRequestSchema,
   ResumeRunRequestSchema,
+  TrimTakeRequestSchema,
   UpdateShotRequestSchema,
   audioModeToCleanDirection,
   compileCleanFlowPrompt,
@@ -22,11 +25,16 @@ import {
   type BridgeQueueItem,
   type CameraMovement,
   type CaseId,
+  type EpisodeFinishingConfig,
+  type EpisodeVoiceoverConfig,
   type ExtensionNextShotSummary,
   type ExtensionStatusResponse,
   type RenderTake,
+  type Resolution,
   type Shot,
+  type ShotBranchRole,
   type ShotPromptDna,
+  type TakeKeyframe,
   type WorkflowGraph,
 } from '@shared/index';
 import {
@@ -42,6 +50,7 @@ import type { BridgeSseEvent, RunSseHub } from '../engine/sse-hub';
 import { auditRenderTakeHonest } from '../services/ai-copilot-service';
 import {
   ExtensionSecurityError,
+  MAX_INGEST_FILE_BYTES,
   assertN8nEnqueueAllowed,
   copyFileWithRetry,
   extractChromeExtensionId,
@@ -51,13 +60,14 @@ import {
 } from '../services/extension-security';
 import {
   assertSafePathWithin,
-  extractLastFrame,
+  extractCleanLastFrame,
   generateSampleTake,
   probeMedia,
   sanitizeSlug,
   toArtifactUrlIfWithin,
 } from '../services/ffmpeg-service';
 import {
+  MAX_TAKEOUT_ZIP_BYTES,
   importFlowTakeoutZip,
   importLocalFolder,
   importUploadedClips,
@@ -67,6 +77,32 @@ import {
   scanWatchFolder,
 } from '../services/flow-pack-service';
 import { dispatchN8nCallbacksForRun } from '../services/n8n-callback-service';
+
+function deriveResolutionTier(width: number, height: number): Resolution {
+  const maxDim = Math.max(width, height);
+  if (maxDim >= 2160) return '4k';
+  if (maxDim >= 1080) return '1080p';
+  if (maxDim >= 720) return '720p';
+  return '360p';
+}
+
+function assertRealPathWithinBase(baseDir: string, candidatePath: string): string {
+  const checked = assertSafePathWithin(baseDir, candidatePath);
+  const realBase = fs.realpathSync.native(path.resolve(baseDir));
+  const realTarget = fs.realpathSync.native(checked);
+  const normBase = process.platform === 'win32' ? realBase.toLowerCase() : realBase;
+  const normTarget = process.platform === 'win32' ? realTarget.toLowerCase() : realTarget;
+  const rootWithSep = normBase.endsWith(path.sep) ? normBase : `${normBase}${path.sep}`;
+  if (normTarget !== normBase && !normTarget.startsWith(rootWithSep)) {
+    throw new ExtensionSecurityError(
+      403,
+      'PATH_OUTSIDE_ALLOWLIST',
+      'Resolved canonical path escapes allowed directory.',
+      'SYMLINK_ESCAPE',
+    );
+  }
+  return realTarget;
+}
 
 function safeJson<T>(raw: unknown, fallback: T): T {
   if (typeof raw !== 'string' || !raw.trim()) return fallback;
@@ -88,6 +124,13 @@ function mapTakeRow(
   const lf = row.last_frame_path ? String(row.last_frame_path) : null;
   const videoUrl = toArtifactUrlIfWithin(artifactsDir, fp) ?? '';
   const lastFrameUrl = toArtifactUrlIfWithin(artifactsDir, lf);
+  const rawKeyframes = safeJson<TakeKeyframe[]>(row.keyframes_json, []);
+  const keyframes: TakeKeyframe[] = rawKeyframes.map((kf) => ({
+    label: kf.label,
+    timeSec: Number(kf.timeSec ?? 0),
+    path: String(kf.path ?? ''),
+    url: kf.url ?? toArtifactUrlIfWithin(artifactsDir, kf.path) ?? undefined,
+  }));
   return {
     id: String(row.id),
     shotId: String(row.shot_id),
@@ -98,6 +141,16 @@ function mapTakeRow(
     durationSec: Number(row.duration_sec),
     filePath: fp,
     lastFramePath: lf,
+    trimStartSec:
+      typeof row.trim_start_sec === 'number' && Number.isFinite(row.trim_start_sec)
+        ? Math.max(0, row.trim_start_sec)
+        : 0,
+    trimEndSec:
+      typeof row.trim_end_sec === 'number' && Number.isFinite(row.trim_end_sec)
+        ? row.trim_end_sec
+        : null,
+    keyframes,
+    rerollReason: row.reroll_reason ? String(row.reroll_reason) : null,
     status: String(row.status) as RenderTake['status'],
     visibleWatermarkRisk: Boolean(row.visible_watermark_risk),
     estimatedCostUsd: Number(row.estimated_cost_usd ?? 0),
@@ -117,11 +170,16 @@ function mapShotWithTakes(
 ): Shot & {
   takes: Array<RenderTake & { videoUrl: string; lastFrameUrl: string | null }>;
   previousLastFrameUrl: string | null;
+  startFrameUrl: string | null;
+  endFrameUrl: string | null;
 } {
   const shotId = String(shotRow.id);
   const takeRows = db
     .prepare('SELECT * FROM render_takes WHERE shot_id = ? ORDER BY take_number ASC')
     .all(shotId) as Array<Record<string, unknown>>;
+
+  const startFramePath = shotRow.start_frame_path ? String(shotRow.start_frame_path) : null;
+  const endFramePath = shotRow.end_frame_path ? String(shotRow.end_frame_path) : null;
 
   return {
     id: shotId,
@@ -137,8 +195,14 @@ function mapShotWithTakes(
     audioMode: String(shotRow.audio_mode) as Shot['audioMode'],
     cameraMovement: String(shotRow.camera_movement) as Shot['cameraMovement'],
     referenceAssetIds: safeJson<string[]>(shotRow.reference_asset_ids_json, []),
-    startFramePath: shotRow.start_frame_path ? String(shotRow.start_frame_path) : null,
-    endFramePath: shotRow.end_frame_path ? String(shotRow.end_frame_path) : null,
+    startFramePath,
+    endFramePath,
+    startFrameUrl: toArtifactUrlIfWithin(artifactsDir, startFramePath),
+    endFrameUrl: toArtifactUrlIfWithin(artifactsDir, endFramePath),
+    narrationVi: String(shotRow.narration_vi ?? ''),
+    subtitleText: String(shotRow.subtitle_text ?? ''),
+    transitionType: (String(shotRow.transition_type ?? 'cut') as Shot['transitionType']) || 'cut',
+    branchRole: (String(shotRow.branch_role ?? 'main') as ShotBranchRole) || 'main',
     extendStepCount: Number(shotRow.extend_step_count ?? 0),
     centerSafeFraming: Boolean(shotRow.center_safe_framing ?? 1),
     productPlateLocked: Boolean(shotRow.product_plate_locked ?? 0),
@@ -171,6 +235,9 @@ function buildBridgeQueue(db: DatabaseSync, overrideDataDir?: string): BridgeQue
               wr.workflow_id, wr.case_id, wr.episode_id,
               w.name AS workflow_name, w.channel_id AS workflow_channel_id, w.graph_json,
               e.title AS episode_title, e.series_id AS episode_series_id,
+              e.voiceover_path, e.voiceover_config_json, e.bgm_path, e.bgm_volume_db,
+              e.master_video_path, e.burned_master_video_path, e.subtitles_ass_path,
+              e.srt_path, e.finishing_config_json,
               s.channel_id AS episode_channel_id, s.bible_id AS episode_bible_id
        FROM node_executions ne
        JOIN workflow_runs wr ON wr.id = ne.run_id
@@ -230,26 +297,47 @@ function buildBridgeQueue(db: DatabaseSync, overrideDataDir?: string): BridgeQue
       typeof nodeDef?.config?.enginePreference === 'string'
         ? nodeDef.config.enginePreference
         : undefined;
+    const rawBranchRole =
+      typeof nodeDef?.config?.branchRole === 'string' ? nodeDef.config.branchRole : undefined;
+    const branchRole: ShotBranchRole | undefined =
+      rawBranchRole === 'ugc_hooks' || rawBranchRole === 'ugc_locked_body' || rawBranchRole === 'main'
+        ? rawBranchRole
+        : undefined;
 
     const n8nRow = db
       .prepare("SELECT COUNT(*) AS c FROM n8n_bridge_callbacks WHERE run_id = ? AND status = 'waiting'")
       .get(runId) as { c: number };
 
-    const shotRows = epId
+    const allShotRows = epId
       ? (db
           .prepare('SELECT * FROM shots WHERE episode_id = ? ORDER BY shot_index ASC')
           .all(epId) as Array<Record<string, unknown>>)
       : [];
 
+    const shotRows =
+      branchRole === 'ugc_hooks' || branchRole === 'ugc_locked_body'
+        ? (() => {
+            const matched = allShotRows.filter((s) => {
+              const sr = String(s.branch_role ?? 'main');
+              if (sr === branchRole) return true;
+              if (sr === 'main') {
+                const isLocked = Boolean(s.product_plate_locked ?? 0);
+                return branchRole === 'ugc_locked_body' ? isLocked : !isLocked;
+              }
+              return false;
+            });
+            return matched.length > 0 ? matched : allShotRows;
+          })()
+        : allShotRows;
+
+    // P0-4: Reset `rollingPrevLastFrameUrl = null` on shots with NO valid non-rejected take!
     let rollingPrevLastFrameUrl: string | null = null;
     const shots = shotRows.map((s) => {
       const mapped = mapShotWithTakes(db, s, artifactsDir, rollingPrevLastFrameUrl);
       const selectedTake =
-        mapped.takes.find((t) => t.id === mapped.selectedTakeId) ??
-        mapped.takes[mapped.takes.length - 1];
-      if (selectedTake?.lastFrameUrl) {
-        rollingPrevLastFrameUrl = selectedTake.lastFrameUrl;
-      }
+        mapped.takes.find((t) => t.id === mapped.selectedTakeId && t.status !== 'rejected') ??
+        [...mapped.takes].reverse().find((t) => t.status !== 'rejected');
+      rollingPrevLastFrameUrl = selectedTake?.lastFrameUrl ?? null;
       return mapped;
     });
 
@@ -322,13 +410,14 @@ function buildBridgeQueue(db: DatabaseSync, overrideDataDir?: string): BridgeQue
         return b.createdAt.localeCompare(a.createdAt);
       })
       .slice(0, 24)
-      .map(({ id, name, assetType, roleTag, previewUrl, promptToken }) => ({
+      .map(({ id, name, assetType, roleTag, previewUrl, promptToken, isReferenced }) => ({
         id,
         name,
         assetType,
         roleTag,
         previewUrl,
         promptToken,
+        isShotReferenced: isReferenced,
       }));
 
     return {
@@ -344,7 +433,34 @@ function buildBridgeQueue(db: DatabaseSync, overrideDataDir?: string): BridgeQue
       flowMode,
       flowQualityTier,
       enginePreference,
+      branchRole,
       n8nWaiting: n8nRow.c > 0,
+      refCapVeo: PRICING_2026.vertexAiGa.maxReferenceImages,
+      refCapOmni: PRICING_2026.geminiDeveloperApi.maxReferenceImages,
+      episodeVoiceoverUrl: toArtifactUrlIfWithin(
+        artifactsDir,
+        r.voiceover_path ? String(r.voiceover_path) : null,
+      ),
+      episodeVoiceoverConfig: safeJson<EpisodeVoiceoverConfig | null>(r.voiceover_config_json, null),
+      episodeBgmUrl: toArtifactUrlIfWithin(artifactsDir, r.bgm_path ? String(r.bgm_path) : null),
+      episodeBgmVolumeDb:
+        typeof r.bgm_volume_db === 'number' && Number.isFinite(r.bgm_volume_db)
+          ? r.bgm_volume_db
+          : -18,
+      episodeMasterVideoUrl: toArtifactUrlIfWithin(
+        artifactsDir,
+        r.master_video_path ? String(r.master_video_path) : null,
+      ),
+      episodeBurnedMasterVideoUrl: toArtifactUrlIfWithin(
+        artifactsDir,
+        r.burned_master_video_path ? String(r.burned_master_video_path) : null,
+      ),
+      episodeSubtitlesAssUrl: toArtifactUrlIfWithin(
+        artifactsDir,
+        r.subtitles_ass_path ? String(r.subtitles_ass_path) : null,
+      ),
+      episodeSrtUrl: toArtifactUrlIfWithin(artifactsDir, r.srt_path ? String(r.srt_path) : null),
+      episodeFinishingConfig: safeJson<EpisodeFinishingConfig | null>(r.finishing_config_json, null),
       ingredients,
       shots,
     };
@@ -362,6 +478,26 @@ export function createBridgeRoutes(
   // ==========================================================================
   // Shared Helpers: Ingest, Undo-Ingest, Reassign, Approve, NextShot
   // ==========================================================================
+
+  const syncActiveRunFlowCredits = (episodeId: string, creditDelta: number) => {
+    if (!episodeId || creditDelta === 0) return;
+    const now = new Date().toISOString();
+    const activeRun = db
+      .prepare(
+        `SELECT id, total_flow_credits FROM workflow_runs
+         WHERE episode_id = ? AND status IN ('paused_human', 'running')
+         ORDER BY updated_at DESC LIMIT 1`,
+      )
+      .get(episodeId) as { id?: string; total_flow_credits?: number } | undefined;
+    if (activeRun?.id) {
+      const nextCredits = Math.max(0, Number(activeRun.total_flow_credits ?? 0) + creditDelta);
+      db.prepare('UPDATE workflow_runs SET total_flow_credits = ?, updated_at = ? WHERE id = ?').run(
+        nextCredits,
+        now,
+        activeRun.id,
+      );
+    }
+  };
 
   const ingestVideoForShot = async (
     shotId: string,
@@ -383,10 +519,13 @@ export function createBridgeRoutes(
 
     const takesDir = path.join(artifactsDir, 'takes', sanitizeSlug(String(shot.episode_id)));
     fs.mkdirSync(takesDir, { recursive: true });
-    const ext = path.extname(originalFilename) || '.mp4';
+    // Verify canonical destination directory is inside artifactsDir (defeats symlink/junction tampering)
+    assertRealPathWithinBase(artifactsDir, takesDir);
+
+    const ext = path.extname(originalFilename).toLowerCase() || '.mp4';
     const baseName = `${sanitizeSlug(String(shot.shot_code))}_upload_v${nextTakeNum}`;
-    const destMp4 = path.join(takesDir, `${baseName}${ext}`);
-    const lastFramePath = path.join(takesDir, `${baseName}_last_frame.png`);
+    const destMp4 = assertSafePathWithin(takesDir, path.join(takesDir, `${baseName}${ext}`));
+    const lastFramePath = assertSafePathWithin(takesDir, path.join(takesDir, `${baseName}_last_frame.png`));
 
     if (typeof sourceBufferOrPath === 'string') {
       await copyFileWithRetry(sourceBufferOrPath, destMp4);
@@ -404,7 +543,9 @@ export function createBridgeRoutes(
       );
     }
 
-    await extractLastFrame(destMp4, lastFramePath);
+    await extractCleanLastFrame(destMp4, lastFramePath, null);
+    const detectedResolution = deriveResolutionTier(metrics.width, metrics.height);
+    const flowCreditsUsed = PRICING_2026.flowCreditsConsumption.veoLite720pPerClip;
 
     const takeId = `take_${crypto.randomUUID().slice(0, 10)}`;
     const now = new Date().toISOString();
@@ -413,10 +554,21 @@ export function createBridgeRoutes(
         id, shot_id, take_number, engine_track, model_id, resolution, duration_sec,
         file_path, last_frame_path, status, visible_watermark_risk,
         estimated_cost_usd, flow_credits_used, audit_report_json, created_at
-      ) VALUES (?, ?, ?, 'flow_ui_bridge', 'google-flow-ui-manual', '720p', ?, ?, ?, 'uploaded_inbox', 1, 0, 8, NULL, ?)`,
-    ).run(takeId, shotId, nextTakeNum, metrics.durationSec || 2, destMp4, lastFramePath, now);
+      ) VALUES (?, ?, ?, 'flow_ui_bridge', 'google-flow-ui-manual', ?, ?, ?, ?, 'uploaded_inbox', 1, 0, ?, NULL, ?)`,
+    ).run(
+      takeId,
+      shotId,
+      nextTakeNum,
+      detectedResolution,
+      metrics.durationSec || 2,
+      destMp4,
+      lastFramePath,
+      flowCreditsUsed,
+      now,
+    );
 
     db.prepare("UPDATE shots SET status = 'qa_review' WHERE id = ?").run(shotId);
+    syncActiveRunFlowCredits(String(shot.episode_id), flowCreditsUsed);
 
     const takeRow = db
       .prepare('SELECT * FROM render_takes WHERE id = ?')
@@ -458,7 +610,19 @@ export function createBridgeRoutes(
       type: 'take_ingested',
       shotId,
       takeId,
-      payload: { shotCode: String(shot.shot_code), videoUrl: mapped.videoUrl, lastFrameUrl: mapped.lastFrameUrl },
+      payload: {
+        shotCode: String(shot.shot_code),
+        episodeId: String(shot.episode_id),
+        videoUrl: mapped.videoUrl,
+        lastFrameUrl: mapped.lastFrameUrl,
+      },
+      timestamp: now,
+    });
+    sseHub?.publishBridge({
+      type: 'queue_updated',
+      shotId,
+      takeId,
+      payload: { source: 'take_ingested', episodeId: String(shot.episode_id) },
       timestamp: now,
     });
 
@@ -482,9 +646,11 @@ export function createBridgeRoutes(
     }
 
     const shotId = String(take.shot_id);
+    const takeCredits = Number(take.flow_credits_used ?? 0);
     const { artifactsDir } = resolveDataPaths(overrideDataDir);
     const fp = String(take.file_path ?? '');
     const lf = take.last_frame_path ? String(take.last_frame_path) : null;
+    const keyframes = safeJson<TakeKeyframe[]>(take.keyframes_json, []);
     let deletedFilePath: string | null = null;
 
     // Safely delete files ONLY when verified inside artifactsDir
@@ -507,21 +673,33 @@ export function createBridgeRoutes(
         // ignore
       }
     }
+    for (const kf of keyframes) {
+      if (kf.path && toArtifactUrlIfWithin(artifactsDir, kf.path)) {
+        try {
+          if (fs.existsSync(kf.path)) fs.rmSync(kf.path, { force: true });
+        } catch {
+          // ignore
+        }
+      }
+    }
+
+    const shotMeta = db
+      .prepare('SELECT episode_id, selected_take_id FROM shots WHERE id = ?')
+      .get(shotId) as { episode_id: string; selected_take_id: string | null } | undefined;
 
     db.prepare('DELETE FROM render_takes WHERE id = ?').run(takeId);
+    if (shotMeta?.episode_id && takeCredits > 0) {
+      syncActiveRunFlowCredits(shotMeta.episode_id, -takeCredits);
+    }
 
     const remaining = db
       .prepare('SELECT id, status FROM render_takes WHERE shot_id = ? ORDER BY take_number DESC')
       .all(shotId) as Array<{ id: string; status: string }>;
 
-    const shotRow = db
-      .prepare('SELECT selected_take_id FROM shots WHERE id = ?')
-      .get(shotId) as { selected_take_id: string | null } | undefined;
-
     const nextSelected =
-      shotRow?.selected_take_id === takeId
+      shotMeta?.selected_take_id === takeId
         ? remaining.find((r) => r.status === 'approved')?.id ?? null
-        : shotRow?.selected_take_id ?? null;
+        : shotMeta?.selected_take_id ?? null;
 
     const nextStatus =
       remaining.length === 0
@@ -536,11 +714,19 @@ export function createBridgeRoutes(
       shotId,
     );
 
+    const now = new Date().toISOString();
     sseHub?.publishBridge({
       type: 'take_undone',
       shotId,
       takeId,
-      timestamp: new Date().toISOString(),
+      timestamp: now,
+    });
+    sseHub?.publishBridge({
+      type: 'queue_updated',
+      shotId,
+      takeId,
+      payload: { source: 'take_undone' },
+      timestamp: now,
     });
 
     return {
@@ -635,6 +821,7 @@ export function createBridgeRoutes(
     if (!take) {
       return { status: 404 as const, json: { error: `Take "${takeId}" not found.` } };
     }
+    const now = new Date().toISOString();
     db.prepare("UPDATE render_takes SET status = 'approved' WHERE id = ?").run(takeId);
     db.prepare("UPDATE shots SET selected_take_id = ?, status = 'approved' WHERE id = ?").run(
       takeId,
@@ -644,14 +831,449 @@ export function createBridgeRoutes(
       type: 'take_approved',
       shotId: take.shot_id,
       takeId,
-      timestamp: new Date().toISOString(),
+      timestamp: now,
+    });
+    sseHub?.publishBridge({
+      type: 'take_updated',
+      shotId: take.shot_id,
+      takeId,
+      payload: { action: 'approved', selectedTakeId: takeId },
+      timestamp: now,
+    });
+    sseHub?.publishBridge({
+      type: 'queue_updated',
+      shotId: take.shot_id,
+      takeId,
+      payload: { source: 'take_approved' },
+      timestamp: now,
     });
     return { status: 200 as const, json: { approved: true, ok: true, takeId, shotId: take.shot_id } };
   };
 
+  const handleSelectTake = (takeId: string) => {
+    const take = db.prepare('SELECT * FROM render_takes WHERE id = ?').get(takeId) as
+      | Record<string, unknown>
+      | undefined;
+    if (!take) {
+      return { status: 404 as const, json: { error: `Take "${takeId}" not found.` } };
+    }
+    const shotId = String(take.shot_id);
+    const now = new Date().toISOString();
+    db.prepare("UPDATE render_takes SET status = 'approved' WHERE id = ?").run(takeId);
+    db.prepare("UPDATE shots SET selected_take_id = ?, status = 'approved' WHERE id = ?").run(
+      takeId,
+      shotId,
+    );
+    const { artifactsDir } = resolveDataPaths(overrideDataDir);
+    const updatedRow = db
+      .prepare('SELECT * FROM render_takes WHERE id = ?')
+      .get(takeId) as Record<string, unknown>;
+    const mapped = mapTakeRow(updatedRow, artifactsDir);
+    sseHub?.publishBridge({
+      type: 'take_updated',
+      shotId,
+      takeId,
+      payload: { action: 'selected', selectedTakeId: takeId },
+      timestamp: now,
+    });
+    sseHub?.publishBridge({
+      type: 'queue_updated',
+      shotId,
+      takeId,
+      payload: { source: 'take_selected' },
+      timestamp: now,
+    });
+    return {
+      status: 200 as const,
+      json: {
+        ok: true,
+        take: mapped,
+        shotId,
+        selectedTakeId: takeId,
+      },
+    };
+  };
+
+  const handleTrimTake = async (takeId: string, body: unknown) => {
+    const parsed = TrimTakeRequestSchema.safeParse(body);
+    if (!parsed.success) {
+      return {
+        status: 400 as const,
+        json: { error: 'Invalid trim payload', details: parsed.error.flatten() },
+      };
+    }
+
+    const take = db.prepare('SELECT * FROM render_takes WHERE id = ?').get(takeId) as
+      | Record<string, unknown>
+      | undefined;
+    if (!take) {
+      return { status: 404 as const, json: { error: `Take "${takeId}" not found.` } };
+    }
+
+    const filePath = String(take.file_path ?? '');
+    if (!filePath || !fs.existsSync(filePath)) {
+      return { status: 400 as const, json: { error: 'Take video file does not exist on disk.' } };
+    }
+
+    const { artifactsDir } = resolveDataPaths(overrideDataDir);
+    let sourceDurationSec = Number(take.duration_sec ?? 2);
+    try {
+      const meta = await probeMedia(filePath);
+      if (meta.durationSec > 0) sourceDurationSec = meta.durationSec;
+    } catch {
+      // use stored duration_sec
+    }
+
+    let trimStartSec = parsed.data.trimStartSec;
+    let trimEndSec: number | null =
+      parsed.data.trimEndSec !== undefined ? parsed.data.trimEndSec : null;
+
+    if (parsed.data.autoWarpTrim) {
+      if (sourceDurationSec >= 1.6) {
+        trimStartSec = 0.4;
+        trimEndSec = Math.round((sourceDurationSec - 0.4) * 1000) / 1000;
+      } else if (sourceDurationSec > 0.6) {
+        const margin = Math.round(((sourceDurationSec - 0.45) / 2) * 1000) / 1000;
+        trimStartSec = Math.max(0.05, Math.min(0.35, margin));
+        trimEndSec = Math.round((sourceDurationSec - trimStartSec) * 1000) / 1000;
+      } else {
+        trimStartSec = 0;
+        trimEndSec = Math.round(sourceDurationSec * 1000) / 1000;
+      }
+    }
+
+    const effectiveEnd =
+      trimEndSec !== null && Number.isFinite(trimEndSec)
+        ? Math.min(sourceDurationSec, trimEndSec)
+        : sourceDurationSec;
+    trimStartSec = Math.round(Math.max(0, trimStartSec) * 1000) / 1000;
+    const roundedEnd = Math.round(effectiveEnd * 1000) / 1000;
+    const effectiveDuration = Math.round((roundedEnd - trimStartSec) * 1000) / 1000;
+
+    if (effectiveDuration < 0.4) {
+      return {
+        status: 400 as const,
+        json: {
+          error: `Effective trimmed duration (${effectiveDuration}s) must be at least 0.4s (source duration: ${sourceDurationSec}s).`,
+          code: 'TRIM_TOO_SHORT',
+        },
+      };
+    }
+
+    const shotId = String(take.shot_id);
+    const cleanDir = path.dirname(filePath);
+    const stem = sanitizeSlug(path.basename(filePath, path.extname(filePath)), 'take');
+    const cleanPngPath = path.join(cleanDir, `${stem}_clean_${Date.now()}_last_frame.png`);
+
+    await extractCleanLastFrame(filePath, cleanPngPath, roundedEnd);
+
+    db.prepare(
+      'UPDATE render_takes SET trim_start_sec = ?, trim_end_sec = ?, last_frame_path = ? WHERE id = ?',
+    ).run(trimStartSec, roundedEnd, cleanPngPath, takeId);
+
+    const updatedRow = db
+      .prepare('SELECT * FROM render_takes WHERE id = ?')
+      .get(takeId) as Record<string, unknown>;
+    const mapped = mapTakeRow(updatedRow, artifactsDir);
+    const now = new Date().toISOString();
+
+    sseHub?.publishBridge({
+      type: 'take_updated',
+      shotId,
+      takeId,
+      payload: {
+        action: 'trimmed',
+        trimStartSec,
+        trimEndSec: roundedEnd,
+        lastFrameUrl: mapped.lastFrameUrl,
+      },
+      timestamp: now,
+    });
+    sseHub?.publishBridge({
+      type: 'queue_updated',
+      shotId,
+      takeId,
+      payload: { source: 'take_trimmed' },
+      timestamp: now,
+    });
+
+    return {
+      status: 200 as const,
+      json: {
+        take: mapped,
+        lastFrameUrl: mapped.lastFrameUrl,
+        trimmedDurationSec: effectiveDuration,
+        sourceDurationSec: Math.round(sourceDurationSec * 1000) / 1000,
+      },
+    };
+  };
+
+  const handleApplyRetake = (takeId: string, body: unknown) => {
+    const parsed = ApplyRetakeRequestSchema.safeParse(body);
+    if (!parsed.success) {
+      return {
+        status: 400 as const,
+        json: { error: 'Invalid apply-retake payload', details: parsed.error.flatten() },
+      };
+    }
+
+    const take = db.prepare('SELECT id, shot_id FROM render_takes WHERE id = ?').get(takeId) as
+      | { id: string; shot_id: string }
+      | undefined;
+    if (!take) {
+      return { status: 404 as const, json: { error: `Take "${takeId}" not found.` } };
+    }
+
+    const shot = db.prepare('SELECT * FROM shots WHERE id = ?').get(take.shot_id) as
+      | Record<string, unknown>
+      | undefined;
+    if (!shot) {
+      return { status: 404 as const, json: { error: `Shot "${take.shot_id}" not found.` } };
+    }
+
+    const now = new Date().toISOString();
+    const prevDna = safeJson<ShotPromptDna>(shot.prompt_dna_json, {
+      subject: '',
+      action: '',
+      environment: '',
+      camera: 'dolly_in',
+      lighting: '',
+      styleToken: '',
+      audioDirective: '',
+      negativePrompt: '',
+      compiledPrompt: '',
+      compiledAt: now,
+    });
+
+    const sanitizedPrompt = sanitizeFlowPrompt(parsed.data.patchedPrompt);
+    const existingNegTokens = (prevDna.negativePrompt || '')
+      .split(',')
+      .map((s) => s.trim())
+      .filter(Boolean);
+    const newNegTokens = (parsed.data.negativePromptAdditions ?? [])
+      .map((s) => s.trim())
+      .filter(Boolean);
+    const mergedNeg = Array.from(new Set([...existingNegTokens, ...newNegTokens])).join(', ');
+
+    const nextDna: ShotPromptDna = {
+      ...prevDna,
+      compiledPrompt: sanitizedPrompt,
+      negativePrompt: mergedNeg,
+      compiledAt: now,
+    };
+
+    const reason = parsed.data.reason?.trim() || 'Vision QA Retake Fix applied';
+
+    db.prepare("UPDATE render_takes SET status = 'rejected', reroll_reason = ? WHERE id = ?").run(
+      reason,
+      takeId,
+    );
+    const clearSelected = shot.selected_take_id === takeId ? null : (shot.selected_take_id ? String(shot.selected_take_id) : null);
+    db.prepare(
+      "UPDATE shots SET prompt_dna_json = ?, selected_take_id = ?, status = 'awaiting_flow_bridge' WHERE id = ?",
+    ).run(JSON.stringify(nextDna), clearSelected, take.shot_id);
+
+    sseHub?.publishBridge({
+      type: 'shot_retake_armed',
+      shotId: take.shot_id,
+      takeId,
+      payload: {
+        shotCode: String(shot.shot_code),
+        compiledPrompt: sanitizedPrompt,
+        negativePrompt: mergedNeg,
+        reason,
+      },
+      timestamp: now,
+    });
+    sseHub?.publishBridge({
+      type: 'queue_updated',
+      shotId: take.shot_id,
+      takeId,
+      payload: { source: 'shot_retake_armed', episodeId: String(shot.episode_id) },
+      timestamp: now,
+    });
+
+    return {
+      status: 200 as const,
+      json: {
+        ok: true,
+        shotId: take.shot_id,
+        rejectedTakeId: takeId,
+        compiledPrompt: sanitizedPrompt,
+        negativePrompt: mergedNeg,
+        shotStatus: 'awaiting_flow_bridge' as const,
+        selectedTakeId: null,
+      },
+    };
+  };
+
+  const handleRerollTake = (takeId: string, body: unknown) => {
+    const take = db.prepare('SELECT id, shot_id FROM render_takes WHERE id = ?').get(takeId) as
+      | { id: string; shot_id: string }
+      | undefined;
+    if (!take) {
+      return { status: 404 as const, json: { error: `Take "${takeId}" not found.` } };
+    }
+    const raw = (body && typeof body === 'object' ? body : {}) as Record<string, unknown>;
+    const reason = typeof raw.reason === 'string' && raw.reason.trim() ? raw.reason.trim() : null;
+    const now = new Date().toISOString();
+
+    db.prepare("UPDATE render_takes SET status = 'rejected', reroll_reason = COALESCE(?, reroll_reason) WHERE id = ?").run(
+      reason,
+      takeId,
+    );
+    const shotRow = db
+      .prepare('SELECT selected_take_id FROM shots WHERE id = ?')
+      .get(take.shot_id) as { selected_take_id: string | null } | undefined;
+    const nextSelected = shotRow?.selected_take_id === takeId ? null : (shotRow?.selected_take_id ?? null);
+    db.prepare("UPDATE shots SET selected_take_id = ?, status = 'awaiting_flow_bridge' WHERE id = ?").run(
+      nextSelected,
+      take.shot_id,
+    );
+
+    sseHub?.publishBridge({
+      type: 'take_updated',
+      shotId: take.shot_id,
+      takeId,
+      payload: { action: 'rejected', reason },
+      timestamp: now,
+    });
+    sseHub?.publishBridge({
+      type: 'queue_updated',
+      shotId: take.shot_id,
+      takeId,
+      payload: { source: 'take_rerolled' },
+      timestamp: now,
+    });
+
+    return {
+      status: 200 as const,
+      json: { rerollQueued: true, takeId, shotId: take.shot_id, rerollReason: reason },
+    };
+  };
+
+  const handleAuditTake = async (takeId: string, body: unknown) => {
+    const parsed = AuditTakeRequestSchema.safeParse(body);
+    if (!parsed.success) {
+      return {
+        status: 400 as const,
+        json: { error: 'Invalid audit request', details: parsed.error.flatten() },
+      };
+    }
+    try {
+      const rubric = await auditRenderTakeHonest(db, takeId, parsed.data, overrideDataDir);
+      const takeRow = db.prepare('SELECT shot_id FROM render_takes WHERE id = ?').get(takeId) as
+        | { shot_id?: string }
+        | undefined;
+      const now = new Date().toISOString();
+      sseHub?.publishBridge({
+        type: 'take_audited',
+        shotId: takeRow?.shot_id,
+        takeId,
+        payload: {
+          mode: rubric.mode,
+          visionScored: rubric.visionScored,
+          overallScore: rubric.overallScore,
+          defectsCount: rubric.defects?.length ?? 0,
+        },
+        timestamp: now,
+      });
+      sseHub?.publishBridge({
+        type: 'queue_updated',
+        shotId: takeRow?.shot_id,
+        takeId,
+        payload: { source: 'take_audited' },
+        timestamp: now,
+      });
+      return { status: 200 as const, json: { takeId, rubric, audit: rubric } };
+    } catch (err) {
+      return { status: 404 as const, json: { error: err instanceof Error ? err.message : String(err) } };
+    }
+  };
+
+  // Shared safe SSE streamer with automatic dead-subscriber eviction on write errors
+  const createBridgeSseStream = (c: Parameters<typeof streamSSE>[0]) =>
+    streamSSE(c, async (stream) => {
+      let closed = false;
+      let resolveWait!: () => void;
+      let hbInterval: ReturnType<typeof setInterval> | null = null;
+      let unsubscribe: (() => void) | null = null;
+
+      const cleanup = () => {
+        if (closed) return;
+        closed = true;
+        if (hbInterval) {
+          clearInterval(hbInterval);
+          hbInterval = null;
+        }
+        unsubscribe?.();
+        unsubscribe = null;
+        resolveWait?.();
+      };
+
+      const initial: BridgeSseEvent = {
+        type: 'queue_snapshot',
+        payload: { queue: buildBridgeQueue(db, overrideDataDir) },
+        timestamp: new Date().toISOString(),
+      };
+      try {
+        await stream.writeSSE({
+          event: initial.type,
+          data: JSON.stringify(initial),
+        });
+      } catch {
+        cleanup();
+        return;
+      }
+
+      unsubscribe =
+        sseHub?.subscribeBridge((event) => {
+          if (closed) return;
+          return stream
+            .writeSSE({
+              event: event.type,
+              data: JSON.stringify(event),
+            })
+            .catch(() => {
+              cleanup();
+            });
+        }) ?? null;
+
+      hbInterval = setInterval(() => {
+        if (closed) return;
+        const hb: BridgeSseEvent = {
+          type: 'heartbeat',
+          timestamp: new Date().toISOString(),
+        };
+        void stream
+          .writeSSE({
+            event: 'heartbeat',
+            data: JSON.stringify(hb),
+          })
+          .catch(() => {
+            cleanup();
+          });
+      }, 15_000);
+
+      await new Promise<void>((resolve) => {
+        resolveWait = resolve;
+        stream.onAbort(() => {
+          cleanup();
+        });
+      });
+    });
+
   // ==========================================================================
-  // Localhost Web UI Bridge Routes
+  // Localhost Web UI Bridge Routes (including GET /api/bridge/stream SSE!)
   // ==========================================================================
+
+  app.get('/stream', (c) => {
+    const secFetchSite = c.req.header('sec-fetch-site')?.trim().toLowerCase();
+    if (secFetchSite === 'cross-site') {
+      return c.json({ error: 'Cross-site EventSource rejected on /api/bridge/stream.', code: 'CROSS_SITE_BLOCKED' }, 403);
+    }
+    return createBridgeSseStream(c);
+  });
 
   app.get('/queue', (c) => {
     return c.json({ queue: buildBridgeQueue(db, overrideDataDir) });
@@ -697,48 +1319,7 @@ export function createBridgeRoutes(
     if (!auth.ok) {
       return c.json({ error: auth.error, code: auth.code }, auth.status);
     }
-
-    return streamSSE(c, async (stream) => {
-      const initial: BridgeSseEvent = {
-        type: 'queue_snapshot',
-        payload: { queue: buildBridgeQueue(db, overrideDataDir) },
-        timestamp: new Date().toISOString(),
-      };
-      await stream.writeSSE({
-        event: initial.type,
-        data: JSON.stringify(initial),
-      });
-
-      let closed = false;
-      const unsubscribe = sseHub?.subscribeBridge((event) => {
-        if (closed) return;
-        void stream.writeSSE({
-          event: event.type,
-          data: JSON.stringify(event),
-        });
-      });
-
-      const hbInterval = setInterval(() => {
-        if (closed) return;
-        const hb: BridgeSseEvent = {
-          type: 'heartbeat',
-          timestamp: new Date().toISOString(),
-        };
-        void stream.writeSSE({
-          event: 'heartbeat',
-          data: JSON.stringify(hb),
-        });
-      }, 15_000);
-
-      await new Promise<void>((resolve) => {
-        stream.onAbort(() => {
-          closed = true;
-          clearInterval(hbInterval);
-          unsubscribe?.();
-          resolve();
-        });
-      });
-    });
+    return createBridgeSseStream(c);
   });
 
   app.post('/extension/heartbeat', async (c) => {
@@ -881,6 +1462,56 @@ export function createBridgeRoutes(
       return c.json({ error: auth.error, code: auth.code }, auth.status);
     }
     const res = handleApproveTake(c.req.param('takeId'));
+    return c.json(res.json, res.status);
+  });
+
+  // Mirror Tier-1 take actions under `/api/bridge/extension/takes/:takeId/*` for strict chrome-extension:// CORS!
+  app.post('/extension/takes/:takeId/select', (c) => {
+    const auth = verifyExtensionRequest(c, overrideDataDir);
+    if (!auth.ok) {
+      return c.json({ error: auth.error, code: auth.code }, auth.status);
+    }
+    const res = handleSelectTake(c.req.param('takeId'));
+    return c.json(res.json, res.status);
+  });
+
+  app.patch('/extension/takes/:takeId/trim', async (c) => {
+    const auth = verifyExtensionRequest(c, overrideDataDir);
+    if (!auth.ok) {
+      return c.json({ error: auth.error, code: auth.code }, auth.status);
+    }
+    const body = await c.req.json().catch(() => ({}));
+    const res = await handleTrimTake(c.req.param('takeId'), body);
+    return c.json(res.json, res.status);
+  });
+
+  app.post('/extension/takes/:takeId/apply-retake', async (c) => {
+    const auth = verifyExtensionRequest(c, overrideDataDir);
+    if (!auth.ok) {
+      return c.json({ error: auth.error, code: auth.code }, auth.status);
+    }
+    const body = await c.req.json().catch(() => ({}));
+    const res = handleApplyRetake(c.req.param('takeId'), body);
+    return c.json(res.json, res.status);
+  });
+
+  app.post('/extension/takes/:takeId/reroll', async (c) => {
+    const auth = verifyExtensionRequest(c, overrideDataDir);
+    if (!auth.ok) {
+      return c.json({ error: auth.error, code: auth.code }, auth.status);
+    }
+    const body = await c.req.json().catch(() => ({}));
+    const res = handleRerollTake(c.req.param('takeId'), body);
+    return c.json(res.json, res.status);
+  });
+
+  app.post('/extension/takes/:takeId/audit', async (c) => {
+    const auth = verifyExtensionRequest(c, overrideDataDir);
+    if (!auth.ok) {
+      return c.json({ error: auth.error, code: auth.code }, auth.status);
+    }
+    const body = await c.req.json().catch(() => ({}));
+    const res = await handleAuditTake(c.req.param('takeId'), body);
     return c.json(res.json, res.status);
   });
 
@@ -1107,10 +1738,30 @@ export function createBridgeRoutes(
       return c.json({ error: 'Expected multipart/form-data with "file" (.zip).' }, 400);
     }
 
+    const contentLength = Number(c.req.header('content-length') ?? 0);
+    if (Number.isFinite(contentLength) && contentLength > MAX_TAKEOUT_ZIP_BYTES + 2 * 1024 * 1024) {
+      return c.json(
+        {
+          error: `Takeout ZIP request exceeds 250 MB upload cap.`,
+          code: 'ZIP_TOO_LARGE',
+        },
+        413,
+      );
+    }
+
     const formData = await c.req.formData();
     const file = formData.get('file');
     if (!(file instanceof File)) {
       return c.json({ error: 'Expected multipart form field "file" containing a .zip archive.' }, 400);
+    }
+    if (file.size > MAX_TAKEOUT_ZIP_BYTES) {
+      return c.json(
+        {
+          error: `Takeout ZIP exceeds 250 MB upload cap (${Math.round(file.size / (1024 * 1024))} MB).`,
+          code: 'ZIP_TOO_LARGE',
+        },
+        413,
+      );
     }
 
     const seriesId = formData.get('seriesId') ? String(formData.get('seriesId')) : undefined;
@@ -1144,11 +1795,33 @@ export function createBridgeRoutes(
       return c.json({ error: 'Expected multipart/form-data with "files" or "file".' }, 400);
     }
 
+    const contentLength = Number(c.req.header('content-length') ?? 0);
+    if (Number.isFinite(contentLength) && contentLength > MAX_INGEST_FILE_BYTES + 4 * 1024 * 1024) {
+      return c.json(
+        {
+          error: `Upload exceeds maximum 500 MB batch cap.`,
+          code: 'FILE_SIZE_INVALID',
+        },
+        413,
+      );
+    }
+
     const formData = await c.req.formData();
     const rawEntries = [...formData.getAll('files'), ...formData.getAll('file')];
     const uploaded: Array<{ name: string; buffer: Buffer }> = [];
+    let totalSize = 0;
     for (const item of rawEntries) {
       if (item instanceof File) {
+        totalSize += item.size;
+        if (item.size > MAX_INGEST_FILE_BYTES || totalSize > MAX_INGEST_FILE_BYTES) {
+          return c.json(
+            {
+              error: `Uploaded file "${item.name}" exceeds maximum 500 MB cap.`,
+              code: 'FILE_SIZE_INVALID',
+            },
+            413,
+          );
+        }
         uploaded.push({
           name: item.name || `clip_${uploaded.length + 1}.mp4`,
           buffer: Buffer.from(await item.arrayBuffer()),
@@ -1264,6 +1937,12 @@ export function createBridgeRoutes(
       extractLastFramePath: lastFramePath,
     });
 
+    const detectedResolution = deriveResolutionTier(
+      generated.metrics.width,
+      generated.metrics.height,
+    );
+    const flowCreditsUsed = PRICING_2026.flowCreditsConsumption.veoLite720pPerClip;
+
     const takeId = `take_${crypto.randomUUID().slice(0, 10)}`;
     const now = new Date().toISOString();
     db.prepare(
@@ -1271,23 +1950,48 @@ export function createBridgeRoutes(
         id, shot_id, take_number, engine_track, model_id, resolution, duration_sec,
         file_path, last_frame_path, status, visible_watermark_risk,
         estimated_cost_usd, flow_credits_used, audit_report_json, created_at
-      ) VALUES (?, ?, ?, 'flow_ui_bridge', 'google-flow-ui-manual', '720p', ?, ?, ?, 'generated', 1, 0, 8, NULL, ?)`,
+      ) VALUES (?, ?, ?, 'flow_ui_bridge', 'google-flow-ui-manual', ?, ?, ?, ?, 'generated', 1, 0, ?, NULL, ?)`,
     ).run(
       takeId,
       shotId,
       nextTakeNum,
+      detectedResolution,
       generated.metrics.durationSec,
       generated.videoPath,
       generated.lastFramePath,
+      flowCreditsUsed,
       now,
     );
 
     db.prepare("UPDATE shots SET status = 'qa_review' WHERE id = ?").run(shotId);
+    syncActiveRunFlowCredits(String(shot.episode_id), flowCreditsUsed);
 
     const takeRow = db
       .prepare('SELECT * FROM render_takes WHERE id = ?')
       .get(takeId) as Record<string, unknown>;
     const mapped = mapTakeRow(takeRow, artifactsDir);
+
+    sseHub?.publishBridge({
+      type: 'take_ingested',
+      shotId,
+      takeId,
+      payload: {
+        source: 'sample_take',
+        shotCode: String(shot.shot_code),
+        episodeId: String(shot.episode_id),
+        videoUrl: mapped.videoUrl,
+        lastFrameUrl: mapped.lastFrameUrl,
+      },
+      timestamp: now,
+    });
+    sseHub?.publishBridge({
+      type: 'queue_updated',
+      shotId,
+      takeId,
+      payload: { source: 'sample_take', episodeId: String(shot.episode_id) },
+      timestamp: now,
+    });
+
     return {
       take: mapped,
       videoUrl: mapped.videoUrl,
@@ -1398,6 +2102,24 @@ export function createBridgeRoutes(
       compiledAt: now,
     };
 
+    const { artifactsDir } = resolveDataPaths(overrideDataDir);
+    const nextStartFramePath =
+      req.startFramePath !== undefined
+        ? req.startFramePath && toArtifactUrlIfWithin(artifactsDir, req.startFramePath)
+          ? req.startFramePath
+          : null
+        : existing.start_frame_path
+          ? String(existing.start_frame_path)
+          : null;
+    const nextEndFramePath =
+      req.endFramePath !== undefined
+        ? req.endFramePath && toArtifactUrlIfWithin(artifactsDir, req.endFramePath)
+          ? req.endFramePath
+          : null
+        : existing.end_frame_path
+          ? String(existing.end_frame_path)
+          : null;
+
     db.prepare(
       `UPDATE shots
        SET shot_code = COALESCE(?, shot_code),
@@ -1410,6 +2132,12 @@ export function createBridgeRoutes(
            audio_mode = ?,
            camera_movement = ?,
            reference_asset_ids_json = COALESCE(?, reference_asset_ids_json),
+           start_frame_path = ?,
+           end_frame_path = ?,
+           narration_vi = COALESCE(?, narration_vi),
+           subtitle_text = COALESCE(?, subtitle_text),
+           transition_type = COALESCE(?, transition_type),
+           branch_role = COALESCE(?, branch_role),
            center_safe_framing = ?,
            product_plate_locked = ?,
            prompt_dna_json = ?,
@@ -1426,6 +2154,12 @@ export function createBridgeRoutes(
       nextAudioMode,
       nextCamera,
       req.referenceAssetIds !== undefined ? JSON.stringify(req.referenceAssetIds) : null,
+      nextStartFramePath,
+      nextEndFramePath,
+      req.narrationVi !== undefined ? req.narrationVi : null,
+      req.subtitleText !== undefined ? req.subtitleText : null,
+      req.transitionType ?? null,
+      req.branchRole ?? null,
       nextCenterSafe ? 1 : 0,
       nextProductLocked ? 1 : 0,
       JSON.stringify(nextDna),
@@ -1433,7 +2167,6 @@ export function createBridgeRoutes(
       shotId,
     );
 
-    const { artifactsDir } = resolveDataPaths(overrideDataDir);
     const updatedRow = db.prepare('SELECT * FROM shots WHERE id = ?').get(shotId) as Record<string, unknown>;
     sseHub?.publishBridge({
       type: 'queue_updated',
@@ -1513,11 +2246,18 @@ export function createBridgeRoutes(
     const contentType = c.req.header('content-type') ?? '';
     let shotId = '';
     if (contentType.includes('multipart/form-data')) {
+      const contentLength = Number(c.req.header('content-length') ?? 0);
+      if (Number.isFinite(contentLength) && contentLength > MAX_INGEST_FILE_BYTES + 2 * 1024 * 1024) {
+        return c.json({ error: 'Uploaded take exceeds 500 MB limit.', code: 'FILE_SIZE_INVALID' }, 413);
+      }
       const formData = await c.req.formData();
       const file = formData.get('file');
       shotId = String(formData.get('shotId') ?? '');
       if (!(file instanceof File)) {
         return c.json({ error: 'Expected multipart form field "file".' }, 400);
+      }
+      if (file.size > MAX_INGEST_FILE_BYTES) {
+        return c.json({ error: 'Uploaded take exceeds 500 MB limit.', code: 'FILE_SIZE_INVALID' }, 413);
       }
       if (!shotId && run.episode_id) {
         shotId =
@@ -1560,6 +2300,11 @@ export function createBridgeRoutes(
       return c.json({ error: 'Inbox file does not exist.' }, 404);
     }
     try {
+      safeInboxPath = assertRealPathWithinBase(dataDir, safeInboxPath);
+    } catch {
+      return c.json({ error: 'Forbidden symlink/junction escape outside dataDir.' }, 403);
+    }
+    try {
       const res = await ingestVideoForShot(shotId, safeInboxPath, path.basename(safeInboxPath));
       return c.json(res, 201);
     } catch (err) {
@@ -1571,10 +2316,17 @@ export function createBridgeRoutes(
     const shotId = c.req.param('shotId');
     const contentType = c.req.header('content-type') ?? '';
     if (contentType.includes('multipart/form-data')) {
+      const contentLength = Number(c.req.header('content-length') ?? 0);
+      if (Number.isFinite(contentLength) && contentLength > MAX_INGEST_FILE_BYTES + 2 * 1024 * 1024) {
+        return c.json({ error: 'Uploaded take exceeds 500 MB limit.', code: 'FILE_SIZE_INVALID' }, 413);
+      }
       const formData = await c.req.formData();
       const file = formData.get('file');
       if (!(file instanceof File)) {
         return c.json({ error: 'Expected multipart field "file".' }, 400);
+      }
+      if (file.size > MAX_INGEST_FILE_BYTES) {
+        return c.json({ error: 'Uploaded take exceeds 500 MB limit.', code: 'FILE_SIZE_INVALID' }, 413);
       }
       try {
         const res = await ingestVideoForShot(shotId, Buffer.from(await file.arrayBuffer()), file.name);
@@ -1598,6 +2350,11 @@ export function createBridgeRoutes(
       return c.json({ error: 'File path does not exist.' }, 404);
     }
     try {
+      safeFilePath = assertRealPathWithinBase(dataDir, safeFilePath);
+    } catch {
+      return c.json({ error: 'Forbidden symlink/junction escape outside dataDir.' }, 403);
+    }
+    try {
       const res = await ingestVideoForShot(shotId, safeFilePath, path.basename(safeFilePath));
       return c.json(res, 201);
     } catch (err) {
@@ -1606,22 +2363,30 @@ export function createBridgeRoutes(
   });
 
   app.post('/takes/:takeId/audit', async (c) => {
-    const takeId = c.req.param('takeId');
     const body = await c.req.json().catch(() => ({}));
-    const parsed = AuditTakeRequestSchema.safeParse(body);
-    if (!parsed.success) {
-      return c.json({ error: 'Invalid audit request', details: parsed.error.flatten() }, 400);
-    }
-    try {
-      const rubric = await auditRenderTakeHonest(db, takeId, parsed.data, overrideDataDir);
-      return c.json({ takeId, rubric, audit: rubric });
-    } catch (err) {
-      return c.json({ error: err instanceof Error ? err.message : String(err) }, 404);
-    }
+    const res = await handleAuditTake(c.req.param('takeId'), body);
+    return c.json(res.json, res.status);
   });
 
   app.post('/takes/:takeId/approve', (c) => {
     const res = handleApproveTake(c.req.param('takeId'));
+    return c.json(res.json, res.status);
+  });
+
+  app.post('/takes/:takeId/select', (c) => {
+    const res = handleSelectTake(c.req.param('takeId'));
+    return c.json(res.json, res.status);
+  });
+
+  app.patch('/takes/:takeId/trim', async (c) => {
+    const body = await c.req.json().catch(() => ({}));
+    const res = await handleTrimTake(c.req.param('takeId'), body);
+    return c.json(res.json, res.status);
+  });
+
+  app.post('/takes/:takeId/apply-retake', async (c) => {
+    const body = await c.req.json().catch(() => ({}));
+    const res = handleApplyRetake(c.req.param('takeId'), body);
     return c.json(res.json, res.status);
   });
 
@@ -1640,17 +2405,10 @@ export function createBridgeRoutes(
     return c.json(res.json, res.status);
   });
 
-  app.post('/takes/:takeId/reroll', (c) => {
-    const takeId = c.req.param('takeId');
-    const take = db.prepare('SELECT id, shot_id FROM render_takes WHERE id = ?').get(takeId) as
-      | { id: string; shot_id: string }
-      | undefined;
-    if (!take) {
-      return c.json({ error: `Take "${takeId}" not found.` }, 404);
-    }
-    db.prepare("UPDATE render_takes SET status = 'rejected' WHERE id = ?").run(takeId);
-    db.prepare("UPDATE shots SET status = 'awaiting_flow_bridge' WHERE id = ?").run(take.shot_id);
-    return c.json({ rerollQueued: true, takeId, shotId: take.shot_id });
+  app.post('/takes/:takeId/reroll', async (c) => {
+    const body = await c.req.json().catch(() => ({}));
+    const res = handleRerollTake(c.req.param('takeId'), body);
+    return c.json(res.json, res.status);
   });
 
   return app;

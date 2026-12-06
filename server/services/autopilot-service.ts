@@ -336,6 +336,42 @@ function loadExistingSeriesContext(
       ? safeJson<EpisodeStateLedger>(latestEp.state_in_json, fallbackLedger)
       : fallbackLedger;
 
+  // Resolve Episode N's Closing Hero Frame (`finalFramePath`) from stateOut OR last shot's clean `last_frame.png`
+  let resolvedFinalFramePath: string | null =
+    inheritedStateIn.finalFramePath && fs.existsSync(inheritedStateIn.finalFramePath)
+      ? inheritedStateIn.finalFramePath
+      : null;
+
+  if (!resolvedFinalFramePath && latestEp?.id) {
+    const latestShots = db
+      .prepare('SELECT id, selected_take_id FROM shots WHERE episode_id = ? ORDER BY shot_index DESC')
+      .all(String(latestEp.id)) as Array<{ id: string; selected_take_id: string | null }>;
+    for (const sh of latestShots) {
+      const takeRow = sh.selected_take_id
+        ? (db
+            .prepare("SELECT last_frame_path FROM render_takes WHERE id = ? AND status != 'rejected'")
+            .get(sh.selected_take_id) as { last_frame_path?: string | null } | undefined)
+        : (db
+            .prepare(
+              `SELECT last_frame_path FROM render_takes
+               WHERE shot_id = ? AND status != 'rejected'
+               ORDER BY CASE WHEN status = 'approved' THEN 0 ELSE 1 END, take_number DESC
+               LIMIT 1`,
+            )
+            .get(sh.id) as { last_frame_path?: string | null } | undefined);
+      if (takeRow?.last_frame_path && fs.existsSync(takeRow.last_frame_path)) {
+        resolvedFinalFramePath = takeRow.last_frame_path;
+        break;
+      }
+    }
+  }
+
+  const enrichedStateIn: EpisodeStateLedger = {
+    ...inheritedStateIn,
+    finalFramePath: resolvedFinalFramePath,
+    finalFrameUrl: toArtifactUrlIfWithin(artifactsDir, resolvedFinalFramePath),
+  };
+
   const nextEpisodeTuning = safeJson<NextEpisodeTuning | null>(
     series.next_episode_tuning_json,
     null,
@@ -362,8 +398,8 @@ function loadExistingSeriesContext(
     caseId: normalizeCaseId(series.default_case_id, 'C2'),
     nextEpisodeNumber: prevEpNum + 1,
     prevEpisodeTitle: latestEp ? String(latestEp.title) : null,
-    prevCliffhanger: inheritedStateIn.cliffhangerHook || '',
-    inheritedStateIn,
+    prevCliffhanger: enrichedStateIn.cliffhangerHook || '',
+    inheritedStateIn: enrichedStateIn,
     nextEpisodeTuning,
     existingCharacters,
   };
@@ -1237,16 +1273,122 @@ function buildGenreOfflineBlueprint(
   };
 }
 
+/**
+ * Injects Episode N `inheritedStateIn` (`characters`, `propsHeld`, `continuityFacts`, `cliffhanger`,
+ * and Closing Hero Frame continuity) across ALL 6 genres whenever `mode === 'next_episode'`.
+ */
+function applyCrossGenreContinuationMemory(
+  blueprint: OfflineGenreBlueprint,
+  existing: ExistingSeriesContext | null,
+  isNextEp: boolean,
+  epNum: number,
+): OfflineGenreBlueprint {
+  if (!isNextEp || !existing) return blueprint;
+
+  const stateIn = existing.inheritedStateIn;
+  const prevChars = stateIn.characters ?? [];
+  const propsHeld = Array.from(
+    new Set(prevChars.flatMap((c) => c.propsHeld ?? []).map((p) => p.trim()).filter(Boolean)),
+  );
+  const worldFacts = (stateIn.continuityFacts ?? []).map((f) => f.trim()).filter(Boolean);
+  const prevCliffhanger = existing.prevCliffhanger?.trim() || stateIn.cliffhangerHook?.trim() || '';
+  const hasFinalFrame = Boolean(stateIn.finalFramePath);
+
+  const leadState = prevChars[0];
+  const wardrobeCue = leadState?.wardrobe?.trim() || '';
+  const propsSummary = propsHeld.length > 0 ? propsHeld.slice(0, 3).join(', ') : '';
+
+  const updatedTemplates = blueprint.beatTemplates.map((beat, idx) => {
+    if (idx !== 0) return beat;
+    const continuationNarrationPrefix = prevCliffhanger
+      ? `Nối tiếp ngay sau diễn biến tập ${Math.max(1, epNum - 1)}: `
+      : '';
+    const openingActionContinuity = hasFinalFrame
+      ? 'continuing seamlessly from the closing posture and lighting of the previous episode hero frame, '
+      : 'picking up seamlessly from the final beat of the previous episode, ';
+    const propClause = propsSummary
+      ? ` while keeping visible continuity with ${sanitizeFlowPrompt(propsSummary).replace(/\.$/, '')}`
+      : '';
+
+    return {
+      ...beat,
+      title: `Nối nhịp trực tiếp từ Tập ${Math.max(1, epNum - 1)}`,
+      vietnameseNarration: beat.vietnameseNarration.startsWith('Ngay sau')
+        ? beat.vietnameseNarration
+        : `${continuationNarrationPrefix}${beat.vietnameseNarration}`,
+      action: `${openingActionContinuity}${beat.action}${propClause}`,
+    };
+  });
+
+  const mergedContinuityFacts = Array.from(
+    new Set([
+      ...worldFacts.slice(-4),
+      ...(wardrobeCue && leadState ? [`Kế thừa trang phục ${leadState.name}: ${wardrobeCue}`] : []),
+      ...(propsSummary ? [`Đạo cụ đang giữ từ tập trước: ${propsSummary}`] : []),
+      ...(hasFinalFrame ? [`Khung hình mở đầu tập ${epNum} nối trực tiếp từ Closing Hero Frame tập ${Math.max(1, epNum - 1)}.`] : []),
+      ...blueprint.continuityFacts,
+    ]),
+  );
+
+  const tunedHook =
+    prevCliffhanger && !blueprint.hookText.includes(`Tập ${epNum}`)
+      ? clampHookWords(
+          `Ngay sau tập ${Math.max(1, epNum - 1)}: ${blueprint.hookText}`,
+          existing.nextEpisodeTuning?.targetHookWordsMax ?? 12,
+        )
+      : blueprint.hookText;
+
+  return {
+    ...blueprint,
+    hookText: tunedHook,
+    beatTemplates: updatedTemplates,
+    worldStateSummary: prevCliffhanger
+      ? `${blueprint.worldStateSummary} (Nối trực tiếp từ cliffhanger: ${prevCliffhanger.slice(0, 120)})`
+      : blueprint.worldStateSummary,
+    continuityFacts: mergedContinuityFacts,
+  };
+}
+
+/**
+ * Derives a clean, jargon-free visual continuity bridge phrase (`exitPose -> entryPose`)
+ * so consecutive shots smoothly match physical blocking, gaze direction, and motion momentum.
+ */
+function buildExitToEntryPoseBridge(prevAction: string, prevCamera: CameraMovement): string {
+  const lower = prevAction.toLowerCase();
+  if (/turning|glancing|looking|eyes|gaze/.test(lower)) {
+    return 'continuing directly from the previous gaze direction and subtle head turn';
+  }
+  if (/stepping|walking|striding|advancing|moving|gliding/.test(lower)) {
+    return 'carrying forward the uninterrupted forward momentum and body posture from the previous beat';
+  }
+  if (/holding|gripping|placing|sliding|reaching|covering|catching/.test(lower)) {
+    return 'matching hand placement and natural posture smoothly from the previous frame';
+  }
+  if (/pausing|standing|freezing|resting|shielding/.test(lower)) {
+    return 'picking up smoothly from the held stillness and framing of the preceding moment';
+  }
+  if (prevCamera === 'dolly_in' || prevCamera === 'zoom_in') {
+    return 'evolving naturally from the tightened intimate posture of the previous shot';
+  }
+  return 'maintaining seamless physical posture and eye-line continuity from the preceding shot';
+}
+
 function synthesizeOfflinePlan(
   req: AutopilotPlanRequest,
   existing: ExistingSeriesContext | null,
   warning?: string,
 ): AutopilotPlanResponse {
-  const blueprint = buildGenreOfflineBlueprint(req, existing);
+  const isNextEp = req.mode === 'next_episode' && existing !== null;
+  const epNum = existing ? existing.nextEpisodeNumber : 1;
+  const blueprint = applyCrossGenreContinuationMemory(
+    buildGenreOfflineBlueprint(req, existing),
+    existing,
+    isNextEp,
+    epNum,
+  );
   const aspectRatio = existing?.aspectRatio ?? req.aspectRatio;
   const audioMode = req.audioMode ?? existing?.audioMode ?? 'voiceover_first';
   const caseId = req.caseId ?? existing?.caseId ?? 'C2';
-  const epNum = existing ? existing.nextEpisodeNumber : 1;
   const shotCount = Math.max(3, Math.min(8, req.shotCount));
   const durations = distributeShotDurations(req.durationSec, shotCount);
 
@@ -1274,11 +1416,17 @@ function synthesizeOfflinePlan(
           ? 'ingredients_to_video'
           : 'text_to_video';
 
+    // Chain exitPose -> entryPose smoothly across consecutive shots (P1-4)
+    const prevShot = i > 0 ? shots[i - 1] : null;
+    const chainedAction = prevShot
+      ? `${buildExitToEntryPoseBridge(prevShot.action, prevShot.cameraMovement)}, ${template.action}`
+      : template.action;
+
     const compiledPrompt = compileCleanFlowPrompt({
       aspectRatio,
       cameraMovement: safeCamera,
       subject: template.subject,
-      action: template.action,
+      action: chainedAction,
       environment: template.environment,
       lighting: template.lighting,
       styleToken: blueprint.styleToken,
@@ -1287,6 +1435,11 @@ function synthesizeOfflinePlan(
       centerSafeFraming: true,
     });
 
+    const startFramePath =
+      i === 0 && existing?.inheritedStateIn.finalFramePath
+        ? existing.inheritedStateIn.finalFramePath
+        : null;
+
     shots.push({
       shotCode,
       title:
@@ -1294,8 +1447,14 @@ function synthesizeOfflinePlan(
           ? template.title
           : `${template.title} (Nhịp ${i + 1})`,
       vietnameseNarration: template.vietnameseNarration,
+      subtitleText: template.vietnameseNarration,
+      transitionType: i === 0 || caseId === 'C6' ? 'cut' : 'fade',
+      branchRole:
+        caseId === 'C3' ? (productPlateLocked ? 'ugc_locked_body' : 'ugc_hooks') : 'main',
+      startFramePath,
+      endFramePath: null,
       subject: sanitizeFlowPrompt(template.subject).replace(/\.$/, ''),
-      action: sanitizeFlowPrompt(template.action).replace(/\.$/, ''),
+      action: sanitizeFlowPrompt(chainedAction).replace(/\.$/, ''),
       environment: sanitizeFlowPrompt(template.environment).replace(/\.$/, ''),
       cameraMovement: safeCamera,
       lighting: sanitizeFlowPrompt(template.lighting).replace(/\.$/, ''),
@@ -1315,21 +1474,31 @@ function synthesizeOfflinePlan(
     .filter((v, idx, arr) => v && arr.indexOf(v) === idx)
     .join(' ');
 
+  const prevCharByName = new Map(
+    (existing?.inheritedStateIn.characters ?? []).map((c) => [c.name.trim().toLowerCase(), c]),
+  );
   const stateOutDraft: EpisodeStateLedger = {
     episodeNumber: epNum,
     worldStateSummary: blueprint.worldStateSummary,
     characters: blueprint.characters
       .filter((c) => c.assetType === 'character')
-      .map((c) => ({
-        name: c.name,
-        location: blueprint.characters.find((x) => x.assetType === 'location')?.name ?? 'Bối cảnh chính',
-        wardrobe: c.wardrobeLock ?? 'Trang phục đã khóa trong Visual Bible',
-        physicalCondition: 'Ổn định',
-        emotionalArc: `Diễn biến tập ${epNum}: căng thẳng tăng dần`,
-        propsHeld: blueprint.characters
+      .map((c) => {
+        const inheritedChar = prevCharByName.get(c.name.trim().toLowerCase());
+        const currentProps = blueprint.characters
           .filter((x) => x.assetType === 'prop' || x.assetType === 'product_plate')
-          .map((x) => x.name),
-      })),
+          .map((x) => x.name);
+        return {
+          name: c.name,
+          location:
+            inheritedChar?.location ||
+            blueprint.characters.find((x) => x.assetType === 'location')?.name ||
+            'Bối cảnh chính',
+          wardrobe: c.wardrobeLock ?? inheritedChar?.wardrobe ?? 'Trang phục đã khóa trong Visual Bible',
+          physicalCondition: inheritedChar?.physicalCondition ?? 'Ổn định',
+          emotionalArc: `Diễn biến tập ${epNum}: căng thẳng tăng dần`,
+          propsHeld: Array.from(new Set([...(inheritedChar?.propsHeld ?? []), ...currentProps])),
+        };
+      }),
     activePlotThreads: [
       ...(existing?.inheritedStateIn.activePlotThreads ?? []),
       {
@@ -1561,10 +1730,41 @@ function normalizePlanPayload(
         );
       }
 
+      const transitionRaw = String(obj.transitionType ?? '').trim();
+      const transitionType: 'cut' | 'fade' | 'dissolve' =
+        transitionRaw === 'fade' || transitionRaw === 'dissolve' ? transitionRaw : 'cut';
+      const branchRaw = String(obj.branchRole ?? '').trim();
+      const branchRole: 'main' | 'ugc_hooks' | 'ugc_locked_body' =
+        branchRaw === 'ugc_hooks' || branchRaw === 'ugc_locked_body'
+          ? branchRaw
+          : caseId === 'C3'
+            ? productPlateLocked
+              ? 'ugc_locked_body'
+              : 'ugc_hooks'
+            : 'main';
+      const startFramePath =
+        typeof obj.startFramePath === 'string' && obj.startFramePath.trim()
+          ? obj.startFramePath.trim()
+          : idx === 0 && existing?.inheritedStateIn.finalFramePath
+            ? existing.inheritedStateIn.finalFramePath
+            : null;
+      const endFramePath =
+        typeof obj.endFramePath === 'string' && obj.endFramePath.trim()
+          ? obj.endFramePath.trim()
+          : null;
+
       return {
         shotCode,
         title,
         vietnameseNarration,
+        subtitleText:
+          typeof obj.subtitleText === 'string' && obj.subtitleText.trim()
+            ? obj.subtitleText.trim()
+            : vietnameseNarration,
+        transitionType,
+        branchRole,
+        startFramePath,
+        endFramePath,
         subject: sanitizeFlowPrompt(rawSubject).replace(/\.$/, '') || rawSubject,
         action: sanitizeFlowPrompt(rawAction).replace(/\.$/, '') || rawAction,
         environment: sanitizeFlowPrompt(rawEnv).replace(/\.$/, ''),
@@ -2427,7 +2627,9 @@ export interface CommitAutopilotOptions {
   runner?: WorkflowRunner;
 }
 
-function mapShotRowToDomain(row: Record<string, unknown>): Shot {
+function mapShotRowToDomain(row: Record<string, unknown>, artifactsDir?: string): Shot {
+  const startFramePath = row.start_frame_path ? String(row.start_frame_path) : null;
+  const endFramePath = row.end_frame_path ? String(row.end_frame_path) : null;
   return {
     id: String(row.id),
     sceneId: String(row.scene_id),
@@ -2442,8 +2644,14 @@ function mapShotRowToDomain(row: Record<string, unknown>): Shot {
     audioMode: String(row.audio_mode) as AudioMode,
     cameraMovement: String(row.camera_movement) as CameraMovement,
     referenceAssetIds: safeJson<string[]>(row.reference_asset_ids_json, []),
-    startFramePath: row.start_frame_path ? String(row.start_frame_path) : null,
-    endFramePath: row.end_frame_path ? String(row.end_frame_path) : null,
+    startFramePath,
+    endFramePath,
+    startFrameUrl: artifactsDir ? toArtifactUrlIfWithin(artifactsDir, startFramePath) : null,
+    endFrameUrl: artifactsDir ? toArtifactUrlIfWithin(artifactsDir, endFramePath) : null,
+    narrationVi: String(row.narration_vi ?? ''),
+    subtitleText: String(row.subtitle_text ?? ''),
+    transitionType: (String(row.transition_type ?? 'cut') as Shot['transitionType']) || 'cut',
+    branchRole: (String(row.branch_role ?? 'main') as Shot['branchRole']) || 'main',
     extendStepCount: Number(row.extend_step_count ?? 0),
     centerSafeFraming: Boolean(row.center_safe_framing ?? 1),
     productPlateLocked: Boolean(row.product_plate_locked ?? 0),
@@ -2614,17 +2822,18 @@ export async function commitAutopilotProject(
 
     if (existingBible) {
       bibleId = existingBible.id;
+      // Non-destructive update on `next_episode`: only update non-empty fields, never wipe locks
+      const nextStyle = sanitizeFlowPrompt(req.styleToken);
+      const nextLighting = sanitizeFlowPrompt(req.lightingLock);
+      const nextNeg = req.negativePromptGlobal.trim();
       db.prepare(
         `UPDATE visual_bibles
-         SET style_token = ?, lighting_lock = ?, negative_prompt_global = ?, updated_at = ?
+         SET style_token = CASE WHEN ? != '' THEN ? ELSE style_token END,
+             lighting_lock = CASE WHEN ? != '' THEN ? ELSE lighting_lock END,
+             negative_prompt_global = CASE WHEN ? != '' THEN ? ELSE negative_prompt_global END,
+             updated_at = ?
          WHERE id = ?`,
-      ).run(
-        sanitizeFlowPrompt(req.styleToken),
-        sanitizeFlowPrompt(req.lightingLock),
-        req.negativePromptGlobal,
-        now,
-        bibleId,
-      );
+      ).run(nextStyle, nextStyle, nextLighting, nextLighting, nextNeg, nextNeg, now, bibleId);
     } else {
       bibleId = `bible_${crypto.randomUUID().slice(0, 8)}`;
       db.prepare(
@@ -2644,7 +2853,7 @@ export async function commitAutopilotProject(
       );
     }
 
-    // 3. Create / update Bible Assets and promote validated draft images
+    // 3. Create / update Bible Assets non-destructively and promote validated draft images
     const insertAsset = db.prepare(
       `INSERT INTO bible_assets (
         id, bible_id, asset_type, name, role_tag, prompt_token,
@@ -2660,34 +2869,53 @@ export async function commitAutopilotProject(
         : undefined;
 
       const cleanPromptToken = sanitizeFlowPrompt(char.promptToken || char.imagePrompt || char.name);
-      const lockMeta = {
-        colorHexes: [],
-        wardrobeLock: char.wardrobeLock,
-        packagingLocked: char.assetType === 'product_plate',
-      };
 
       if (existingAsset) {
         const assetId = String(existingAsset.id);
         assetIdByTempKey[char.tempKey] = assetId;
         const promoted = promoteDraftImageIfValid(artifactsDir, bibleId, assetId, char.tempImagePath);
+        const prevMeta = safeJson<Record<string, unknown>>(existingAsset.lock_metadata_json, {
+          colorHexes: [],
+          packagingLocked: false,
+        });
+        const mergedMeta = {
+          ...prevMeta,
+          ...(char.wardrobeLock ? { wardrobeLock: char.wardrobeLock } : {}),
+          packagingLocked:
+            Boolean(prevMeta.packagingLocked) || char.assetType === 'product_plate',
+        };
+        const existingFp = String(existingAsset.file_path ?? '');
+        const existingPreview = String(existingAsset.preview_url ?? '');
+        const nextFp = promoted ? promoted.filePath : existingFp;
+        const nextPreview = promoted ? promoted.previewUrl : existingPreview;
+        const nextPromptToken =
+          req.mode === 'next_episode' && String(existingAsset.prompt_token ?? '').trim().length > 0 && !char.promptToken.trim()
+            ? String(existingAsset.prompt_token)
+            : cleanPromptToken;
+
         db.prepare(
           `UPDATE bible_assets
            SET name = ?, role_tag = ?, prompt_token = ?, lock_metadata_json = ?,
-               file_path = COALESCE(?, file_path), preview_url = COALESCE(?, preview_url)
+               file_path = ?, preview_url = ?
            WHERE id = ?`,
         ).run(
-          char.name.trim(),
-          char.roleTag.trim(),
-          cleanPromptToken,
-          JSON.stringify(lockMeta),
-          promoted ? promoted.filePath : null,
-          promoted ? promoted.previewUrl : null,
+          char.name.trim() || String(existingAsset.name ?? ''),
+          char.roleTag.trim() || String(existingAsset.role_tag ?? ''),
+          nextPromptToken,
+          JSON.stringify(mergedMeta),
+          nextFp,
+          nextPreview,
           assetId,
         );
       } else {
         const assetId = `asset_${crypto.randomUUID().slice(0, 8)}`;
         assetIdByTempKey[char.tempKey] = assetId;
         const promoted = promoteDraftImageIfValid(artifactsDir, bibleId, assetId, char.tempImagePath);
+        const lockMeta = {
+          colorHexes: [],
+          wardrobeLock: char.wardrobeLock,
+          packagingLocked: char.assetType === 'product_plate',
+        };
         insertAsset.run(
           assetId,
           bibleId,
@@ -2843,11 +3071,20 @@ export async function commitAutopilotProject(
       `INSERT INTO shots (
         id, scene_id, episode_id, shot_code, shot_index, operation_mode, model_id,
         aspect_ratio, resolution, duration_sec, audio_mode, camera_movement,
-        reference_asset_ids_json, start_frame_path, end_frame_path, extend_step_count,
-        center_safe_framing, product_plate_locked, prompt_dna_json, status,
+        reference_asset_ids_json, start_frame_path, end_frame_path,
+        narration_vi, subtitle_text, transition_type, branch_role,
+        extend_step_count, center_safe_framing, product_plate_locked, prompt_dna_json, status,
         selected_take_id, estimated_cost_usd, created_at
-      ) VALUES (?, ?, ?, ?, ?, ?, 'google-flow-ui-manual', ?, '720p', ?, ?, ?, ?, NULL, NULL, 0, 1, ?, ?, 'awaiting_flow_bridge', NULL, 0.35, ?)`,
+      ) VALUES (?, ?, ?, ?, ?, ?, 'google-flow-ui-manual', ?, '720p', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, 1, ?, ?, 'awaiting_flow_bridge', NULL, 0.35, ?)`,
     );
+
+    // Resolve Episode N's Closing Hero Frame for Shot 1 `start_frame_path` chaining (P0-4)
+    const inheritedFinalFramePath =
+      stateIn.finalFramePath &&
+      fs.existsSync(stateIn.finalFramePath) &&
+      toArtifactUrlIfWithin(artifactsDir, stateIn.finalFramePath)
+        ? stateIn.finalFramePath
+        : null;
 
     req.shots.forEach((s, idx) => {
       const shotId = `shot_${crypto.randomUUID().slice(0, 10)}`;
@@ -2904,6 +3141,28 @@ export async function commitAutopilotProject(
         compiledAt: now,
       };
 
+      const explicitStartFrame =
+        s.startFramePath &&
+        fs.existsSync(s.startFramePath) &&
+        toArtifactUrlIfWithin(artifactsDir, s.startFramePath)
+          ? s.startFramePath
+          : null;
+      const resolvedStartFramePath =
+        explicitStartFrame ?? (idx === 0 ? inheritedFinalFramePath : null);
+      const resolvedEndFramePath =
+        s.endFramePath &&
+        fs.existsSync(s.endFramePath) &&
+        toArtifactUrlIfWithin(artifactsDir, s.endFramePath)
+          ? s.endFramePath
+          : null;
+
+      const narrationVi = (s.vietnameseNarration ?? '').trim();
+      const subtitleText = (s.subtitleText ?? narrationVi).trim();
+      const transitionType = s.transitionType ?? 'cut';
+      const branchRole =
+        s.branchRole ??
+        (req.caseId === 'C3' ? (productPlateLocked ? 'ugc_locked_body' : 'ugc_hooks') : 'main');
+
       insertShot.run(
         shotId,
         sceneId,
@@ -2916,6 +3175,12 @@ export async function commitAutopilotProject(
         s.audioMode,
         safeCamera,
         JSON.stringify(mappedRefIds),
+        resolvedStartFramePath,
+        resolvedEndFramePath,
+        narrationVi,
+        subtitleText,
+        transitionType,
+        branchRole,
         productPlateLocked ? 1 : 0,
         JSON.stringify(promptDna),
         now,
@@ -2996,7 +3261,7 @@ export async function commitAutopilotProject(
   const shotRows = db
     .prepare('SELECT * FROM shots WHERE episode_id = ? ORDER BY shot_index ASC')
     .all(episodeId) as Array<Record<string, unknown>>;
-  const committedShots = shotRows.map(mapShotRowToDomain);
+  const committedShots = shotRows.map((row) => mapShotRowToDomain(row, artifactsDir));
 
   recordAiAssistLog(db, {
     feature: 'autopilot_commit',

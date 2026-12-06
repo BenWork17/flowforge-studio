@@ -1,12 +1,15 @@
 import type { RunSseEvent } from '@shared/index';
 
-export type SseListener = (event: RunSseEvent) => void;
+export type SseListener = (event: RunSseEvent) => unknown;
 
 export interface BridgeSseEvent {
   type:
     | 'queue_snapshot'
     | 'queue_updated'
     | 'take_ingested'
+    | 'take_updated'
+    | 'take_audited'
+    | 'shot_retake_armed'
     | 'take_undone'
     | 'take_reassigned'
     | 'take_approved'
@@ -19,11 +22,12 @@ export interface BridgeSseEvent {
   timestamp: string;
 }
 
-export type BridgeSseListener = (event: BridgeSseEvent) => void;
+export type BridgeSseListener = (event: BridgeSseEvent) => unknown;
 
 /**
  * In-memory pub/sub hub streaming live workflow run events AND
- * Chrome MV3 Side-Panel bridge queue events over Hono SSE.
+ * Chrome MV3 Side-Panel / localhost Web-UI bridge queue events over Hono SSE.
+ * Dead subscribers (throwing or rejecting writeSSE) are evicted cleanly.
  */
 export class RunSseHub {
   private readonly listeners = new Map<string, Set<SseListener>>();
@@ -46,19 +50,33 @@ export class RunSseHub {
     };
   }
 
+  private evictRunListener(runId: string, listener: SseListener): void {
+    const current = this.listeners.get(runId);
+    if (!current) return;
+    current.delete(listener);
+    if (current.size === 0) {
+      this.listeners.delete(runId);
+    }
+  }
+
   publish(runId: string, event: RunSseEvent): void {
     const set = this.listeners.get(runId);
     if (set && set.size > 0) {
-      for (const listener of set) {
+      for (const listener of [...set]) {
         try {
-          listener(event);
+          const maybePromise = listener(event);
+          if (maybePromise && typeof (maybePromise as Promise<unknown>).catch === 'function') {
+            (maybePromise as Promise<unknown>).catch(() => {
+              this.evictRunListener(runId, listener);
+            });
+          }
         } catch {
-          // Never allow a single disconnected client listener to break engine execution
+          this.evictRunListener(runId, listener);
         }
       }
     }
 
-    // Automatically broadcast run pause / status / completion to Extension Side-Panel stream!
+    // Automatically broadcast run pause / status / completion to Bridge & Extension Side-Panel streams!
     if (
       event.type === 'node_paused_human' ||
       event.type === 'run_completed' ||
@@ -82,11 +100,16 @@ export class RunSseHub {
   }
 
   publishBridge(event: BridgeSseEvent): void {
-    for (const listener of this.bridgeListeners) {
+    for (const listener of [...this.bridgeListeners]) {
       try {
-        listener(event);
+        const maybePromise = listener(event);
+        if (maybePromise && typeof (maybePromise as Promise<unknown>).catch === 'function') {
+          (maybePromise as Promise<unknown>).catch(() => {
+            this.bridgeListeners.delete(listener);
+          });
+        }
       } catch {
-        // Ignore disconnected listeners
+        this.bridgeListeners.delete(listener);
       }
     }
   }
