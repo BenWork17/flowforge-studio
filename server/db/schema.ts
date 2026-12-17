@@ -1,7 +1,7 @@
 import type { DatabaseSync } from 'node:sqlite';
 
 /**
- * Initializes all 16 relational tables for FlowForge Studio on built-in `node:sqlite`.
+ * Initializes all 17 relational tables for FlowForge Studio on built-in `node:sqlite`.
  *
  * Key architecture guarantees:
  * - `batch_runs` + `workflow_runs.batch_run_id` support multi-episode batch fan-out.
@@ -308,6 +308,25 @@ export function initializeSchema(db: DatabaseSync): void {
       resumed_at TEXT
     );
 
+    CREATE TABLE IF NOT EXISTS explainer_projects (
+      id TEXT PRIMARY KEY,
+      title TEXT NOT NULL,
+      topic TEXT NOT NULL DEFAULT '',
+      style_preset_id TEXT NOT NULL DEFAULT 'vox_editorial',
+      aspect_ratio TEXT NOT NULL DEFAULT '16:9',
+      fps INTEGER NOT NULL DEFAULT 60,
+      resolution_tier TEXT NOT NULL DEFAULT '1080p',
+      scenes_json TEXT NOT NULL DEFAULT '[]',
+      audio_config_json TEXT NOT NULL DEFAULT '{}',
+      output_video_path TEXT,
+      burned_video_path TEXT,
+      srt_path TEXT,
+      ass_path TEXT,
+      metrics_json TEXT,
+      created_at TEXT NOT NULL,
+      updated_at TEXT NOT NULL
+    );
+
     CREATE INDEX IF NOT EXISTS idx_series_channel ON series(channel_id);
     CREATE INDEX IF NOT EXISTS idx_episodes_series ON episodes(series_id, episode_number);
     CREATE INDEX IF NOT EXISTS idx_shots_episode ON shots(episode_id, shot_index);
@@ -318,6 +337,7 @@ export function initializeSchema(db: DatabaseSync): void {
     CREATE INDEX IF NOT EXISTS idx_dist_episode ON distribution_jobs(episode_id, platform);
     CREATE INDEX IF NOT EXISTS idx_ai_logs_created ON ai_assist_logs(created_at DESC);
     CREATE INDEX IF NOT EXISTS idx_n8n_callbacks_run ON n8n_bridge_callbacks(run_id, status);
+    CREATE INDEX IF NOT EXISTS idx_explainer_projects_updated ON explainer_projects(updated_at DESC);
   `);
 
   ensureSchemaMigrations(db);

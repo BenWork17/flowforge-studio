@@ -1,8 +1,16 @@
-import { execFile } from 'node:child_process';
+import { execFile, spawn } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
 import { promisify } from 'node:util';
-import type { AspectRatio, FfprobeMetrics, SubtitlePreset } from '@shared/index';
+import {
+  getExplainerStylePreset,
+  type AspectRatio,
+  type ExplainerProject,
+  type ExplainerScene,
+  type ExplainerStylePreset,
+  type FfprobeMetrics,
+  type SubtitlePreset,
+} from '@shared/index';
 
 const execFileAsync = promisify(execFile);
 
@@ -1015,6 +1023,7 @@ export interface RenderMasterNleOptions {
   outputBurnedPath?: string | null;
   aspectRatio: AspectRatio;
   resolutionTier: '360p' | '720p' | '1080p';
+  targetFps?: 24 | 30 | 60;
   crossfadeSec?: number;
   voiceoverPath?: string | null;
   bgmPath?: string | null;
@@ -1060,6 +1069,8 @@ export async function renderMasterNle(
   }
 
   const { width, height } = resolveDimensions(opts.aspectRatio, opts.resolutionTier);
+  const targetFps: 24 | 30 | 60 =
+    opts.targetFps === 60 || opts.targetFps === 30 ? opts.targetFps : 24;
   const preset = opts.resolutionTier === '360p' ? 'fast' : 'medium';
   const crf = opts.resolutionTier === '360p' ? '23' : '19';
 
@@ -1105,7 +1116,7 @@ export async function renderMasterNle(
     const c = probedClips[i]!;
     args.push('-i', c.path);
     filterParts.push(
-      `[${i}:v]trim=start=${c.trimStart.toFixed(3)}:duration=${c.trimmedDur.toFixed(3)},setpts=PTS-STARTPTS,scale=${width}:${height}:force_original_aspect_ratio=decrease,pad=${width}:${height}:(ow-iw)/2:(oh-ih)/2:color=black,fps=24,setsar=1,format=yuv420p[v${i}]`,
+      `[${i}:v]trim=start=${c.trimStart.toFixed(3)}:duration=${c.trimmedDur.toFixed(3)},setpts=PTS-STARTPTS,scale=${width}:${height}:force_original_aspect_ratio=decrease,pad=${width}:${height}:(ow-iw)/2:(oh-ih)/2:color=black,fps=${targetFps},setsar=1,format=yuv420p[v${i}]`,
     );
     if (c.hasAudio) {
       filterParts.push(
@@ -1242,6 +1253,8 @@ export async function renderMasterNle(
     crf,
     '-pix_fmt',
     'yuv420p',
+    '-r',
+    String(targetFps),
     '-c:a',
     'aac',
     '-b:a',
@@ -1281,6 +1294,8 @@ export async function renderMasterNle(
       crf,
       '-pix_fmt',
       'yuv420p',
+      '-r',
+      String(targetFps),
       '-c:a',
       'copy',
       '-movflags',
@@ -1557,4 +1572,591 @@ export async function swapAudioTrack(opts: {
   await runBinary('ffmpeg', args, 45_000);
   const metrics = await probeMedia(opts.outPath);
   return { outputPath: opts.outPath, metrics, ffmpegArgs: args };
+}
+
+// ============================================================================
+// 8. 60fps Code Explainer Engine: MJPEG Pipe Encoder, WebM CFR Transcode,
+//    and Deterministic Server-Side FFmpeg Preview Renderer
+// ============================================================================
+
+function ensureEvenDimension(value: number, fallback: number): number {
+  const safe = Number.isFinite(value) && value >= 128 ? Math.round(value) : fallback;
+  return safe % 2 === 0 ? safe : safe + 1;
+}
+
+function toFfmpegHexColor(hex: string | undefined, fallback = '0x0f172a'): string {
+  if (!hex) return fallback;
+  const cleaned = hex.trim().replace(/^#/, '').replace(/^0x/i, '');
+  if (/^[0-9a-fA-F]{6}$/.test(cleaned)) {
+    return `0x${cleaned}`;
+  }
+  return fallback;
+}
+
+export interface MjpegPipeEncoderOptions {
+  outputPath: string;
+  width: number;
+  height: number;
+  fps: 30 | 60;
+  crf?: number;
+  preset?: 'ultrafast' | 'veryfast' | 'fast' | 'medium';
+}
+
+export interface MjpegPipeEncoderHandle {
+  outputPath: string;
+  width: number;
+  height: number;
+  fps: 30 | 60;
+  writeChunk(buf: Buffer): Promise<void>;
+  finish(): Promise<{ outputPath: string; stderrTail: string }>;
+  abort(): void;
+  getBytesWritten(): number;
+  isClosed(): boolean;
+}
+
+/**
+ * Spawns local FFmpeg reading concatenated MJPEG (`image2pipe`) frames from `stdin`
+ * and encoding a constant-frame-rate (`30` or `60` fps) H.264 `yuv420p` MP4 with stereo AAC silence bed.
+ * Handles backpressure cleanly via `stdin.write()` + `drain` without accumulating frames in RAM.
+ */
+export function createMjpegPipeEncoder(opts: MjpegPipeEncoderOptions): MjpegPipeEncoderHandle {
+  fs.mkdirSync(path.dirname(opts.outputPath), { recursive: true });
+  const width = ensureEvenDimension(opts.width, 1280);
+  const height = ensureEvenDimension(opts.height, 720);
+  const fps: 30 | 60 = opts.fps === 30 ? 30 : 60;
+  const crf =
+    typeof opts.crf === 'number' && Number.isFinite(opts.crf)
+      ? Math.max(12, Math.min(30, Math.round(opts.crf)))
+      : 18;
+  const preset = opts.preset ?? 'medium';
+
+  const args = [
+    '-y',
+    '-f',
+    'image2pipe',
+    '-vcodec',
+    'mjpeg',
+    '-framerate',
+    String(fps),
+    '-i',
+    'pipe:0',
+    '-f',
+    'lavfi',
+    '-i',
+    'anullsrc=r=44100:cl=stereo',
+    '-shortest',
+    '-vf',
+    `scale=${width}:${height}:force_original_aspect_ratio=decrease,pad=${width}:${height}:(ow-iw)/2:(oh-ih)/2:color=black,setsar=1,format=yuv420p`,
+    '-c:v',
+    'libx264',
+    '-preset',
+    preset,
+    '-crf',
+    String(crf),
+    '-pix_fmt',
+    'yuv420p',
+    '-r',
+    String(fps),
+    '-c:a',
+    'aac',
+    '-b:a',
+    '192k',
+    '-movflags',
+    '+faststart',
+    opts.outputPath,
+  ];
+
+  const child = spawn('ffmpeg', args, {
+    windowsHide: true,
+    stdio: ['pipe', 'ignore', 'pipe'],
+  });
+
+  let stderrBuffer = '';
+  let closed = false;
+  let aborted = false;
+  let bytesWritten = 0;
+  let spawnError: Error | null = null;
+  let exitCode: number | null = null;
+  let exitSignal: NodeJS.Signals | null = null;
+
+  child.stderr.on('data', (chunk: Buffer) => {
+    stderrBuffer += chunk.toString('utf-8');
+    if (stderrBuffer.length > 12_000) {
+      stderrBuffer = stderrBuffer.slice(-8_000);
+    }
+  });
+
+  // Prevent unhandled EPIPE error crashes if FFmpeg exits early on malformed input
+  child.stdin.on('error', (err: NodeJS.ErrnoException) => {
+    if (!aborted && err.code !== 'EPIPE' && err.code !== 'ERR_STREAM_DESTROYED') {
+      spawnError = err;
+    }
+  });
+
+  const exitPromise = new Promise<{ code: number | null; signal: NodeJS.Signals | null }>(
+    (resolve) => {
+      child.once('error', (err) => {
+        spawnError = err;
+        closed = true;
+        resolve({ code: -1, signal: null });
+      });
+      child.once('close', (code, signal) => {
+        exitCode = code;
+        exitSignal = signal;
+        closed = true;
+        resolve({ code, signal });
+      });
+    },
+  );
+
+  const writeChunk = async (buf: Buffer): Promise<void> => {
+    if (aborted) {
+      throw new Error('FFmpeg MJPEG pipe encoder was aborted.');
+    }
+    if (spawnError) {
+      throw new Error(`FFmpeg pipe error: ${spawnError.message}`);
+    }
+    if (closed || child.stdin.destroyed || child.stdin.writableEnded) {
+      throw new Error(
+        `FFmpeg MJPEG pipe is already closed (code=${exitCode ?? 'unknown'}): ${stderrBuffer.slice(-400)}`,
+      );
+    }
+    if (buf.length === 0) return;
+
+    bytesWritten += buf.length;
+    const canContinue = child.stdin.write(buf);
+    if (canContinue) return;
+
+    await new Promise<void>((resolve, reject) => {
+      const cleanup = () => {
+        child.stdin.off('drain', onDrain);
+        child.stdin.off('error', onErr);
+        child.off('close', onClose);
+      };
+      const onDrain = () => {
+        cleanup();
+        resolve();
+      };
+      const onErr = (err: Error) => {
+        cleanup();
+        reject(new Error(`FFmpeg stdin write failed: ${err.message}`));
+      };
+      const onClose = () => {
+        cleanup();
+        if (aborted) {
+          reject(new Error('FFmpeg MJPEG pipe aborted during drain.'));
+        } else {
+          reject(
+            new Error(
+              `FFmpeg exited prematurely during frame stream (code=${exitCode ?? 'unknown'}): ${stderrBuffer.slice(-400)}`,
+            ),
+          );
+        }
+      };
+      child.stdin.once('drain', onDrain);
+      child.stdin.once('error', onErr);
+      child.once('close', onClose);
+    });
+  };
+
+  const finish = async (): Promise<{ outputPath: string; stderrTail: string }> => {
+    if (aborted) {
+      throw new Error('Cannot finish an aborted FFmpeg MJPEG pipe session.');
+    }
+    if (!child.stdin.destroyed && !child.stdin.writableEnded) {
+      child.stdin.end();
+    }
+    const { code, signal } = await exitPromise;
+    if (spawnError) {
+      throw new Error(`FFmpeg pipe spawn error: ${spawnError.message}`);
+    }
+    if (code !== 0) {
+      throw new Error(
+        `FFmpeg MJPEG pipe exited with code ${code ?? 'null'} (signal=${signal ?? 'none'}): ${stderrBuffer.slice(-600)}`,
+      );
+    }
+    if (!fs.existsSync(opts.outputPath) || fs.statSync(opts.outputPath).size === 0) {
+      throw new Error('FFmpeg MJPEG pipe finished without writing a valid MP4 output.');
+    }
+    return {
+      outputPath: opts.outputPath,
+      stderrTail: stderrBuffer.slice(-1000),
+    };
+  };
+
+  const abort = (): void => {
+    if (aborted) return;
+    aborted = true;
+    closed = true;
+    try {
+      if (!child.stdin.destroyed) {
+        child.stdin.destroy();
+      }
+    } catch {
+      // ignore
+    }
+    try {
+      if (child.exitCode === null && !child.killed) {
+        child.kill('SIGTERM');
+        setTimeout(() => {
+          try {
+            if (child.exitCode === null && !child.killed) {
+              child.kill('SIGKILL');
+            }
+          } catch {
+            // ignore
+          }
+        }, 1500).unref();
+      }
+    } catch {
+      // ignore
+    }
+    try {
+      if (fs.existsSync(opts.outputPath)) {
+        fs.rmSync(opts.outputPath, { force: true });
+      }
+    } catch {
+      // ignore transient Windows file lock
+    }
+  };
+
+  return {
+    outputPath: opts.outputPath,
+    width,
+    height,
+    fps,
+    writeChunk,
+    finish,
+    abort,
+    getBytesWritten: () => bytesWritten,
+    isClosed: () => closed || aborted,
+  };
+}
+
+export interface TranscodeWebmToCfrMp4Options {
+  inputPath: string;
+  outputPath: string;
+  width: number;
+  height: number;
+  fps: 30 | 60;
+}
+
+/**
+ * Transcodes a browser MediaRecorder WebM capture into a strict constant-frame-rate
+ * H.264 `yuv420p` + AAC stereo MP4 using local FFmpeg (`windowsHide: true`).
+ */
+export async function transcodeWebmToCfrMp4(
+  opts: TranscodeWebmToCfrMp4Options,
+): Promise<{ outputPath: string; metrics: FfprobeMetrics; ffmpegArgs: string[] }> {
+  if (!opts.inputPath || !fs.existsSync(opts.inputPath)) {
+    throw new Error(`Input WebM file not found: "${opts.inputPath}"`);
+  }
+  fs.mkdirSync(path.dirname(opts.outputPath), { recursive: true });
+
+  const width = ensureEvenDimension(opts.width, 1280);
+  const height = ensureEvenDimension(opts.height, 720);
+  const fps: 30 | 60 = opts.fps === 30 ? 30 : 60;
+
+  let hasInputAudio = false;
+  try {
+    const probed = await probeMedia(opts.inputPath);
+    hasInputAudio = probed.hasAudio;
+  } catch {
+    hasInputAudio = false;
+  }
+
+  const vf = `scale=${width}:${height}:force_original_aspect_ratio=decrease,pad=${width}:${height}:(ow-iw)/2:(oh-ih)/2:color=black,fps=${fps},setsar=1,format=yuv420p`;
+
+  const args: string[] = ['-y', '-i', opts.inputPath];
+  if (hasInputAudio) {
+    args.push(
+      '-vf',
+      vf,
+      '-map',
+      '0:v:0',
+      '-map',
+      '0:a:0',
+      '-c:v',
+      'libx264',
+      '-preset',
+      'medium',
+      '-crf',
+      '18',
+      '-pix_fmt',
+      'yuv420p',
+      '-r',
+      String(fps),
+      '-c:a',
+      'aac',
+      '-b:a',
+      '192k',
+      '-ar',
+      '44100',
+      '-movflags',
+      '+faststart',
+      opts.outputPath,
+    );
+  } else {
+    args.push(
+      '-f',
+      'lavfi',
+      '-i',
+      'anullsrc=r=44100:cl=stereo',
+      '-vf',
+      vf,
+      '-map',
+      '0:v:0',
+      '-map',
+      '1:a:0',
+      '-shortest',
+      '-c:v',
+      'libx264',
+      '-preset',
+      'medium',
+      '-crf',
+      '18',
+      '-pix_fmt',
+      'yuv420p',
+      '-r',
+      String(fps),
+      '-c:a',
+      'aac',
+      '-b:a',
+      '192k',
+      '-ar',
+      '44100',
+      '-movflags',
+      '+faststart',
+      opts.outputPath,
+    );
+  }
+
+  await runBinary('ffmpeg', args, 180_000);
+  const metrics = await probeMedia(opts.outputPath);
+  return {
+    outputPath: opts.outputPath,
+    metrics,
+    ffmpegArgs: args,
+  };
+}
+
+/**
+ * Burns a UTF-8 Vietnamese `.ass` subtitle file onto an existing MP4 while preserving exact CFR FPS.
+ */
+export async function burnAssSubtitlesCfr(opts: {
+  inputPath: string;
+  outputPath: string;
+  assPath: string;
+  fps: 24 | 30 | 60;
+  preset?: 'veryfast' | 'fast' | 'medium';
+  crf?: number;
+}): Promise<{ outputPath: string; metrics: FfprobeMetrics; ffmpegArgs: string[] }> {
+  fs.mkdirSync(path.dirname(opts.outputPath), { recursive: true });
+  const escAss = escapeAssFilterPath(opts.assPath);
+  const assFilter =
+    process.platform === 'win32'
+      ? `ass=filename='${escAss}':fontsdir='C\\:/Windows/Fonts'`
+      : `ass=filename='${escAss}'`;
+
+  const args = [
+    '-y',
+    '-i',
+    opts.inputPath,
+    '-vf',
+    assFilter,
+    '-c:v',
+    'libx264',
+    '-preset',
+    opts.preset ?? 'fast',
+    '-crf',
+    String(opts.crf ?? 19),
+    '-pix_fmt',
+    'yuv420p',
+    '-r',
+    String(opts.fps),
+    '-c:a',
+    'copy',
+    '-movflags',
+    '+faststart',
+    opts.outputPath,
+  ];
+
+  await runBinary('ffmpeg', args, 180_000);
+  const metrics = await probeMedia(opts.outputPath);
+  return {
+    outputPath: opts.outputPath,
+    metrics,
+    ffmpegArgs: args,
+  };
+}
+
+export interface RenderExplainerServerFallbackOptions {
+  project?: Pick<ExplainerProject, 'title' | 'stylePresetId' | 'scenes'>;
+  scenes?: ExplainerScene[];
+  stylePreset?: ExplainerStylePreset;
+  outputPath: string;
+  width: number;
+  height: number;
+  fps: 30 | 60;
+  assPath?: string | null;
+}
+
+/**
+ * Deterministic server-side 30/60fps Code Explainer fallback renderer using local FFmpeg
+ * `lavfi` cards + editorial frame accents + optional UTF-8 Vietnamese `libass` subtitle burn-in.
+ * Enables headless API rendering and real 60fps MP4 verification with zero browser dependency.
+ */
+export async function renderExplainerServerFallback(
+  opts: RenderExplainerServerFallbackOptions,
+): Promise<{ outputPath: string; metrics: FfprobeMetrics; ffmpegArgs: string[] }> {
+  fs.mkdirSync(path.dirname(opts.outputPath), { recursive: true });
+
+  const width = ensureEvenDimension(opts.width, 1280);
+  const height = ensureEvenDimension(opts.height, 720);
+  const fps: 30 | 60 = opts.fps === 30 ? 30 : 60;
+  const style =
+    opts.stylePreset ?? getExplainerStylePreset(opts.project?.stylePresetId ?? 'vox_editorial');
+  const rawScenes = opts.scenes ?? opts.project?.scenes ?? [];
+  const effectiveScenes =
+    rawScenes.length > 0
+      ? rawScenes
+      : [
+          {
+            id: 'fallback_1',
+            index: 0,
+            templateId: 'hook_kinetic' as const,
+            title: opts.project?.title || 'FlowForge Explainer 60fps',
+            subtitle: 'Code-Rendered Motion Graphics',
+            eyebrow: style.name,
+            bullets: [],
+            narrationVi: '',
+            durationSec: 3,
+            transition: 'fade' as const,
+            seed: 1001,
+            data: {},
+          },
+        ];
+
+  const bgHex = toFfmpegHexColor(style.palette.bg, '0x0f172a');
+  const surfaceHex = toFfmpegHexColor(style.palette.surface, '0x1e293b');
+  const inkHex = toFfmpegHexColor(style.palette.ink, '0xf8fafc');
+  const accentHex = toFfmpegHexColor(style.palette.accent, '0xff5a1f');
+  const accent2Hex = toFfmpegHexColor(style.palette.accent2, '0x38bdf8');
+  const fontPrefix = resolveDrawtextFontPrefix();
+
+  const marginX = Math.round(width * 0.06);
+  const marginY = Math.round(height * 0.08);
+  const cardW = width - marginX * 2;
+  const cardH = height - marginY * 2;
+  const titleSize = Math.max(24, Math.round(Math.min(width, height) * 0.052));
+  const eyebrowSize = Math.max(16, Math.round(Math.min(width, height) * 0.028));
+  const subSize = Math.max(18, Math.round(Math.min(width, height) * 0.032));
+
+  const args: string[] = ['-y'];
+  const filterParts: string[] = [];
+  const concatPins: string[] = [];
+  let totalDur = 0;
+
+  for (let i = 0; i < effectiveScenes.length; i++) {
+    const sc = effectiveScenes[i]!;
+    const dur = Math.max(1.0, Math.min(15.0, Number(sc.durationSec) || 4));
+    totalDur += dur;
+
+    const sceneAccent = toFfmpegHexColor(sc.accentColor, i % 2 === 0 ? accentHex : accent2Hex);
+    args.push('-f', 'lavfi', '-i', `color=c=${bgHex}:s=${width}x${height}:r=${fps}:d=${dur.toFixed(3)}`);
+
+    const progressW = Math.max(24, Math.round((cardW * (i + 1)) / effectiveScenes.length));
+    const ops: string[] = [
+      // Outer editorial surface card
+      `drawbox=x=${marginX}:y=${marginY}:w=${cardW}:h=${cardH}:color=${surfaceHex}@0.92:t=fill`,
+      // Thin accent border
+      `drawbox=x=${marginX}:y=${marginY}:w=${cardW}:h=${cardH}:color=${sceneAccent}@0.75:t=3`,
+      // Top accent header bar
+      `drawbox=x=${marginX}:y=${marginY}:w=${cardW}:h=10:color=${sceneAccent}@1.0:t=fill`,
+      // Bottom scene progress bar
+      `drawbox=x=${marginX}:y=${height - marginY - 12}:w=${progressW}:h=8:color=${accent2Hex}@0.95:t=fill`,
+    ];
+
+    if (fontPrefix) {
+      const eyebrow = escapeDrawtext(
+        sc.eyebrow || `SCENE ${i + 1}/${effectiveScenes.length} - ${sc.templateId.toUpperCase()}`,
+      );
+      const title = escapeDrawtext(sc.title || `Scene ${i + 1}`);
+      const sub = escapeDrawtext(
+        sc.metricValue
+          ? `${sc.metricLabel ? `${sc.metricLabel}: ` : ''}${sc.metricValue}`
+          : sc.subtitle || style.name,
+      );
+      ops.push(
+        `drawtext=${fontPrefix}text='${eyebrow}':fontcolor=${sceneAccent}:fontsize=${eyebrowSize}:x=${marginX + 36}:y=${marginY + 46}`,
+        `drawtext=${fontPrefix}text='${title}':fontcolor=${inkHex}:fontsize=${titleSize}:x=${marginX + 36}:y=${Math.round(height * 0.36)}`,
+        `drawtext=${fontPrefix}text='${sub}':fontcolor=${accent2Hex}:fontsize=${subSize}:x=${marginX + 36}:y=${Math.round(height * 0.36) + titleSize + 28}`,
+      );
+    }
+
+    filterParts.push(`[${i}:v]${ops.join(',')}[v${i}]`);
+    concatPins.push(`[v${i}]`);
+  }
+
+  const safeTotalDur = Math.max(1.0, Math.round(totalDur * 1000) / 1000);
+  const hasAss = Boolean(opts.assPath && fs.existsSync(opts.assPath));
+
+  if (effectiveScenes.length === 1) {
+    filterParts.push(`[v0]fps=${fps},setsar=1,format=yuv420p[vcat]`);
+  } else {
+    filterParts.push(
+      `${concatPins.join('')}concat=n=${effectiveScenes.length}:v=1:a=0,fps=${fps},setsar=1,format=yuv420p[vcat]`,
+    );
+  }
+
+  if (hasAss && opts.assPath) {
+    const escAss = escapeAssFilterPath(opts.assPath);
+    const assFilter =
+      process.platform === 'win32'
+        ? `ass=filename='${escAss}':fontsdir='C\\:/Windows/Fonts'`
+        : `ass=filename='${escAss}'`;
+    filterParts.push(`[vcat]${assFilter}[vout]`);
+  } else {
+    filterParts.push('[vcat]null[vout]');
+  }
+
+  filterParts.push(
+    `anullsrc=r=44100:cl=stereo:d=${safeTotalDur.toFixed(3)},aformat=sample_fmts=fltp:sample_rates=44100:channel_layouts=stereo[aout]`,
+  );
+
+  args.push(
+    '-filter_complex',
+    filterParts.join(';'),
+    '-map',
+    '[vout]',
+    '-map',
+    '[aout]',
+    '-c:v',
+    'libx264',
+    '-preset',
+    'veryfast',
+    '-crf',
+    '19',
+    '-pix_fmt',
+    'yuv420p',
+    '-r',
+    String(fps),
+    '-c:a',
+    'aac',
+    '-b:a',
+    '192k',
+    '-ar',
+    '44100',
+    '-movflags',
+    '+faststart',
+    opts.outputPath,
+  );
+
+  await runBinary('ffmpeg', args, 180_000);
+  const metrics = await probeMedia(opts.outputPath);
+  return {
+    outputPath: opts.outputPath,
+    metrics,
+    ffmpegArgs: args,
+  };
 }

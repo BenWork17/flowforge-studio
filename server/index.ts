@@ -17,6 +17,7 @@ import { createBridgeRoutes } from './routes/bridge';
 import { createCasesRoutes } from './routes/cases';
 import { createChannelSeriesEpisodeRoutes } from './routes/channels';
 import { createDistributionRoutes } from './routes/distribution';
+import { createExplainerRoutes } from './routes/explainer';
 import { createRunsRoutes } from './routes/runs';
 import { createHealthAndSettingsRoutes } from './routes/settings';
 import { createWorkflowRoutes } from './routes/workflows';
@@ -70,6 +71,7 @@ export function createApp(options?: CreateAppOptions): Hono {
   app.route('/api/workflows', createWorkflowRoutes(db));
   app.route('/api/runs', createRunsRoutes(db, runner, sseHub, dataDir));
   app.route('/api/bridge', createBridgeRoutes(db, dataDir, runner, sseHub));
+  app.route('/api/explainer', createExplainerRoutes(db, sseHub, dataDir));
   app.route('/api/distribution', createDistributionRoutes(db, dataDir));
   app.route('/api/artifacts', artifactsApp);
   app.route('/api/media', artifactsApp);
