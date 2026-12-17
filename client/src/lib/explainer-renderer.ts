@@ -3241,23 +3241,22 @@ export function runExplainerReadcheck(project: ExplainerProject): ExplainerReadc
 // Deterministic 60fps MP4 Frame-Stepping Exporter -> Hono MJPEG Pipe
 // ============================================================================
 
-function canvasToJpegBytes(canvas: HTMLCanvasElement, quality = 0.92): Promise<Uint8Array> {
-  return new Promise((resolve, reject) => {
-    canvas.toBlob(
-      (blob) => {
-        if (!blob) {
-          reject(new Error('Không thể chụp khung hình JPEG từ Canvas.'));
-          return;
-        }
-        blob
-          .arrayBuffer()
-          .then((buf) => resolve(new Uint8Array(buf)))
-          .catch(reject);
-      },
-      'image/jpeg',
-      quality,
-    );
-  });
+function canvasToJpegBytesSync(canvas: HTMLCanvasElement, quality = 0.88): Uint8Array {
+  const dataUrl = canvas.toDataURL('image/jpeg', quality);
+  const commaIdx = dataUrl.indexOf(',');
+  if (commaIdx === -1) {
+    throw new Error('Không thể chụp khung hình JPEG từ Canvas.');
+  }
+  const binary = window.atob(dataUrl.slice(commaIdx + 1));
+  const len = binary.length;
+  const bytes = new Uint8Array(len);
+  for (let i = 0; i < len; i++) {
+    bytes[i] = binary.charCodeAt(i);
+  }
+  if (bytes.byteLength < 2 || bytes[0] !== 0xff || bytes[1] !== 0xd8) {
+    throw new Error('Dữ liệu khung hình JPEG từ Canvas không hợp lệ.');
+  }
+  return bytes;
 }
 
 function concatUint8Arrays(parts: Uint8Array[]): Uint8Array {
@@ -3319,7 +3318,8 @@ export async function exportExplainerFramesToServer(
     throw new Error('Trình duyệt không hỗ trợ Canvas 2D Context để xuất khung hình.');
   }
 
-  const batchFramesTarget = 20;
+  const batchFramesTarget = 10;
+  const progressTickFrames = 5;
   const maxSafeChunkBytes = Math.min(session.maxChunkBytes - 512 * 1024, 14 * 1024 * 1024);
   let batch: Uint8Array[] = [];
   let batchBytes = 0;
@@ -3343,11 +3343,13 @@ export async function exportExplainerFramesToServer(
 
       const tSec = i / opts.fps;
       renderExplainerFrame(ctx, opts.project, tSec);
-      const jpegBytes = await canvasToJpegBytes(canvas, 0.92);
+      const jpegBytes = canvasToJpegBytesSync(canvas, 0.88);
+      let uploadedChunk = false;
 
       if (batch.length > 0 && batchBytes + jpegBytes.byteLength > maxSafeChunkBytes) {
         await uploadExplainerRenderChunk(session.sessionId, concatUint8Arrays(batch), opts.signal);
         chunksUploaded += 1;
+        uploadedChunk = true;
         batch = [];
         batchBytes = 0;
       }
@@ -3355,13 +3357,16 @@ export async function exportExplainerFramesToServer(
       batch.push(jpegBytes);
       batchBytes += jpegBytes.byteLength;
 
+      const doneFrames = i + 1;
       if (batch.length >= batchFramesTarget || i === totalFrames - 1) {
         await uploadExplainerRenderChunk(session.sessionId, concatUint8Arrays(batch), opts.signal);
         chunksUploaded += 1;
+        uploadedChunk = true;
         batch = [];
         batchBytes = 0;
+      }
 
-        const doneFrames = i + 1;
+      if (uploadedChunk || doneFrames % progressTickFrames === 0 || doneFrames === totalFrames) {
         const pct = Math.min(92, Math.round((doneFrames / totalFrames) * 92));
         opts.onProgress?.({
           phase: 'rendering',
@@ -3373,7 +3378,7 @@ export async function exportExplainerFramesToServer(
           message: `Đang render frame ${doneFrames}/${totalFrames} (${opts.fps}fps)...`,
         });
 
-        // Yield once per batch so React UI paints smooth progress updates
+        // Yield to UI event loop every 5 frames or after each chunk upload for smooth live progress
         await new Promise<void>((r) => window.setTimeout(r, 0));
       }
     }
