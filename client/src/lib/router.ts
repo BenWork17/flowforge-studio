@@ -2,23 +2,27 @@ import { useEffect, useState } from 'react';
 
 export type AppRoutePath =
   | '/autopilot'
-  | '/cases'
+  | '/explainer'
+  | '/bridge'
+  | '/library'
+  | '/settings'
   | '/studio'
+  | '/cases'
   | '/channels'
   | '/bible'
-  | '/bridge'
-  | '/distribution'
-  | '/settings';
+  | '/distribution';
 
 const VALID_ROUTES: AppRoutePath[] = [
   '/autopilot',
-  '/cases',
+  '/explainer',
+  '/bridge',
+  '/library',
+  '/settings',
   '/studio',
+  '/cases',
   '/channels',
   '/bible',
-  '/bridge',
   '/distribution',
-  '/settings',
 ];
 
 export interface RouteState {

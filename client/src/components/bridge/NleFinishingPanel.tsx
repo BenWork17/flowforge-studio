@@ -2,6 +2,8 @@ import React, { useEffect, useMemo, useState } from 'react';
 import {
   AlertTriangle,
   CheckCircle2,
+  ChevronDown,
+  ChevronUp,
   Download,
   FileText,
   Film,
@@ -9,7 +11,6 @@ import {
   Music,
   RefreshCw,
   Settings,
-  Sliders,
   Sparkles,
   Subtitles,
   Upload,
@@ -31,38 +32,25 @@ interface NleFinishingPanelProps {
 }
 
 const VOICE_OPTIONS: Array<{ id: string; label: string }> = [
-  { id: 'Kore', label: 'Kore — Nữ rõ ràng, tự tin' },
-  { id: 'Zephyr', label: 'Zephyr — Trẻ trung, năng động' },
-  { id: 'Puck', label: 'Puck — Nam tự nhiên, hoạt bát' },
+  { id: 'Kore', label: 'Kore — Nữ rõ ràng' },
+  { id: 'Zephyr', label: 'Zephyr — Trẻ trung' },
+  { id: 'Puck', label: 'Puck — Nam tự nhiên' },
   { id: 'Charon', label: 'Charon — Nam trầm điện ảnh' },
-  { id: 'Aoede', label: 'Aoede — Nữ ấm áp, kể chuyện' },
-  { id: 'Fenrir', label: 'Fenrir — Nam mạnh mẽ, trailer' },
+  { id: 'Aoede', label: 'Aoede — Nữ ấm áp' },
+  { id: 'Fenrir', label: 'Fenrir — Nam mạnh mẽ' },
 ];
 
-const SUBTITLE_PRESETS: Array<{ id: SubtitlePreset; label: string; hint: string }> = [
-  {
-    id: 'tiktok_bold',
-    label: 'TikTok Nổi Bật',
-    hint: 'Chữ lớn viền đen, nổi bật giữa khung 9:16',
-  },
-  {
-    id: 'cinema_16_9',
-    label: 'Điện Ảnh 16:9',
-    hint: 'Thanh lịch sát đáy khung hình ngang',
-  },
-  {
-    id: 'minimal',
-    label: 'Tối Giản',
-    hint: 'Sạch sẽ, nhẹ nhàng cho video tài liệu',
-  },
+const SUBTITLE_PRESETS: Array<{ id: SubtitlePreset; label: string }> = [
+  { id: 'tiktok_bold', label: 'TikTok Nổi Bật' },
+  { id: 'cinema_16_9', label: 'Điện Ảnh 16:9' },
+  { id: 'minimal', label: 'Tối Giản' },
 ];
 
 function appendMediaNonce(url: string | null | undefined, nonce: number): string {
   if (!url) return '';
   const resolved = resolveArtifactUrl(url);
   if (!resolved || !nonce) return resolved;
-  const sep = resolved.includes('?') ? '&' : '?';
-  return `${resolved}${sep}v=${nonce}`;
+  return `${resolved}${resolved.includes('?') ? '&' : '?'}v=${nonce}`;
 }
 
 export function NleFinishingPanel({
@@ -71,17 +59,14 @@ export function NleFinishingPanel({
   onRefresh,
 }: NleFinishingPanelProps): React.ReactElement {
   const pushToast = useStudioStore((s) => s.pushToast);
-
   const episodeId = item.episodeId;
 
-  const hydratedShotNarration = useMemo(() => {
-    const lines = item.shots
-      .map((s) => (s.narrationVi || s.subtitleText || '').trim())
-      .filter(Boolean);
-    return lines.join('\n');
-  }, [item.shots]);
+  const hydratedShotNarration = useMemo(
+    () => item.shots.map((s) => (s.narrationVi || s.subtitleText || '').trim()).filter(Boolean).join('\n'),
+    [item.shots],
+  );
 
-  // Voiceover controls
+  // Voiceover
   const [narrationText, setNarrationText] = useState(hydratedShotNarration);
   const [voiceName, setVoiceName] = useState('Kore');
   const [multiSpeaker, setMultiSpeaker] = useState(false);
@@ -98,22 +83,21 @@ export function NleFinishingPanel({
   );
   const [voNonce, setVoNonce] = useState(0);
 
-  // BGM controls
+  // BGM (Lyria AI collapsed by default)
+  const [showLyriaBgm, setShowLyriaBgm] = useState(false);
   const [bgmPrompt, setBgmPrompt] = useState(
     'Emotional cinematic Vietnamese film score with warm strings and subtle piano pulse',
   );
   const [bgmBpm, setBgmBpm] = useState(110);
   const [bgmVolumeDb, setBgmVolumeDb] = useState<number>(item.episodeBgmVolumeDb ?? -18);
-  const [duckBgm, setDuckBgm] = useState<boolean>(
-    item.episodeFinishingConfig?.duckBgm ?? true,
-  );
+  const [duckBgm, setDuckBgm] = useState<boolean>(item.episodeFinishingConfig?.duckBgm ?? true);
   const [generatingBgm, setGeneratingBgm] = useState(false);
   const [uploadingBgm, setUploadingBgm] = useState(false);
   const [bgmNotice, setBgmNotice] = useState('');
   const [localBgmUrl, setLocalBgmUrl] = useState<string | null>(item.episodeBgmUrl ?? null);
   const [bgmNonce, setBgmNonce] = useState(0);
 
-  // Master Export controls
+  // Render Master
   const [resolutionTier, setResolutionTier] = useState<'360p' | '720p' | '1080p'>(
     item.episodeFinishingConfig?.resolutionTier ?? '720p',
   );
@@ -134,7 +118,6 @@ export function NleFinishingPanel({
   const [previewVariant, setPreviewVariant] = useState<'burned' | 'clean'>('burned');
   const [videoNonce, setVideoNonce] = useState(0);
 
-  // Re-sync when switching to a different episode/run
   useEffect(() => {
     setNarrationText(hydratedShotNarration);
     setLocalVoUrl(item.episodeVoiceoverUrl ?? null);
@@ -152,7 +135,6 @@ export function NleFinishingPanel({
     setRenderResult(null);
   }, [item.runId, item.episodeId]);
 
-  // Keep synced with server URL updates via SSE
   useEffect(() => {
     if (item.episodeVoiceoverUrl) setLocalVoUrl(item.episodeVoiceoverUrl);
   }, [item.episodeVoiceoverUrl]);
@@ -187,41 +169,17 @@ export function NleFinishingPanel({
           : undefined,
         narrationText: narrationText.trim() || undefined,
       });
-
       if (res.ok && res.voiceoverUrl) {
         setLocalVoUrl(res.voiceoverUrl);
         setLocalVoDuration(res.durationSec);
         setVoNonce(Date.now());
         await onRefresh();
-        pushToast({
-          tone: 'success',
-          title: `Đã tạo Lời Dẫn Tiếng Việt (${res.modelUsed ?? 'Gemini 3.8 TTS'})`,
-          description: res.durationSec
-            ? `Thời lượng ${res.durationSec.toFixed(1)}s · Chi phí ước tính $${res.estimatedCostUsd.toFixed(4)}`
-            : res.notice,
-        });
+        pushToast({ tone: 'success', title: `Đã tạo Lời Dẫn Tiếng Việt (${res.modelUsed ?? 'Gemini TTS'})` });
       } else {
-        setVoNotice(
-          res.notice ||
-            res.error ||
-            'Cần nhập GEMINI_API_KEY tại /settings để tạo giọng đọc Gemini 3.8 TTS — hoặc bạn có thể tải file thu âm .wav/.mp3 từ máy.',
-        );
-        pushToast({
-          tone: 'warning',
-          title: 'Chưa thể chạy Gemini 3.8 TTS',
-          description:
-            res.notice ||
-            'Hãy nhập GEMINI_API_KEY tại /settings hoặc dùng nút "Tải file thu âm VO (.wav/.mp3)".',
-        });
+        setVoNotice(res.notice || res.error || 'Cần GEMINI_API_KEY tại /settings hoặc tải file thu âm từ máy.');
       }
     } catch (err) {
-      const msg = err instanceof Error ? err.message : 'Lỗi kết nối API tạo Voiceover.';
-      setVoNotice(msg);
-      pushToast({
-        tone: 'warning',
-        title: 'Tạo Lời Dẫn Tiếng Việt chưa thành công',
-        description: msg,
-      });
+      setVoNotice(err instanceof Error ? err.message : 'Lỗi gọi API tạo Voiceover.');
     } finally {
       setGeneratingVo(false);
     }
@@ -247,22 +205,9 @@ export function NleFinishingPanel({
         setBgmNonce(Date.now());
       }
       await onRefresh();
-      pushToast({
-        tone: 'success',
-        title:
-          kind === 'voiceover'
-            ? `Đã tải file thu âm VO "${file.name}"`
-            : `Đã tải file nhạc nền BGM "${file.name}"`,
-        description: `FFprobe xác nhận ${res.durationSec.toFixed(1)}s (${Math.round(
-          res.fileSizeBytes / 1024,
-        )} KB).`,
-      });
+      pushToast({ tone: 'success', title: `Đã tải ${kind === 'voiceover' ? 'VO' : 'BGM'} "${file.name}"` });
     } catch (err) {
-      pushToast({
-        tone: 'error',
-        title: kind === 'voiceover' ? 'Tải file VO thất bại' : 'Tải file BGM thất bại',
-        description: err instanceof Error ? err.message : '',
-      });
+      pushToast({ tone: 'error', title: 'Tải file âm thanh thất bại', description: err instanceof Error ? err.message : '' });
     } finally {
       if (kind === 'voiceover') setUploadingVo(false);
       else setUploadingBgm(false);
@@ -274,39 +219,17 @@ export function NleFinishingPanel({
     setGeneratingBgm(true);
     setBgmNotice('');
     try {
-      const res = await api.generateEpisodeBgm(episodeId, {
-        prompt: bgmPrompt.trim(),
-        bpm: bgmBpm,
-      });
+      const res = await api.generateEpisodeBgm(episodeId, { prompt: bgmPrompt.trim(), bpm: bgmBpm });
       if (res.ok && res.bgmUrl) {
         setLocalBgmUrl(res.bgmUrl);
         setBgmNonce(Date.now());
         await onRefresh();
-        pushToast({
-          tone: 'success',
-          title: `Đã tạo nhạc nền Lyria 3.5 (${res.durationSec?.toFixed(1) ?? '?'}s)`,
-          description: res.notice,
-        });
+        pushToast({ tone: 'success', title: 'Đã tạo nhạc nền Lyria 3.5' });
       } else {
-        setBgmNotice(
-          res.notice ||
-            res.error ||
-            'Cần GEMINI_API_KEY hỗ trợ Lyria 3.5 — hoặc tải trực tiếp file nhạc nền .mp3/.wav từ máy.',
-        );
-        pushToast({
-          tone: 'warning',
-          title: 'Chưa thể tạo BGM bằng Lyria 3.5',
-          description: res.notice || 'Bạn có thể tải file nhạc nền .mp3/.wav từ máy tính.',
-        });
+        setBgmNotice(res.notice || res.error || 'Cần GEMINI_API_KEY hỗ trợ Lyria 3.5 — hoặc tải file .mp3/.wav.');
       }
     } catch (err) {
-      const msg = err instanceof Error ? err.message : 'Lỗi gọi Lyria 3.5 BGM.';
-      setBgmNotice(msg);
-      pushToast({
-        tone: 'warning',
-        title: 'Tạo BGM Lyria 3.5 chưa thành công',
-        description: msg,
-      });
+      setBgmNotice(err instanceof Error ? err.message : 'Lỗi gọi Lyria 3.5.');
     } finally {
       setGeneratingBgm(false);
     }
@@ -332,17 +255,10 @@ export function NleFinishingPanel({
       await onRefresh();
       pushToast({
         tone: 'success',
-        title: `FFmpeg đã xuất MasterVideo ${res.metrics.width}×${res.metrics.height} hoàn chỉnh!`,
-        description: `Ghép ${res.clipCount} clip · ${res.metrics.durationSec.toFixed(1)}s${
-          res.integratedLufs !== null ? ` · ${res.integratedLufs.toFixed(1)} LUFS` : ''
-        }${res.burnedMasterVideoUrl ? ' · Kèm bản đốt phụ đề .ass tiếng Việt' : ''}.`,
+        title: `Đã xuất MasterVideo ${res.metrics.width}×${res.metrics.height} (${res.metrics.durationSec.toFixed(1)}s)!`,
       });
     } catch (err) {
-      pushToast({
-        tone: 'error',
-        title: 'Render MasterVideo FFmpeg thất bại',
-        description: err instanceof Error ? err.message : '',
-      });
+      pushToast({ tone: 'error', title: 'Render MasterVideo thất bại', description: err instanceof Error ? err.message : '' });
     } finally {
       setRendering(false);
     }
@@ -350,15 +266,14 @@ export function NleFinishingPanel({
 
   if (!episodeId) {
     return (
-      <div className="rounded-[12px] border border-[#FED7AA] bg-[#FFF7ED]/90 p-5 text-[15px] text-[#C2410C]">
-        Phiên chạy này chưa gắn với Tập phim (`episodeId`) cụ thể nên chưa thể chạy Hậu Kỳ NLE.
+      <div className="rounded-[12px] border border-[#FED7AA] bg-[#FFF7ED]/90 p-5 text-[14.5px] text-[#C2410C]">
+        Phiên chạy này chưa gắn Tập phim (`episodeId`).
       </div>
     );
   }
 
   const cleanMasterUrl = renderResult?.masterVideoUrl || item.episodeMasterVideoUrl || null;
-  const burnedMasterUrl =
-    renderResult?.burnedMasterVideoUrl || item.episodeBurnedMasterVideoUrl || null;
+  const burnedMasterUrl = renderResult?.burnedMasterVideoUrl || item.episodeBurnedMasterVideoUrl || null;
   const srtUrl = renderResult?.srtUrl || item.episodeSrtUrl || null;
   const assUrl = renderResult?.assUrl || item.episodeSubtitlesAssUrl || null;
   const activePlayerUrl =
@@ -367,682 +282,304 @@ export function NleFinishingPanel({
       : appendMediaNonce(cleanMasterUrl, videoNonce);
 
   return (
-    <div className="space-y-6">
-      {/* Section Header */}
-      <div className="flex flex-wrap items-center justify-between gap-3 border-b border-[#E2E8F0] pb-4">
-        <div className="flex items-start gap-3">
-          <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-[10px] border border-[#FED7AA] bg-[#FFF7ED] text-[#C2410C]">
-            <Film className="h-5 w-5" />
+    <div className="space-y-4">
+      {/* 1. Vietnamese Voiceover */}
+      <div className="space-y-3 rounded-[12px] border border-[#E2E8F0] bg-white p-4">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div className="flex items-center gap-2 font-display text-[15.5px] font-bold text-[#0F172A]">
+            <Mic className="h-4 w-4 text-[#EA580C]" />
+            <span>1. Lời Dẫn Tiếng Việt (Voiceover)</span>
           </div>
-          <div>
-            <h3 className="font-display text-xl font-bold tracking-[-0.02em] text-[#0F172A]">
-              Phòng Hậu Kỳ NLE · Giọng Đọc Tiếng Việt, BGM Ducking &amp; Đốt Phụ Đề (.ass)
-            </h3>
-            <p className="mt-0.5 text-[14px] text-[#475569]">
-              Hoàn thiện MasterVideo HD/Full HD ngay trên máy bằng FFmpeg 9.0.2 — không cần xuất sang CapCut hay ElevenLabs.
-            </p>
-          </div>
-        </div>
-
-        <span
-          className={`rounded-[6px] border px-3 py-1 font-mono text-[13px] font-bold tabular-nums ${
-            winningClipCount > 0
-              ? 'border-[#A7F3D0] bg-[#ECFDF5] text-[#047857]'
-              : 'border-[#FED7AA] bg-[#FFF7ED] text-[#C2410C]'
-          }`}
-        >
-          {winningClipCount}/{item.shots.length} clip sẵn sàng ghép Master
-        </span>
-      </div>
-
-      {/* 1. VOICEOVER (Lời dẫn Tiếng Việt) */}
-      <div className="space-y-4 rounded-[12px] border border-[#E2E8F0] bg-white/95 p-5">
-        <div className="flex flex-wrap items-center justify-between gap-3">
-          <div className="flex items-center gap-2.5">
-            <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-[9px] border border-[#FED7AA] bg-[#FFF7ED] text-[#C2410C]">
-              <Mic className="h-4 w-4" />
-            </div>
-            <div>
-              <div className="font-display text-[16px] font-bold text-[#0F172A]">
-                1. Lời Dẫn Tiếng Việt (Voiceover)
-              </div>
-              <div className="text-[13.5px] text-[#475569]">
-                Tạo bằng Gemini 3.8 TTS hoặc tải file thu âm cục bộ (.wav / .mp3 / .m4a)
-              </div>
-            </div>
-          </div>
-
-          <div className="inline-flex rounded-[8px] border border-[#E2E8F0] bg-[#F1F5F9] p-1">
-            <button
-              type="button"
-              onClick={() => setMultiSpeaker(false)}
-              className={`min-h-[34px] cursor-pointer rounded-[6px] px-3 py-1 text-[13.5px] font-bold transition-colors ${
-                !multiSpeaker
-                  ? 'bg-[#FF5A1F] text-white'
-                  : 'text-[#475569] hover:bg-white hover:text-[#0F172A]'
-              }`}
-            >
-              1 Giọng Kể Chuyện
+          <div className="inline-flex rounded-[8px] border border-[#E2E8F0] bg-[#F1F5F9] p-0.5">
+            <button type="button" onClick={() => setMultiSpeaker(false)} className={`min-h-[32px] cursor-pointer rounded-[6px] px-2.5 text-[13px] font-bold ${!multiSpeaker ? 'bg-[#FF5A1F] text-white' : 'text-[#475569]'}`}>
+              1 Giọng
             </button>
-            <button
-              type="button"
-              onClick={() => setMultiSpeaker(true)}
-              className={`min-h-[34px] cursor-pointer rounded-[6px] px-3 py-1 text-[13.5px] font-bold transition-colors ${
-                multiSpeaker
-                  ? 'bg-[#FF5A1F] text-white'
-                  : 'text-[#475569] hover:bg-white hover:text-[#0F172A]'
-              }`}
-            >
-              2 Nhân Vật Đối Thoại Drama
+            <button type="button" onClick={() => setMultiSpeaker(true)} className={`min-h-[32px] cursor-pointer rounded-[6px] px-2.5 text-[13px] font-bold ${multiSpeaker ? 'bg-[#FF5A1F] text-white' : 'text-[#475569]'}`}>
+              2 Nhân Vật
             </button>
           </div>
         </div>
 
-        {/* Voice Pickers */}
         {!multiSpeaker ? (
-          <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-            <div>
-              <label className="mb-1 block text-[13.5px] font-semibold text-[#475569]">
-                Chọn giọng đọc Gemini 3.8 TTS
-              </label>
-              <select
-                value={voiceName}
-                onChange={(e) => setVoiceName(e.target.value)}
-                className="input-control min-h-[40px] w-full text-[14px] font-semibold"
-              >
-                {VOICE_OPTIONS.map((v) => (
-                  <option key={v.id} value={v.id}>
-                    {v.label}
-                  </option>
-                ))}
-              </select>
-            </div>
-            <div className="flex items-end justify-end">
-              <button
-                type="button"
-                onClick={() => setNarrationText(hydratedShotNarration)}
-                className="btn-secondary min-h-[40px] px-3.5 py-1.5 text-[13.5px]"
-              >
-                <RefreshCw className="h-4 w-4 text-[#EA580C]" />
-                <span>Đồng bộ lời dẫn từ {item.shots.length} Shot</span>
-              </button>
-            </div>
+          <div className="flex flex-wrap items-center gap-2.5">
+            <select value={voiceName} onChange={(e) => setVoiceName(e.target.value)} className="input-control min-h-[38px] min-w-[210px] flex-1 text-sm font-semibold">
+              {VOICE_OPTIONS.map((v) => (
+                <option key={v.id} value={v.id}>{v.label}</option>
+              ))}
+            </select>
+            <button type="button" onClick={() => setNarrationText(hydratedShotNarration)} className="btn-secondary min-h-[38px] px-3 py-1.5 text-[13.5px]">
+              <RefreshCw className="h-3.5 w-3.5 text-[#EA580C]" /> Gom từ {item.shots.length} Shot
+            </button>
           </div>
         ) : (
-          <div className="grid grid-cols-1 gap-3 rounded-[10px] border border-[#FED7AA] bg-[#FFF7ED]/65 p-3.5 sm:grid-cols-2">
-            <div className="space-y-2">
-              <label className="block text-[13.5px] font-bold text-[#C2410C]">
-                Nhân vật 1 (Speaker 1)
-              </label>
-              <input
-                type="text"
-                value={speaker1Name}
-                onChange={(e) => setSpeaker1Name(e.target.value)}
-                placeholder="Tên nhân vật 1..."
-                className="input-control min-h-[38px] w-full bg-white text-[14px]"
-              />
-              <select
-                value={speaker1Voice}
-                onChange={(e) => setSpeaker1Voice(e.target.value)}
-                className="input-control min-h-[38px] w-full bg-white text-[14px]"
-              >
-                {VOICE_OPTIONS.map((v) => (
-                  <option key={v.id} value={v.id}>
-                    {v.label}
-                  </option>
-                ))}
+          <div className="grid grid-cols-1 gap-2.5 rounded-[9px] border border-[#FED7AA] bg-[#FFF7ED]/60 p-3 sm:grid-cols-2">
+            <div className="flex gap-2">
+              <input type="text" value={speaker1Name} onChange={(e) => setSpeaker1Name(e.target.value)} className="input-control min-h-[36px] flex-1 bg-white text-sm" />
+              <select value={speaker1Voice} onChange={(e) => setSpeaker1Voice(e.target.value)} className="input-control min-h-[36px] bg-white text-[13.5px]">
+                {VOICE_OPTIONS.map((v) => <option key={v.id} value={v.id}>{v.id}</option>)}
               </select>
             </div>
-            <div className="space-y-2">
-              <label className="block text-[13.5px] font-bold text-[#C2410C]">
-                Nhân vật 2 (Speaker 2)
-              </label>
-              <input
-                type="text"
-                value={speaker2Name}
-                onChange={(e) => setSpeaker2Name(e.target.value)}
-                placeholder="Tên nhân vật 2..."
-                className="input-control min-h-[38px] w-full bg-white text-[14px]"
-              />
-              <select
-                value={speaker2Voice}
-                onChange={(e) => setSpeaker2Voice(e.target.value)}
-                className="input-control min-h-[38px] w-full bg-white text-[14px]"
-              >
-                {VOICE_OPTIONS.map((v) => (
-                  <option key={v.id} value={v.id}>
-                    {v.label}
-                  </option>
-                ))}
+            <div className="flex gap-2">
+              <input type="text" value={speaker2Name} onChange={(e) => setSpeaker2Name(e.target.value)} className="input-control min-h-[36px] flex-1 bg-white text-sm" />
+              <select value={speaker2Voice} onChange={(e) => setSpeaker2Voice(e.target.value)} className="input-control min-h-[36px] bg-white text-[13.5px]">
+                {VOICE_OPTIONS.map((v) => <option key={v.id} value={v.id}>{v.id}</option>)}
               </select>
             </div>
           </div>
         )}
 
-        <div>
-          <label className="mb-1.5 block text-[14px] font-semibold text-[#0F172A]">
-            Kịch bản lời dẫn tiếng Việt{' '}
-            {multiSpeaker
-              ? `(gõ dạng "${speaker1Name}: ... / ${speaker2Name}: ...")`
-              : '(tự gom từ narrationVi của từng Shot)'}
-          </label>
-          <textarea
-            rows={4}
-            value={narrationText}
-            onChange={(e) => setNarrationText(e.target.value)}
-            placeholder="Nhập lời dẫn tiếng Việt để Gemini 3.8 TTS đọc truyền cảm..."
-            className="input-control w-full px-3.5 py-2.5 text-[14.5px] leading-relaxed"
-          />
-        </div>
+        <textarea
+          rows={3}
+          value={narrationText}
+          onChange={(e) => setNarrationText(e.target.value)}
+          placeholder="Nhập lời dẫn tiếng Việt để tạo Gemini TTS..."
+          className="input-control w-full px-3 py-2 text-sm leading-relaxed"
+        />
 
-        <div className="flex flex-wrap items-center gap-3">
-          <button
-            type="button"
-            disabled={generatingVo}
-            onClick={() => void handleGenerateVoiceover()}
-            className="btn-primary min-h-[42px] shrink-0 whitespace-nowrap px-4 py-2 text-[14.5px]"
-          >
-            {generatingVo ? (
-              <RefreshCw className="h-4 w-4 animate-spin" />
-            ) : (
-              <Sparkles className="h-4 w-4" />
-            )}
-            <span>
-              {generatingVo
-                ? 'Đang tổng hợp giọng đọc WAV...'
-                : 'Tạo Lời Dẫn Tiếng Việt (Gemini 3.8 TTS)'}
-            </span>
+        <div className="flex flex-wrap items-center gap-2.5">
+          <button type="button" disabled={generatingVo} onClick={() => void handleGenerateVoiceover()} className="btn-primary min-h-[40px] px-4 py-1.5 text-sm">
+            {generatingVo ? <RefreshCw className="h-4 w-4 animate-spin" /> : <Sparkles className="h-4 w-4" />}
+            <span>{generatingVo ? 'Đang tạo WAV...' : 'Tạo Giọng Đọc (Gemini TTS)'}</span>
           </button>
 
-          <label className="btn-secondary min-h-[42px] shrink-0 cursor-pointer whitespace-nowrap px-4 py-2 text-[14.5px]">
+          <label className="btn-secondary min-h-[40px] cursor-pointer px-3.5 py-1.5 text-sm">
             <Upload className="h-4 w-4 text-[#EA580C]" />
-            <span>
-              {uploadingVo ? 'Đang tải file VO...' : 'Tải file thu âm VO (.wav/.mp3)'}
-            </span>
+            <span>{uploadingVo ? 'Đang tải...' : 'Tải file VO (.wav/.mp3)'}</span>
             <input
               type="file"
               accept="audio/wav,audio/mpeg,audio/mp3,audio/mp4,audio/ogg,.wav,.mp3,.m4a,.ogg"
               disabled={uploadingVo}
               className="hidden"
               onChange={(e) => {
-                const file = e.target.files?.[0];
-                if (file) void handleUploadAudio('voiceover', file);
+                const f = e.target.files?.[0];
+                if (f) void handleUploadAudio('voiceover', f);
                 e.target.value = '';
               }}
             />
           </label>
 
           {!geminiConfigured && (
-            <button
-              type="button"
-              onClick={() => navigateTo('/settings')}
-              className="btn-ghost min-h-[38px] px-3 py-1.5 text-[13.5px] text-[#C2410C]"
-            >
-              <Settings className="h-4 w-4" />
-              <span>Chưa có GEMINI_API_KEY (Cài tại /settings)</span>
+            <button type="button" onClick={() => navigateTo('/settings')} className="btn-ghost min-h-[36px] px-2.5 text-[13px] text-[#C2410C]">
+              <Settings className="h-3.5 w-3.5" /> Thêm Gemini Key
             </button>
           )}
         </div>
 
         {voNotice && (
-          <div className="flex items-start gap-2.5 rounded-[10px] border border-[#FED7AA] bg-[#FFF7ED] px-3.5 py-2.5 text-[14px] text-[#C2410C]">
-            <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-[#EA580C]" />
-            <span>{voNotice}</span>
+          <div className="flex items-start gap-2 rounded-[8px] border border-[#FED7AA] bg-[#FFF7ED] px-3 py-2 text-[13.5px] text-[#C2410C]">
+            <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" /> <span>{voNotice}</span>
           </div>
         )}
 
         {localVoUrl && (
-          <div className="space-y-2 rounded-[10px] border border-[#A7F3D0] bg-[#ECFDF5]/70 p-3.5">
-            <div className="flex flex-wrap items-center justify-between gap-2 text-[14px]">
-              <span className="flex items-center gap-2 font-bold text-[#047857]">
-                <Volume2 className="h-4 w-4" />
-                <span>
-                  Track Voiceover đã sẵn sàng
-                  {localVoDuration ? ` (${localVoDuration.toFixed(1)}s)` : ''}
-                </span>
+          <div className="space-y-1.5 rounded-[9px] border border-[#A7F3D0] bg-[#ECFDF5]/70 p-3">
+            <div className="flex items-center justify-between text-[13.5px] font-bold text-[#047857]">
+              <span className="flex items-center gap-1.5">
+                <Volume2 className="h-4 w-4" /> Voiceover sẵn sàng{localVoDuration ? ` (${localVoDuration.toFixed(1)}s)` : ''}
               </span>
-              <a
-                href={resolveArtifactUrl(localVoUrl)}
-                download
-                className="font-mono text-[13.5px] font-bold text-[#047857] hover:underline"
-              >
-                Tải file VO
-              </a>
+              <a href={resolveArtifactUrl(localVoUrl)} download className="font-mono hover:underline">Tải VO</a>
             </div>
-            <audio
-              key={appendMediaNonce(localVoUrl, voNonce)}
-              src={appendMediaNonce(localVoUrl, voNonce)}
-              controls
-              className="w-full"
-            />
+            <audio key={appendMediaNonce(localVoUrl, voNonce)} src={appendMediaNonce(localVoUrl, voNonce)} controls className="w-full" />
           </div>
         )}
       </div>
 
-      {/* 2. BGM (Nhạc nền) + Volume dB + Sidechain Ducking */}
-      <div className="space-y-4 rounded-[12px] border border-[#E2E8F0] bg-white/95 p-5">
-        <div className="flex flex-wrap items-center justify-between gap-3">
-          <div className="flex items-center gap-2.5">
-            <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-[9px] border border-[#BAE6FD] bg-[#F0F9FF] text-[#0369A1]">
-              <Music className="h-4 w-4" />
-            </div>
-            <div>
-              <div className="font-display text-[16px] font-bold text-[#0F172A]">
-                2. Nhạc Nền (BGM) &amp; Tự Động Nén Nhạc (Sidechain Ducking)
-              </div>
-              <div className="text-[13.5px] text-[#475569]">
-                Tải nhạc nền MP3/WAV hoặc tạo nhạc bằng Lyria 3.5 — tự động hạ nhỏ nhạc khi có giọng nói
-              </div>
-            </div>
+      {/* 2. BGM Upload + Ducking (Lyria AI collapsed by default) */}
+      <div className="space-y-3 rounded-[12px] border border-[#E2E8F0] bg-white p-4">
+        <div className="flex flex-wrap items-center justify-between gap-2.5">
+          <div className="flex items-center gap-2 font-display text-[15.5px] font-bold text-[#0F172A]">
+            <Music className="h-4 w-4 text-[#0369A1]" />
+            <span>2. Nhạc Nền (BGM) &amp; Sidechain Ducking</span>
           </div>
-
-          <label className="btn-secondary min-h-[40px] shrink-0 cursor-pointer whitespace-nowrap px-4 py-1.5 text-[14px]">
-            <Upload className="h-4 w-4 text-[#0369A1]" />
-            <span>
-              {uploadingBgm ? 'Đang tải BGM...' : 'Tải file nhạc nền (.mp3/.wav)'}
-            </span>
-            <input
-              type="file"
-              accept="audio/mpeg,audio/mp3,audio/wav,audio/mp4,audio/ogg,.mp3,.wav,.m4a,.ogg"
-              disabled={uploadingBgm}
-              className="hidden"
-              onChange={(e) => {
-                const file = e.target.files?.[0];
-                if (file) void handleUploadAudio('bgm', file);
-                e.target.value = '';
-              }}
-            />
-          </label>
-        </div>
-
-        {/* Optional Lyria 3.5 Generator Row */}
-        <div className="grid grid-cols-1 gap-3 rounded-[10px] border border-[#E2E8F0] bg-[#F8FAFC] p-3.5 md:grid-cols-12">
-          <div className="md:col-span-7">
-            <label className="mb-1 block text-[13.5px] font-semibold text-[#475569]">
-              Mô tả nhạc nền (Tùy chọn tạo bằng Lyria 3.5)
+          <div className="flex flex-wrap items-center gap-2">
+            <label className="btn-secondary min-h-[38px] cursor-pointer px-3.5 py-1.5 text-sm">
+              <Upload className="h-4 w-4 text-[#0369A1]" />
+              <span>{uploadingBgm ? 'Đang tải...' : 'Tải BGM (.mp3/.wav)'}</span>
+              <input
+                type="file"
+                accept="audio/mpeg,audio/mp3,audio/wav,audio/mp4,audio/ogg,.mp3,.wav,.m4a,.ogg"
+                disabled={uploadingBgm}
+                className="hidden"
+                onChange={(e) => {
+                  const f = e.target.files?.[0];
+                  if (f) void handleUploadAudio('bgm', f);
+                  e.target.value = '';
+                }}
+              />
             </label>
-            <input
-              type="text"
-              value={bgmPrompt}
-              onChange={(e) => setBgmPrompt(e.target.value)}
-              placeholder="VD: Emotional Vietnamese cinematic piano and warm strings..."
-              className="input-control min-h-[40px] w-full bg-white text-[14px]"
-            />
-          </div>
-          <div className="md:col-span-2">
-            <label className="mb-1 block text-[13.5px] font-semibold text-[#475569]">BPM</label>
-            <input
-              type="number"
-              min={60}
-              max={200}
-              value={bgmBpm}
-              onChange={(e) => setBgmBpm(Math.min(200, Math.max(60, Number(e.target.value) || 110)))}
-              className="input-control min-h-[40px] w-full bg-white font-mono text-[14px] tabular-nums"
-            />
-          </div>
-          <div className="flex items-end md:col-span-3">
             <button
               type="button"
-              disabled={generatingBgm || !bgmPrompt.trim()}
-              onClick={() => void handleGenerateBgm()}
-              className="btn-secondary min-h-[40px] w-full whitespace-nowrap px-3.5 py-1.5 text-[14px]"
+              onClick={() => setShowLyriaBgm((v) => !v)}
+              className="btn-ghost min-h-[38px] border border-[#E2E8F0] px-3 py-1.5 text-[13px] text-[#475569]"
             >
-              <Sparkles className={`h-4 w-4 text-[#EA580C] ${generatingBgm ? 'animate-spin' : ''}`} />
-              <span>{generatingBgm ? 'Đang tạo...' : 'Tạo BGM Lyria 3.5'}</span>
+              <Sparkles className="h-3.5 w-3.5 text-[#EA580C]" />
+              <span>Hoặc tạo nhạc AI (Lyria 3.5)</span>
+              {showLyriaBgm ? <ChevronUp className="h-3.5 w-3.5" /> : <ChevronDown className="h-3.5 w-3.5" />}
             </button>
           </div>
         </div>
 
-        {bgmNotice && (
-          <div className="flex items-start gap-2.5 rounded-[10px] border border-[#FED7AA] bg-[#FFF7ED] px-3.5 py-2.5 text-[14px] text-[#C2410C]">
-            <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-[#EA580C]" />
-            <span>{bgmNotice}</span>
+        {showLyriaBgm && (
+          <div className="flex flex-wrap items-center gap-2 rounded-[9px] border border-[#E2E8F0] bg-[#F8FAFC] p-3">
+            <input type="text" value={bgmPrompt} onChange={(e) => setBgmPrompt(e.target.value)} placeholder="Mô tả nhạc nền..." className="input-control min-h-[38px] min-w-[200px] flex-1 bg-white text-sm" />
+            <input type="number" min={60} max={200} value={bgmBpm} onChange={(e) => setBgmBpm(Math.min(200, Math.max(60, Number(e.target.value) || 110)))} className="input-control min-h-[38px] w-20 bg-white font-mono text-sm" title="BPM" />
+            <button type="button" disabled={generatingBgm || !bgmPrompt.trim()} onClick={() => void handleGenerateBgm()} className="btn-secondary min-h-[38px] px-3.5 py-1.5 text-sm">
+              {generatingBgm ? 'Đang tạo...' : 'Tạo Lyria'}
+            </button>
           </div>
+        )}
+
+        {bgmNotice && (
+          <div className="rounded-[8px] border border-[#FED7AA] bg-[#FFF7ED] px-3 py-2 text-[13.5px] text-[#C2410C]">{bgmNotice}</div>
         )}
 
         {localBgmUrl && (
-          <div className="space-y-2 rounded-[10px] border border-[#BAE6FD] bg-[#F0F9FF]/75 p-3.5">
-            <div className="flex items-center justify-between gap-2 text-[14px]">
-              <span className="flex items-center gap-2 font-bold text-[#0369A1]">
-                <Music className="h-4 w-4" />
-                <span>Track Nhạc Nền BGM đã nạp</span>
-              </span>
-              <a
-                href={resolveArtifactUrl(localBgmUrl)}
-                download
-                className="font-mono text-[13.5px] font-bold text-[#0369A1] hover:underline"
-              >
-                Tải file BGM
-              </a>
+          <div className="space-y-1.5 rounded-[9px] border border-[#BAE6FD] bg-[#F0F9FF]/75 p-3">
+            <div className="flex items-center justify-between text-[13.5px] font-bold text-[#0369A1]">
+              <span>Track BGM đã nạp</span>
+              <a href={resolveArtifactUrl(localBgmUrl)} download className="font-mono hover:underline">Tải BGM</a>
             </div>
-            <audio
-              key={appendMediaNonce(localBgmUrl, bgmNonce)}
-              src={appendMediaNonce(localBgmUrl, bgmNonce)}
-              controls
-              className="w-full"
-            />
+            <audio key={appendMediaNonce(localBgmUrl, bgmNonce)} src={appendMediaNonce(localBgmUrl, bgmNonce)} controls className="w-full" />
           </div>
         )}
 
-        {/* Volume dB Slider + Sidechain Ducking Toggle */}
-        <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
-          <div className="rounded-[10px] border border-[#E2E8F0] bg-[#F8FAFC] p-3.5">
-            <div className="flex items-center justify-between text-[14px] font-semibold text-[#0F172A]">
-              <span>Âm lượng Nhạc nền (BGM Volume)</span>
-              <span className="font-mono font-bold text-[#C2410C] tabular-nums">
-                {bgmVolumeDb} dB
-              </span>
-            </div>
-            <input
-              type="range"
-              min={-24}
-              max={-6}
-              step={1}
-              value={bgmVolumeDb}
-              onChange={(e) => setBgmVolumeDb(Number(e.target.value))}
-              className="range-orange mt-2.5 w-full"
-            />
-            <div className="mt-1 flex justify-between font-mono text-[13px] text-[#64748B] tabular-nums">
-              <span>-24 dB (Êm)</span>
-              <span>-18 dB (Chuẩn)</span>
-              <span>-6 dB (Mạnh)</span>
-            </div>
+        <div className="flex flex-wrap items-center justify-between gap-4 rounded-[9px] border border-[#E2E8F0] bg-[#F8FAFC] px-4 py-2.5 text-sm">
+          <div className="flex min-w-[220px] flex-1 items-center gap-3">
+            <span className="font-semibold text-[#475569]">Âm lượng BGM:</span>
+            <input type="range" min={-24} max={-6} step={1} value={bgmVolumeDb} onChange={(e) => setBgmVolumeDb(Number(e.target.value))} className="range-orange flex-1" />
+            <span className="font-mono font-bold text-[#C2410C]">{bgmVolumeDb} dB</span>
           </div>
-
-          <label className="flex cursor-pointer items-center justify-between gap-3 rounded-[10px] border border-[#E2E8F0] bg-[#F8FAFC] p-3.5">
-            <div>
-              <div className="text-[14.5px] font-bold text-[#0F172A]">
-                Tự động nén nhạc nền khi có giọng nói (Sidechain Ducking)
-              </div>
-              <div className="mt-0.5 text-[13.5px] text-[#475569]">
-                FFmpeg <code className="font-mono font-semibold">sidechaincompress</code> giữ lời dẫn tiếng Việt luôn rõ nét
-              </div>
-            </div>
-            <input
-              type="checkbox"
-              checked={duckBgm}
-              onChange={(e) => setDuckBgm(e.target.checked)}
-              className="h-5 w-5 shrink-0 rounded-[4px] accent-[#FF5A1F]"
-            />
+          <label className="flex cursor-pointer items-center gap-2 font-semibold text-[#0F172A]">
+            <input type="checkbox" checked={duckBgm} onChange={(e) => setDuckBgm(e.target.checked)} className="h-4 w-4 accent-[#FF5A1F]" />
+            <span>Tự hạ nhỏ nhạc khi có thoại</span>
           </label>
         </div>
       </div>
 
-      {/* 3. MASTER EXPORT CONTROLS (FFmpeg 9.0.2) */}
-      <div className="space-y-4 rounded-[12px] border border-[#FED7AA] bg-[#FFF7ED]/70 p-5">
-        <div className="flex items-center gap-2.5">
-          <Sliders className="h-5 w-5 text-[#EA580C]" />
-          <div className="font-display text-[16.5px] font-bold text-[#0F172A]">
-            3. Cấu Hình Xuất MasterVideo Hoàn Chỉnh (FFmpeg Local)
-          </div>
-        </div>
-
-        <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
-          {/* Resolution */}
-          <div className="space-y-2 rounded-[10px] border border-[#E2E8F0] bg-white p-4">
-            <div className="text-[14px] font-bold text-[#0F172A]">Độ phân giải đầu ra</div>
-            <div className="grid grid-cols-3 gap-2">
-              {(
-                [
-                  { id: '720p', label: '720p HD' },
-                  { id: '1080p', label: '1080p Full HD' },
-                  { id: '360p', label: '360p Nháp' },
-                ] as const
-              ).map((opt) => (
-                <button
-                  key={opt.id}
-                  type="button"
-                  onClick={() => setResolutionTier(opt.id)}
-                  className={`min-h-[40px] cursor-pointer rounded-[8px] border px-2.5 py-1.5 font-mono text-[13.5px] font-bold transition-colors ${
-                    resolutionTier === opt.id
-                      ? 'border-[#EA580C] bg-[#FF5A1F] text-white'
-                      : 'border-[#E2E8F0] bg-white text-[#475569] hover:border-[#FDBA74] hover:text-[#C2410C]'
-                  }`}
-                >
-                  {opt.label}
-                </button>
-              ))}
-            </div>
+      {/* 3. Compact Master Export Strip + Render CTA */}
+      <div className="space-y-3.5 rounded-[12px] border border-[#FED7AA] bg-[#FFF7ED]/70 p-4">
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <div className="flex flex-wrap items-center gap-2">
+            <span className="text-sm font-bold text-[#0F172A]">Độ phân giải:</span>
+            {(['720p', '1080p', '360p'] as const).map((tier) => (
+              <button
+                key={tier}
+                type="button"
+                onClick={() => setResolutionTier(tier)}
+                className={`min-h-[34px] cursor-pointer rounded-[7px] border px-2.5 font-mono text-[13.5px] font-bold ${
+                  resolutionTier === tier ? 'border-[#EA580C] bg-[#FF5A1F] text-white' : 'border-[#E2E8F0] bg-white text-[#475569]'
+                }`}
+              >
+                {tier}
+              </button>
+            ))}
           </div>
 
-          {/* Crossfade */}
-          <div className="space-y-2 rounded-[10px] border border-[#E2E8F0] bg-white p-4">
-            <div className="text-[14px] font-bold text-[#0F172A]">
-              Chuyển cảnh mượt giữa các Shot (Crossfade)
-            </div>
-            <div className="grid grid-cols-3 gap-2">
-              {[
-                { val: 0, label: '0s (Cắt thẳng)' },
-                { val: 0.3, label: '0.3s Mượt' },
-                { val: 0.5, label: '0.5s Điện ảnh' },
-              ].map((opt) => (
-                <button
-                  key={opt.val}
-                  type="button"
-                  onClick={() => setCrossfadeSec(opt.val)}
-                  className={`min-h-[40px] cursor-pointer rounded-[8px] border px-2.5 py-1.5 font-mono text-[13.5px] font-bold transition-colors ${
-                    Math.abs(crossfadeSec - opt.val) < 0.01
-                      ? 'border-[#EA580C] bg-[#FF5A1F] text-white'
-                      : 'border-[#E2E8F0] bg-white text-[#475569] hover:border-[#FDBA74] hover:text-[#C2410C]'
-                  }`}
-                >
-                  {opt.label}
-                </button>
-              ))}
-            </div>
+          <div className="flex flex-wrap items-center gap-3 text-sm">
+            <label className="flex items-center gap-1.5 font-semibold text-[#475569]">
+              <span>Crossfade:</span>
+              <select value={crossfadeSec} onChange={(e) => setCrossfadeSec(Number(e.target.value))} className="input-control min-h-[34px] bg-white px-2 font-mono text-[13.5px]">
+                <option value={0}>0s</option>
+                <option value={0.3}>0.3s</option>
+                <option value={0.5}>0.5s</option>
+              </select>
+            </label>
+            <label className="flex cursor-pointer items-center gap-1.5 font-semibold">
+              <input type="checkbox" checked={normalizeLoudness} onChange={(e) => setNormalizeLoudness(e.target.checked)} className="h-4 w-4 accent-[#FF5A1F]" />
+              <span>-14 LUFS</span>
+            </label>
+            <label className="flex cursor-pointer items-center gap-1.5 font-semibold">
+              <input type="checkbox" checked={burnSubtitles} onChange={(e) => setBurnSubtitles(e.target.checked)} className="h-4 w-4 accent-[#FF5A1F]" />
+              <Subtitles className="h-4 w-4 text-[#EA580C]" />
+              <span>Đốt phụ đề .ass</span>
+            </label>
           </div>
-        </div>
-
-        {/* Loudnorm & Burn Vietnamese ASS Subtitles */}
-        <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
-          <label className="flex cursor-pointer items-center justify-between gap-3 rounded-[10px] border border-[#E2E8F0] bg-white p-4">
-            <div>
-              <div className="text-[14.5px] font-bold text-[#0F172A]">
-                Chuẩn hóa âm lượng -14 LUFS (Loudnorm)
-              </div>
-              <div className="mt-0.5 text-[13.5px] text-[#475569]">
-                Đạt chuẩn âm lượng YouTube Shorts &amp; TikTok, không vỡ tiếng
-              </div>
-            </div>
-            <input
-              type="checkbox"
-              checked={normalizeLoudness}
-              onChange={(e) => setNormalizeLoudness(e.target.checked)}
-              className="h-5 w-5 shrink-0 rounded-[4px] accent-[#FF5A1F]"
-            />
-          </label>
-
-          <label className="flex cursor-pointer items-center justify-between gap-3 rounded-[10px] border border-[#E2E8F0] bg-white p-4">
-            <div>
-              <div className="flex items-center gap-1.5 text-[14.5px] font-bold text-[#0F172A]">
-                <Subtitles className="h-4 w-4 text-[#EA580C]" />
-                <span>Đốt phụ đề Tiếng Việt (.ass) trực tiếp lên Video</span>
-              </div>
-              <div className="mt-0.5 text-[13.5px] text-[#475569]">
-                UTF-8 NFC chuẩn dấu tiếng Việt (Segoe UI · libass), vẫn giữ kèm bản sạch
-              </div>
-            </div>
-            <input
-              type="checkbox"
-              checked={burnSubtitles}
-              onChange={(e) => setBurnSubtitles(e.target.checked)}
-              className="h-5 w-5 shrink-0 rounded-[4px] accent-[#FF5A1F]"
-            />
-          </label>
         </div>
 
         {burnSubtitles && (
-          <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-3">
+          <div className="flex flex-wrap items-center gap-2">
+            <span className="text-[13.5px] font-semibold text-[#475569]">Kiểu phụ đề:</span>
             {SUBTITLE_PRESETS.map((preset) => (
               <button
                 key={preset.id}
                 type="button"
                 onClick={() => setSubtitlePreset(preset.id)}
-                className={`cursor-pointer rounded-[10px] border p-3 text-left transition-all ${
-                  subtitlePreset === preset.id
-                    ? 'border-[#FF5A1F] bg-white shadow-xs ring-1 ring-[#FF5A1F]/25'
-                    : 'border-[#E2E8F0] bg-white/80 hover:border-[#FDBA74]'
+                className={`min-h-[34px] cursor-pointer rounded-[7px] border px-3 text-[13.5px] font-semibold ${
+                  subtitlePreset === preset.id ? 'border-[#FF5A1F] bg-white text-[#C2410C]' : 'border-[#E2E8F0] bg-white/75 text-[#475569]'
                 }`}
               >
-                <div className="text-[14.5px] font-bold text-[#0F172A]">{preset.label}</div>
-                <div className="mt-0.5 text-[13px] text-[#475569]">{preset.hint}</div>
+                {preset.label}
               </button>
             ))}
           </div>
         )}
 
-        <div className="flex flex-wrap items-center justify-between gap-3 pt-1">
-          <span className="text-[14px] text-[#475569]">
-            Xuất đồng thời <strong>MasterVideo.mp4 (Sạch)</strong>
-            {burnSubtitles ? ' + Bản Đốt Phụ Đề (.ass)' : ''} + file <strong>.srt / .ass</strong>.
+        <div className="flex flex-wrap items-center justify-between gap-3 border-t border-[#FED7AA] pt-3">
+          <span className="font-mono text-[13.5px] font-semibold text-[#047857]">
+            {winningClipCount}/{item.shots.length} clip sẵn sàng ghép Master
           </span>
           <button
             type="button"
             disabled={rendering || winningClipCount === 0}
             onClick={() => void handleRenderMaster()}
-            className="btn-primary min-h-[46px] shrink-0 whitespace-nowrap px-6 py-2.5 text-[15px] font-bold"
+            className="btn-primary min-h-[42px] px-5 py-2 text-[14.5px] font-bold"
           >
-            {rendering ? (
-              <RefreshCw className="h-5 w-5 animate-spin" />
-            ) : (
-              <Film className="h-5 w-5" />
-            )}
-            <span>
-              {rendering
-                ? 'FFmpeg đang ghép & trộn âm thanh...'
-                : 'Render MasterVideo Hoàn Chỉnh (FFmpeg)'}
-            </span>
+            {rendering ? <RefreshCw className="h-4 w-4 animate-spin" /> : <Film className="h-4 w-4" />}
+            <span>{rendering ? 'FFmpeg đang render...' : `Render MasterVideo ${resolutionTier}`}</span>
           </button>
         </div>
       </div>
 
-      {/* 4. RENDERED MASTER OUTPUT PLAYBACK & DOWNLOADS */}
+      {/* 4. Rendered Master Playback & Direct Downloads */}
       {(cleanMasterUrl || burnedMasterUrl) && (
-        <div className="space-y-4 rounded-[12px] border border-[#A7F3D0] bg-[#ECFDF5]/60 p-5">
-          <div className="flex flex-wrap items-center justify-between gap-3">
-            <div className="flex items-center gap-2 font-display text-lg font-bold text-[#047857]">
+        <div className="space-y-3 rounded-[12px] border border-[#A7F3D0] bg-[#ECFDF5]/60 p-4">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div className="flex items-center gap-2 font-display text-base font-bold text-[#047857]">
               <CheckCircle2 className="h-5 w-5" />
-              <span>MasterVideo Hoàn Chỉnh Đã Sẵn Sàng!</span>
+              <span>MasterVideo Đã Sẵn Sàng</span>
+              {renderResult?.metrics && (
+                <span className="font-mono text-[13px] font-semibold text-[#475569]">
+                  · {renderResult.metrics.width}×{renderResult.metrics.height} · {renderResult.metrics.durationSec.toFixed(1)}s
+                  {renderResult.integratedLufs !== null ? ` · ${renderResult.integratedLufs.toFixed(1)} LUFS` : ''}
+                </span>
+              )}
             </div>
 
             {cleanMasterUrl && burnedMasterUrl && (
-              <div className="inline-flex rounded-[8px] border border-[#A7F3D0] bg-white p-1">
-                <button
-                  type="button"
-                  onClick={() => setPreviewVariant('burned')}
-                  className={`min-h-[34px] cursor-pointer rounded-[6px] px-3 py-1 text-[13.5px] font-bold ${
-                    previewVariant === 'burned'
-                      ? 'bg-[#FF5A1F] text-white'
-                      : 'text-[#475569] hover:text-[#0F172A]'
-                  }`}
-                >
-                  Bản Đốt Phụ Đề (.ass)
+              <div className="inline-flex rounded-[7px] border border-[#A7F3D0] bg-white p-0.5">
+                <button type="button" onClick={() => setPreviewVariant('burned')} className={`cursor-pointer rounded-[5px] px-2.5 py-1 text-[13px] font-bold ${previewVariant === 'burned' ? 'bg-[#FF5A1F] text-white' : 'text-[#475569]'}`}>
+                  Đốt phụ đề
                 </button>
-                <button
-                  type="button"
-                  onClick={() => setPreviewVariant('clean')}
-                  className={`min-h-[34px] cursor-pointer rounded-[6px] px-3 py-1 text-[13.5px] font-bold ${
-                    previewVariant === 'clean'
-                      ? 'bg-[#FF5A1F] text-white'
-                      : 'text-[#475569] hover:text-[#0F172A]'
-                  }`}
-                >
-                  Bản Sạch (Clean MP4)
+                <button type="button" onClick={() => setPreviewVariant('clean')} className={`cursor-pointer rounded-[5px] px-2.5 py-1 text-[13px] font-bold ${previewVariant === 'clean' ? 'bg-[#FF5A1F] text-white' : 'text-[#475569]'}`}>
+                  Bản sạch
                 </button>
               </div>
             )}
           </div>
 
           {activePlayerUrl && (
-            <video
-              key={activePlayerUrl}
-              src={activePlayerUrl}
-              controls
-              className="h-72 w-full rounded-[12px] border border-[#E2E8F0] bg-[#0F172A] object-contain shadow-sm"
-            />
+            <video key={activePlayerUrl} src={activePlayerUrl} controls className="h-64 w-full rounded-[10px] bg-[#0F172A] object-contain" />
           )}
 
-          {/* ffprobe specs strip when fresh render result is present */}
-          {renderResult?.metrics && (
-            <div className="grid grid-cols-2 gap-3 font-mono tabular-nums sm:grid-cols-5">
-              <div className="rounded-[9px] border border-[#E2E8F0] bg-white p-3">
-                <span className="block text-[13px] font-semibold text-[#475569]">PHÂN GIẢI</span>
-                <span className="mt-0.5 block text-[15px] font-bold text-[#047857]">
-                  {renderResult.metrics.width}×{renderResult.metrics.height}
-                </span>
-              </div>
-              <div className="rounded-[9px] border border-[#E2E8F0] bg-white p-3">
-                <span className="block text-[13px] font-semibold text-[#475569]">THỜI LƯỢNG</span>
-                <span className="mt-0.5 block text-[15px] font-bold text-[#0369A1]">
-                  {renderResult.metrics.durationSec.toFixed(2)}s
-                </span>
-              </div>
-              <div className="rounded-[9px] border border-[#E2E8F0] bg-white p-3">
-                <span className="block text-[13px] font-semibold text-[#475569]">SỐ CLIP</span>
-                <span className="mt-0.5 block text-[15px] font-bold text-[#0F172A]">
-                  {renderResult.clipCount} clip
-                  {renderResult.crossfadeApplied ? ' · xfade' : ''}
-                </span>
-              </div>
-              <div className="rounded-[9px] border border-[#E2E8F0] bg-white p-3">
-                <span className="block text-[13px] font-semibold text-[#475569]">ÂM LƯỢNG</span>
-                <span className="mt-0.5 block text-[15px] font-bold text-[#C2410C]">
-                  {renderResult.integratedLufs !== null
-                    ? `${renderResult.integratedLufs.toFixed(1)} LUFS`
-                    : renderResult.metrics.hasAudio
-                      ? 'Có audio'
-                      : 'Im lặng'}
-                </span>
-              </div>
-              <div className="rounded-[9px] border border-[#E2E8F0] bg-white p-3">
-                <span className="block text-[13px] font-semibold text-[#475569]">DUNG LƯỢNG</span>
-                <span className="mt-0.5 block text-[15px] font-bold text-[#0F172A]">
-                  {(renderResult.metrics.fileSizeBytes / (1024 * 1024)).toFixed(2)} MB
-                </span>
-              </div>
-            </div>
-          )}
-
-          {/* Download Links Row */}
-          <div className="flex flex-wrap items-center gap-2.5 pt-1">
+          <div className="flex flex-wrap items-center gap-2">
             {burnedMasterUrl && (
-              <a
-                href={resolveArtifactUrl(burnedMasterUrl)}
-                download
-                className="btn-primary min-h-[40px] px-4 py-1.5 text-[14px]"
-              >
-                <Download className="h-4 w-4" />
-                <span>Tải MP4 Đốt Phụ Đề</span>
+              <a href={resolveArtifactUrl(burnedMasterUrl)} download className="btn-primary min-h-[38px] px-3.5 py-1.5 text-[13.5px]">
+                <Download className="h-4 w-4" /> MP4 Đốt Phụ Đề
               </a>
             )}
             {cleanMasterUrl && (
-              <a
-                href={resolveArtifactUrl(cleanMasterUrl)}
-                download
-                className="btn-secondary min-h-[40px] px-4 py-1.5 text-[14px]"
-              >
-                <Download className="h-4 w-4 text-[#EA580C]" />
-                <span>Tải MP4 Sạch (Clean)</span>
+              <a href={resolveArtifactUrl(cleanMasterUrl)} download className="btn-secondary min-h-[38px] px-3.5 py-1.5 text-[13.5px]">
+                <Download className="h-4 w-4 text-[#EA580C]" /> MP4 Sạch
               </a>
             )}
             {srtUrl && (
-              <a
-                href={resolveArtifactUrl(srtUrl)}
-                download
-                className="btn-secondary min-h-[40px] px-3.5 py-1.5 font-mono text-[13.5px]"
-              >
-                <FileText className="h-4 w-4 text-[#0369A1]" />
-                <span>Tải .srt</span>
+              <a href={resolveArtifactUrl(srtUrl)} download className="btn-secondary min-h-[38px] px-3 py-1.5 font-mono text-[13px]">
+                <FileText className="h-4 w-4 text-[#0369A1]" /> .srt
               </a>
             )}
             {assUrl && (
-              <a
-                href={resolveArtifactUrl(assUrl)}
-                download
-                className="btn-secondary min-h-[40px] px-3.5 py-1.5 font-mono text-[13.5px]"
-              >
-                <Subtitles className="h-4 w-4 text-[#047857]" />
-                <span>Tải .ass</span>
+              <a href={resolveArtifactUrl(assUrl)} download className="btn-secondary min-h-[38px] px-3 py-1.5 font-mono text-[13px]">
+                <Subtitles className="h-4 w-4 text-[#047857]" /> .ass
               </a>
             )}
           </div>

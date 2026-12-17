@@ -5,26 +5,29 @@ import { useRoute } from '@/lib/router';
 const AutopilotPage = lazy(() =>
   import('@/pages/AutopilotPage').then((m) => ({ default: m.AutopilotPage })),
 );
-const CasesPage = lazy(() =>
-  import('@/pages/CasesPage').then((m) => ({ default: m.CasesPage })),
-);
-const StudioPage = lazy(() =>
-  import('@/pages/StudioPage').then((m) => ({ default: m.StudioPage })),
-);
-const ChannelsPage = lazy(() =>
-  import('@/pages/ChannelsPage').then((m) => ({ default: m.ChannelsPage })),
-);
-const BiblePage = lazy(() =>
-  import('@/pages/BiblePage').then((m) => ({ default: m.BiblePage })),
+const ExplainerPage = lazy(() =>
+  import('@/pages/ExplainerPage').then((m) => {
+    const mod = m as unknown as {
+      ExplainerPage?: React.ComponentType;
+      default?: React.ComponentType;
+    };
+    return { default: mod.ExplainerPage ?? (mod.default as React.ComponentType) };
+  }),
 );
 const BridgeQaPage = lazy(() =>
   import('@/pages/BridgeQaPage').then((m) => ({ default: m.BridgeQaPage })),
 );
-const DistributionPage = lazy(() =>
-  import('@/pages/DistributionPage').then((m) => ({ default: m.DistributionPage })),
+const LibraryPage = lazy(() =>
+  import('@/pages/LibraryPage').then((m) => ({ default: m.LibraryPage })),
 );
 const SettingsPage = lazy(() =>
   import('@/pages/SettingsPage').then((m) => ({ default: m.SettingsPage })),
+);
+const StudioPage = lazy(() =>
+  import('@/pages/StudioPage').then((m) => ({ default: m.StudioPage })),
+);
+const CasesPage = lazy(() =>
+  import('@/pages/CasesPage').then((m) => ({ default: m.CasesPage })),
 );
 
 function RouteLoader(): React.ReactElement {
@@ -45,18 +48,22 @@ export function App(): React.ReactElement {
     switch (route.path) {
       case '/autopilot':
         return <AutopilotPage />;
-      case '/cases':
-        return <CasesPage />;
-      case '/studio':
-        return <StudioPage />;
-      case '/channels':
-        return <ChannelsPage />;
-      case '/bible':
-        return <BiblePage />;
+      case '/explainer':
+        return <ExplainerPage />;
       case '/bridge':
         return <BridgeQaPage />;
       case '/distribution':
-        return <DistributionPage />;
+        return <BridgeQaPage initialTab="publish" />;
+      case '/library':
+        return <LibraryPage />;
+      case '/channels':
+        return <LibraryPage initialTab="episodes" />;
+      case '/bible':
+        return <LibraryPage initialTab="bible" />;
+      case '/studio':
+        return <StudioPage />;
+      case '/cases':
+        return <CasesPage />;
       case '/settings':
         return <SettingsPage />;
       default:
