@@ -5,8 +5,12 @@
 > Tài liệu vận hành chi tiết cho 8 vai trò Agent, 3 Human Gates, 5 khóa liên tục hình ảnh và 4 sổ cái nội dung xem tại **[`docs/AGENT_OPERATING_PLAYBOOK.md`](./docs/AGENT_OPERATING_PLAYBOOK.md)**.
 >
 > Báo cáo kiểm toán chuyên sâu 8 luồng logic, kiến trúc **Tier-1 Breakthrough** và lộ trình chiến lược **Tier-2 (V2 Roadmap)** xem tại **[`docs/DEEP_LOGIC_AUDIT_AND_BREAKTHROUGH_ROADMAP.md`](./docs/DEEP_LOGIC_AUDIT_AND_BREAKTHROUGH_ROADMAP.md)**.
+>
+> Ghi nhận bản quyền nguồn mở MIT và kiến trúc clean-room cho động cơ **Explainer 60fps Studio** xem tại **[`docs/EXPLAINER_MIT_ATTRIBUTION.md`](./docs/EXPLAINER_MIT_ATTRIBUTION.md)**.
 
-### Điểm Nổi Bật Bản Nâng Cấp Tier-1 (Khép Kín Từ Ý Tưởng Đến Master Phát Sóng)
+### Điểm Nổi Bật Bản Nâng Cấp Hybrid Studio (AI Điện Ảnh + Code Explainer 60fps)
+- **Explainer 60fps Studio (`$0` Phí API · Hybrid Google Flow + Code Motion Graphics):** Dựng đồ họa kiến thức, biểu đồ, bản đồ ghim, sơ đồ kiến trúc và code diff sắc nét tiếng Việt 60fps hoàn toàn cục bộ (6 phong cách kênh *Vox, Kurzgesagt, ByteByteGo, 3Blue1Brown, Fern Noir, Shorts Kinetic*, 12 bộ dựng Canvas2D tất định, 24 mẫu khởi tạo thuộc 8 danh mục, Readcheck QA chống chồng chữ). Hỗ trợ xuất MP4 `60fps H.264` qua luồng FFmpeg MJPEG pipe (kèm phụ đề `.srt`/`.ass` & `-14 LUFS`), xuất tệp HTML độc lập `window.seekTo(t)` và **gắn 1 chạm vào Shot** trong tập phim (`engine_track = 'code_explainer_60fps'`, `$0` chi phí, `0` credit, `0` visible watermark, tự trích `last_frame.png` nối cảnh).
+- **Luồng Sáng Tạo Tinh Gọn 5 Mục (Streamlined Creator Flow):** Rút gọn thanh điều hướng chính còn 5 điểm chạm rõ ràng (**AI Tạo Phim**, **Explainer 60fps**, **Dựng & Xuất Phim**, **Dự Án & Nhân Vật**, **Cài Đặt**) cùng nhóm **Nâng cao** thu gọn (`/studio`, `/cases`), hợp nhất hoàn toàn `/distribution` vào Tab 4 của `/bridge` và `/channels` + `/bible` vào `/library` (vẫn giữ nguyên các đường dẫn cũ không đứt gãy).
 - **Precision Multi-Take NLE Finishing (`720p`/`1080p`):** So sánh Multi-Take A/B đồng bộ và chốt Winner (`selected_take_id`), cắt đầu/đuôi lỗi AI (`Auto-Trim Warp 0.4s/0.4s`) kèm tách lại `last_frame.png` sạch tại `trimEndSec - 0.08s`, nối cảnh `xfade`/`acrossfade` an toàn, đốt phụ đề tiếng Việt UTF-8 NFC qua `libass` (`.ass` preset `tiktok_bold`/`cinema_16_9`/`minimal`), đóng gói đủ `MasterVideo.mp4` + `MasterVideo_subtitled.mp4` + `subtitles.srt` + `subtitles.ass` trong `PublishKit.zip`.
 - **Voiceover Tiếng Việt Gemini 3.8 TTS & Hậu Kỳ Âm Thanh Studio:** Hỗ trợ `gemini-3.8-flash-tts` / `gemini-3.8-flash-lite-tts` (giọng đơn hoặc hội thoại 2 nhân vật, tự bọc header RIFF WAV 44 byte cho luồng PCM 24kHz), tải lên VO/BGM cục bộ (≤ 50 MB), tùy chọn nhạc nền `lyria-3.5`, trộn `sidechaincompress` ducking và chuẩn âm lượng `-14 LUFS` (`loudnorm`).
 - **3-Frame Bible-Anchored Vision QA & 1-Click Surgical Retake:** Tự động trích xuất 3 keyframe thật (`head`/`mid`/`tail`, `-fps_mode vfr`) đối chiếu trực tiếp ảnh chân dung Visual Bible và `last_frame.png` của shot trước bằng `gemini-3.8-flash` (hoặc chế độ Dry-Run trung thực `visionScored: false`), hỗ trợ nút 1 chạm **Áp dụng Retake Fix** làm sạch prompt (0 rò rỉ thuật ngữ) và đẩy SSE tức thì sang Chrome Side-Panel.
@@ -23,17 +27,16 @@ FlowForge Studio vận hành theo cơ chế **Dual Engine** hợp pháp 100%, tu
 - **Đường B — Vertex AI GA (`VERTEX_API_KEY` Express Mode hoặc GCP Project/ADC):** Chạy `veo-3.1-lite-generate-001`, `veo-3.1-fast-generate-001` và `veo-3.1-generate-001`. *(Lưu ý: toàn bộ `veo-3.1-*-preview` trên Gemini Developer API đã ngừng hoạt động từ 22/10/2026 và `imagen-4` ngừng từ 17/08/2026.)*
 - **Chế độ Dry-Run + FFmpeg Local trung thực:** Chạy trải nghiệm trọn vòng ngay lập tức trên Windows không cần dán API key; mọi giới hạn Dry-Run đều minh bạch (YouTube URL ở Module `#14` khóa `Live-Only`, Continuity QA ở `/bridge` chạy `ffprobe` thật và chấm tay 5 trục — không tự bịa điểm Vision).
 
-### 7 Màn Hình Chính Trong Web App
+### Luồng Sáng Tạo Tinh Gọn — 5 Màn Hình Chính (+ Nhóm `Nâng cao` Thu Gọn)
 
 | Tuyến đường | Chức năng chính |
 | :--- | :--- |
-| **`/cases`** *(Trang chủ)* | Thư viện 6 Pure Case Blueprints, **Smart Case Advisor Wizard** (5 câu hỏi), **Unit-Economics Simulator** (thanh trượt Re-roll `1.5x–3.5x`, so sánh 2 đường Pass-2 của C4), nút gắn Upstream Module `#14` và hộp cảnh báo 3 NO-GO Traps. |
-| **`/studio`** | Canvas kéo-thả kiểu n8n (`@xyflow/react` v12 + `@dagrejs/dagre` Auto-Layout + Kahn Cycle Validator), 15 Custom Nodes, Dynamic Launch Form, Batch Fan-Out, Live SSE Inspector, Prompt Auto-Repair Diff, Retry-from-Node và xuất `n8n-workflow.json` riêng cho từng Case. |
-| **`/channels`** | Cây `Channel → Series → Episodes`, **Episode State Graph Diff** (`state_in` vs `state_out`), **3-Second Hook Doctor** (chấm 0–100 + 4 biến thể A/B Apply), bảng **Post-Mortem Tuning** từ tập trước và kiểm Anti-Slop Jaccard N-gram. |
-| **`/bible`** | Kho Visual Bible xuyên dự án (`character`, `location`, `prop`, `product_plate` C3), bộ đếm trần reference (3 ảnh Veo / 6 ảnh Omni), và **2x2 / 3x3 Contact Sheet Builder + Local FFmpeg Auto Grid-Slicer**. |
-| **`/bridge`** | Hàng đợi `paused_human` đồng bộ thời gian thực qua SSE (`/api/bridge/stream`), so sánh **Multi-Take A/B** & chọn Winner, **AI Warp Trimmer** (tách `last_frame.png` sạch), **3-Frame Vision QA + 1-Click Surgical Retake**, **NLE Finishing Studio** (Gemini 3.8 TTS / Upload VO+BGM, `-14 LUFS`, burn-in `.ass` `720p`/`1080p`), tải `FlowProductionPack.zip`, quét thư mục thủ công và `Approve & Resume DAG`. |
-| **`/distribution`** | Trình phát HTML5 `<video controls>` (HTTP Range 206 streaming) chuyển đổi bản sạch vs bản burn-in `.ass`, tải `.srt`/`.ass` và `PublishKit.zip`, kiểm tuân thủ YT `private` / FTC / Same-Platform Duplicate / **VN Flow UI Watermark tự động** (`detectEpisodeFlowUiWatermarkRisk`), bảng **Cost & VN Watermark Ledger**, và form **Post-Mortem Analytics Loop**. |
-| **`/settings`** | Cấu hình tách biệt `GEMINI_API_KEY` (Đường A) & `VERTEX_API_KEY`/GCP (Đường B) lưu cục bộ tại `data/secrets.local.json` (gitignored, luôn mask khi trả về UI), chính sách Watermark VN, chẩn đoán `ffmpeg` / `node:sqlite` WAL và Reset/Reseed dữ liệu mẫu. |
+| **`/autopilot`** *(Mặc định)* | **AI Tạo Phim:** Nhập ý tưởng → tự sinh Kịch bản, Visual Bible nhân vật, Prompt sạch và đẩy thẳng sang Google Flow; hỗ trợ kế thừa Closing Hero Frame từ Tập N sang Shot 1 Tập N+1 và mở nhanh `/explainer`. |
+| **`/explainer`** | **Explainer 60fps (`$0` phí API):** Sinh kịch bản đa cảnh (Gemini 3.8 Flash hoặc Smart Offline), 6 phong cách kênh, 12 bộ dựng Canvas2D 60fps, 24 mẫu 8 danh mục, Readcheck QA, xuất MP4 60fps qua local FFmpeg pipe + `.ass`, xuất HTML độc lập `window.seekTo(t)` và **Chèn thẳng vào Shot** của tập phim. |
+| **`/bridge`** *(gồm `/distribution`)* | **Dựng & Xuất Phim (4 Tab):** Hàng đợi `paused_human` đồng bộ SSE, so sánh **Multi-Take A/B**, **AI Warp Trimmer** (tách `last_frame.png` sạch), **3-Frame Vision QA + 1-Click Surgical Retake**, **NLE Finishing Studio** (`-14 LUFS`, burn-in `.ass`), Flow Importer modal, nút **Chèn cảnh Explainer 60fps** và Tab 4 **Xuất & Phát Hành** (`PublishKit.zip`, Compliance VN/FTC, Cost Ledger & Post-Mortem). |
+| **`/library`** *(gồm `/channels`, `/bible`)* | **Dự Án & Nhân Vật (2 Tab):** Quản lý cây `Channel → Series → Episodes` (`state_in`/`state_out`, Hook Doctor) kết hợp kho **Visual Bible** nhân vật/bối cảnh/đạo cụ và bộ đếm giới hạn ảnh tham chiếu (`3/3 Veo` vs `6/6 Omni`). |
+| **`/settings`** | **Cài Đặt:** Ghép nối Chrome MV3 Companion Extension, thư mục Downloads, tách biệt `GEMINI_API_KEY` (Đường A) & `VERTEX_API_KEY`/GCP (Đường B) lưu cục bộ tại `data/secrets.local.json`, cùng mục **Cài Đặt Nâng Cao** (chẩn đoán `ffmpeg`/`sqlite`, concurrency, webhooks). |
+| **`/studio`** & **`/cases`** *(Nhóm `Nâng cao`)* | **Flow Studio (DAG)** (`@xyflow/react` v12, 15 Custom Nodes, xuất `n8n-workflow.json`) và **Case Blueprints** (6 mô hình C1–C6, Smart Case Advisor & Unit-Economics Simulator). *(Các đường dẫn cũ `/channels`, `/bible`, `/distribution` vẫn hoạt động đầy đủ như alias.)* |
 
 ---
 
@@ -66,6 +69,7 @@ Mỗi bài toán là một Blueprint độc lập (6–11 node, cấu trúc DAG 
 | **Vertex AI Veo 3.1 GA** | Vertex AI (`VERTEX_API_KEY` / ADC) | Lite: `$0.05/s` (720p) / `$0.08/s` (1080p) · Fast: `$0.10–$0.12/s` · Std: `$0.40/s` (`4K`: `$0.60/s`) | Lite không có Extend/4K; nhảy chéo Pha 2 tính `1.5x` |
 | **Nano Banana Images** | AI Studio (`GEMINI_API_KEY`) | `2.1`/`3.1-flash-lite`: `$0.0336`/1K · `3.1-flash`: `$0.067`/1K · `3-pro`: `$0.134`/1K | Batch API giảm `-50%`; Contact Sheet 2x2 tiết kiệm `4x` |
 | **Lyria 3.5 & Gemini 3.8 TTS** | AI Studio (`GEMINI_API_KEY`) | Lyria: `$0.08`/bài · TTS: `$9`/1M audio tokens (`~$0.022`/phút TV) | Nhạc sạch Content ID, giữ chuẩn 6 thanh điệu TV |
+| **Code Explainer 60fps** | Cục bộ (Canvas2D + FFmpeg 9.0.2) | **`$0` / video** (`0` Flow credits) | Sạch `0` visible watermark, chữ tiếng Việt chuẩn NFC, gắn thẳng vào Shot của tập phim Hybrid |
 | **Google Flow UI (VN)** | Free / Plus / Pro / Ultra 5x / Ultra 20x | `50 cr/ngày` đến `25,000 cr/tháng` (không cộng dồn) | **Cảnh báo VN:** Flow UI có thể khóa cứng visible watermark ngay cả Ultra 20x — chỉ API chính thức đảm bảo xuất thương mại sạch visible watermark (giữ SynthID ẩn) |
 
 ---
@@ -146,7 +150,7 @@ Extension **FlowForge Companion** hoạt động hoàn toàn ở chế độ h�
 
 ```powershell
 pnpm typecheck   # Kiểm tra TypeScript strict (tsc --noEmit) trên shared/, server/, client/, tests/
-pnpm test        # Chạy toàn bộ 8 bộ Vitest (DAG WAL restart + mutex, 6 Cases + n8n Enqueue, Veo/FTC validators, FFmpeg 9.0.2 thật, E2E Hono API, Extension Security + Takeout/Folder Importer, AI Autopilot, và Tier-1 NLE Finishing / Gemini PCM-WAV / 3-Frame Vision QA / Ep N+1 Continuity)
+pnpm test        # Chạy toàn bộ 9 bộ Vitest (DAG WAL restart + mutex, 6 Cases + n8n Enqueue, Veo/FTC validators, FFmpeg 9.0.2 thật, E2E Hono API, Extension Security + Takeout/Folder Importer, AI Autopilot, Tier-1 NLE Finishing / Vision QA / Ep N+1 Continuity, và 60fps Code Explainer Studio + MJPEG Pipe + Hybrid Shot Bridge + MIT Hygiene)
 pnpm build       # Build Vite production bundle + kiểm tra TypeScript
 ```
 
