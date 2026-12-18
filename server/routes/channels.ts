@@ -11,6 +11,7 @@ import {
   EpisodeStateLedgerSchema,
   EpisodeStatusSchema,
   GenerateBgmRequestSchema,
+  GenerateFreeVietnameseVoRequestSchema,
   GenerateVoiceoverRequestSchema,
   HumanAuditEntrySchema,
   RenderFinishingRequestSchema,
@@ -58,6 +59,7 @@ import {
   generateVietnameseVoiceoverLive,
   recordAiAssistLog,
 } from '../services/gemini-adapter';
+import { generateEpisodeFreeVietnameseVoiceover } from '../services/free-vietnamese-tts';
 import { mapBibleAssetRow } from './bibles';
 
 const MAX_EPISODE_AUDIO_BYTES = 50 * 1024 * 1024; // 50 MB strict cap
@@ -1186,6 +1188,66 @@ export function createChannelSeriesEpisodeRoutes(
     });
   });
 
+  // Free Multi-Character Vietnamese Neural TTS ($0 API Key, $0 Flow Credit) + Voiceover-Driven Shot Timing
+  episodesApp.post('/:episodeId/voiceover/generate-free', async (c) => {
+    const episodeId = c.req.param('episodeId');
+    const ep = db.prepare('SELECT id FROM episodes WHERE id = ?').get(episodeId);
+    if (!ep) {
+      return c.json({ error: `Episode "${episodeId}" not found.` }, 404);
+    }
+
+    const body = await c.req.json().catch(() => ({}));
+    const parsed = GenerateFreeVietnameseVoRequestSchema.safeParse(body);
+    if (!parsed.success) {
+      return c.json(
+        { error: 'Invalid free Vietnamese TTS payload', details: parsed.error.flatten() },
+        400,
+      );
+    }
+
+    const t0 = Date.now();
+    try {
+      const result = await generateEpisodeFreeVietnameseVoiceover(
+        db,
+        episodeId,
+        parsed.data,
+        overrideDataDir,
+      );
+
+      recordAiAssistLog(db, {
+        feature: 'episode_voiceover_free_vi',
+        mode: result.provider === 'offline_fallback' ? 'dry_run' : 'live_gemini',
+        entityType: 'episode',
+        entityId: episodeId,
+        inputSummary: `shots=${result.shotCount}, multiChar=${parsed.data.multiCharacterAutoDetect}, syncDur=${parsed.data.syncShotDurations}`,
+        outputSummary: `ok provider=${result.provider}, dur=${result.totalDurationSec}s`,
+        latencyMs: Date.now() - t0,
+        estimatedCostUsd: 0,
+      });
+
+      sseHub?.publishBridge({
+        type: 'queue_updated',
+        payload: {
+          source: 'episode_free_voiceover_generated',
+          episodeId,
+          voiceoverUrl: result.voiceoverUrl,
+          totalDurationSec: result.totalDurationSec,
+        },
+        timestamp: new Date().toISOString(),
+      });
+
+      return c.json(result, 200);
+    } catch (err) {
+      return c.json(
+        {
+          error: err instanceof Error ? err.message : String(err),
+          code: 'FREE_VI_TTS_FAILED',
+        },
+        500,
+      );
+    }
+  });
+
   episodesApp.post('/:episodeId/audio/upload', async (c) => {
     const episodeId = c.req.param('episodeId');
     const ep = db.prepare('SELECT id FROM episodes WHERE id = ?').get(episodeId);
@@ -1456,6 +1518,7 @@ export function createChannelSeriesEpisodeRoutes(
       rawAspect === '16:9' || rawAspect === '1:1' ? rawAspect : '9:16';
 
     const selectedClips: Array<{
+      shotId: string;
       clip: NleClipInput;
       narration: string;
       lastFramePath: string | null;
@@ -1514,6 +1577,7 @@ export function createChannelSeriesEpisodeRoutes(
         String(s.subtitle_text ?? '').trim() || String(s.narration_vi ?? '').trim();
 
       selectedClips.push({
+        shotId: sid,
         clip: {
           path: fp,
           trimStartSec: effStart,
@@ -1547,15 +1611,36 @@ export function createChannelSeriesEpisodeRoutes(
       selectedClips.every((c) => c.trimmedDur >= req.crossfadeSec * 2 + 0.25);
     const effectiveFade = canCrossfade ? req.crossfadeSec : 0;
 
-    // Build real Vietnamese subtitle cues timed strictly to trimmed clip durations
+    // Build real Vietnamese subtitle cues: prefer exact VO timing map when Free Multi-Voice TTS generated it,
+    // otherwise align strictly to trimmed clip windows
     const cues: SubtitleCue[] = [];
     const anyShotHasNarration = selectedClips.some((c) => c.narration.length > 0);
+    const storedVoCfg = safeJson<EpisodeVoiceoverConfig | null>(ep.voiceover_config_json, null);
+    const voTimingByShotId = new Map(
+      (storedVoCfg?.timings ?? []).map((t) => [t.shotId, t]),
+    );
+    const totalTimelineSec = Math.max(
+      1,
+      selectedClips.reduce((acc, c, idx) => acc + c.trimmedDur - (idx > 0 ? effectiveFade : 0), 0),
+    );
+    const useVoTimings =
+      Boolean(ep.voiceover_path && fs.existsSync(String(ep.voiceover_path))) &&
+      voTimingByShotId.size > 0 &&
+      selectedClips.every((entry) => voTimingByShotId.has(entry.shotId));
+
     if (anyShotHasNarration) {
       let cursor = 0;
       for (let i = 0; i < selectedClips.length; i++) {
         const entry = selectedClips[i]!;
-        const startSec = i === 0 ? 0 : Math.max(0, cursor - effectiveFade);
-        const endSec = Math.max(startSec + 0.25, startSec + entry.trimmedDur);
+        const voTiming = useVoTimings ? voTimingByShotId.get(entry.shotId) : undefined;
+        const clipStartSec = i === 0 ? 0 : Math.max(0, cursor - effectiveFade);
+        const clipEndSec = Math.max(clipStartSec + 0.25, clipStartSec + entry.trimmedDur);
+        const startSec = voTiming
+          ? Math.max(0, Math.min(totalTimelineSec - 0.3, voTiming.startSec))
+          : clipStartSec;
+        const endSec = voTiming
+          ? Math.max(startSec + 0.3, Math.min(totalTimelineSec, voTiming.endSec + 0.15))
+          : clipEndSec;
         if (entry.narration) {
           cues.push({
             startSec: Math.round(startSec * 1000) / 1000,
@@ -1563,7 +1648,7 @@ export function createChannelSeriesEpisodeRoutes(
             text: entry.narration,
           });
         }
-        cursor = endSec;
+        cursor = clipEndSec;
       }
     } else {
       const fallbackText =

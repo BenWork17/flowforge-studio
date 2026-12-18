@@ -50,6 +50,8 @@ import type {
   FlowImportResponse,
   GenerateBgmRequest,
   GenerateBgmResponse,
+  GenerateFreeVietnameseVoRequest,
+  GenerateFreeVietnameseVoResponse,
   GenerateVoiceoverRequest,
   GenerateVoiceoverResponse,
   HealthResponse,
@@ -57,6 +59,7 @@ import type {
   HookDiagnoseRequest,
   HookDiagnosis,
   InstantiateCaseRequest,
+  LongFormScriptSplitRequest,
   MaskedSettingsResponse,
   NextEpisodeContextResponse,
   NoGoTrap,
@@ -409,6 +412,12 @@ export const api = {
       body: JSON.stringify(payload),
     }),
 
+  autopilotSplitScript: (payload: LongFormScriptSplitRequest) =>
+    requestJson<AutopilotPlanResponse>('/api/ai/autopilot/split-script', {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    }),
+
   autopilotExternalPrompt: (payload: AutopilotExternalPromptRequest) =>
     requestJson<AutopilotExternalPromptResponse>('/api/ai/autopilot/external-prompt', {
       method: 'POST',
@@ -523,6 +532,18 @@ export const api = {
   generateEpisodeVoiceover: (episodeId: string, payload: GenerateVoiceoverRequest) =>
     requestJson<GenerateVoiceoverResponse>(
       `/api/episodes/${encodeURIComponent(episodeId)}/voiceover/generate`,
+      {
+        method: 'POST',
+        body: JSON.stringify(payload),
+      },
+    ),
+
+  generateEpisodeFreeVoiceover: (
+    episodeId: string,
+    payload: Partial<GenerateFreeVietnameseVoRequest> = {},
+  ) =>
+    requestJson<GenerateFreeVietnameseVoResponse>(
+      `/api/episodes/${encodeURIComponent(episodeId)}/voiceover/generate-free`,
       {
         method: 'POST',
         body: JSON.stringify(payload),

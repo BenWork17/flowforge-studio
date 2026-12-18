@@ -18,6 +18,7 @@ import {
 } from 'lucide-react';
 import type {
   BridgeQueueItem,
+  FreeVietnameseVoiceProfile,
   RenderFinishingResponse,
   SubtitlePreset,
 } from '@shared/index';
@@ -38,6 +39,13 @@ const VOICE_OPTIONS: Array<{ id: string; label: string }> = [
   { id: 'Charon', label: 'Charon — Nam trầm điện ảnh' },
   { id: 'Aoede', label: 'Aoede — Nữ ấm áp' },
   { id: 'Fenrir', label: 'Fenrir — Nam mạnh mẽ' },
+];
+
+const FREE_VI_VOICE_OPTIONS: Array<{ id: FreeVietnameseVoiceProfile; label: string }> = [
+  { id: 'narrator', label: 'Người kể ấm áp (mặc định)' },
+  { id: 'mascot_mochi', label: 'Mochi — Cún hoạt hình dễ thương' },
+  { id: 'boy_nam', label: 'Bé Nam — Cậu bé năng động' },
+  { id: 'deep_male', label: 'Nam trầm điện ảnh' },
 ];
 
 const SUBTITLE_PRESETS: Array<{ id: SubtitlePreset; label: string }> = [
@@ -75,6 +83,10 @@ export function NleFinishingPanel({
   const [speaker2Name, setSpeaker2Name] = useState('Nhân vật B');
   const [speaker2Voice, setSpeaker2Voice] = useState('Charon');
   const [generatingVo, setGeneratingVo] = useState(false);
+  const [generatingFreeVo, setGeneratingFreeVo] = useState(false);
+  const [freeVoiceProfile, setFreeVoiceProfile] = useState<FreeVietnameseVoiceProfile>('narrator');
+  const [freeMultiChar, setFreeMultiChar] = useState(true);
+  const [freeSyncShotDurations, setFreeSyncShotDurations] = useState(true);
   const [uploadingVo, setUploadingVo] = useState(false);
   const [voNotice, setVoNotice] = useState('');
   const [localVoUrl, setLocalVoUrl] = useState<string | null>(item.episodeVoiceoverUrl ?? null);
@@ -152,6 +164,38 @@ export function NleFinishingPanel({
       ).length,
     [item.shots],
   );
+
+  const handleGenerateFreeVoiceover = async (): Promise<void> => {
+    if (!episodeId) return;
+    setGeneratingFreeVo(true);
+    setVoNotice('');
+    try {
+      const res = await api.generateEpisodeFreeVoiceover(episodeId, {
+        defaultVoiceProfile: freeVoiceProfile,
+        multiCharacterAutoDetect: freeMultiChar,
+        syncShotDurations: freeSyncShotDurations,
+        pauseBetweenShotsSec: 0.35,
+      });
+      if (res.ok && res.voiceoverUrl) {
+        setLocalVoUrl(res.voiceoverUrl);
+        setLocalVoDuration(res.totalDurationSec);
+        setVoNonce(Date.now());
+        setCrossfadeSec(0.25);
+        await onRefresh();
+        pushToast({
+          tone: 'success',
+          title: `Đã tạo giọng tiếng Việt miễn phí ($0 · ${res.totalDurationSec.toFixed(1)}s · ${res.shotCount} cảnh)!`,
+          description: res.syncedShotDurations
+            ? 'Đã tự động đồng bộ thời lượng từng cảnh theo giọng đọc thật.'
+            : undefined,
+        });
+      }
+    } catch (err) {
+      setVoNotice(err instanceof Error ? err.message : 'Lỗi tạo giọng tiếng Việt miễn phí.');
+    } finally {
+      setGeneratingFreeVo(false);
+    }
+  };
 
   const handleGenerateVoiceover = async (): Promise<void> => {
     if (!episodeId) return;
@@ -336,9 +380,63 @@ export function NleFinishingPanel({
           className="input-control w-full px-3 py-2 text-sm leading-relaxed"
         />
 
+        {/* Free $0 Multi-Character Vietnamese Neural TTS Bar */}
+        <div className="space-y-2.5 rounded-[10px] border border-[#A7F3D0] bg-[#ECFDF5]/75 p-3.5">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <span className="text-[14px] font-bold text-[#047857]">
+              Giọng Đọc Tiếng Việt Miễn Phí ($0 · Không cần API Key)
+            </span>
+            <span className="rounded-md border border-[#A7F3D0] bg-white px-2 py-0.5 font-mono text-[13px] font-bold text-[#047857]">
+              {item.shots.length} cảnh
+            </span>
+          </div>
+          <div className="flex flex-wrap items-center gap-2.5">
+            <select
+              value={freeVoiceProfile}
+              onChange={(e) => setFreeVoiceProfile(e.target.value as FreeVietnameseVoiceProfile)}
+              className="input-control min-h-[38px] min-w-[220px] flex-1 bg-white text-sm font-semibold"
+            >
+              {FREE_VI_VOICE_OPTIONS.map((v) => (
+                <option key={v.id} value={v.id}>
+                  {v.label}
+                </option>
+              ))}
+            </select>
+            <button
+              type="button"
+              disabled={generatingFreeVo}
+              onClick={() => void handleGenerateFreeVoiceover()}
+              className="btn-primary min-h-[40px] px-4 py-1.5 text-sm font-bold"
+            >
+              {generatingFreeVo ? <RefreshCw className="h-4 w-4 animate-spin" /> : <Volume2 className="h-4 w-4" />}
+              <span>{generatingFreeVo ? 'Đang tạo giọng Việt...' : 'Tạo Giọng Việt Miễn Phí ($0 · Khớp Cảnh)'}</span>
+            </button>
+          </div>
+          <div className="flex flex-wrap items-center gap-4 text-[13.5px] font-medium text-[#065F46]">
+            <label className="flex cursor-pointer items-center gap-1.5">
+              <input
+                type="checkbox"
+                checked={freeMultiChar}
+                onChange={(e) => setFreeMultiChar(e.target.checked)}
+                className="h-4 w-4 accent-[#059669]"
+              />
+              <span>Tự phân giọng đa nhân vật ([Mochi]/[Bé Nam]/[Người kể])</span>
+            </label>
+            <label className="flex cursor-pointer items-center gap-1.5">
+              <input
+                type="checkbox"
+                checked={freeSyncShotDurations}
+                onChange={(e) => setFreeSyncShotDurations(e.target.checked)}
+                className="h-4 w-4 accent-[#059669]"
+              />
+              <span>Tự khớp thời lượng cảnh theo giọng đọc</span>
+            </label>
+          </div>
+        </div>
+
         <div className="flex flex-wrap items-center gap-2.5">
-          <button type="button" disabled={generatingVo} onClick={() => void handleGenerateVoiceover()} className="btn-primary min-h-[40px] px-4 py-1.5 text-sm">
-            {generatingVo ? <RefreshCw className="h-4 w-4 animate-spin" /> : <Sparkles className="h-4 w-4" />}
+          <button type="button" disabled={generatingVo} onClick={() => void handleGenerateVoiceover()} className="btn-secondary min-h-[40px] px-4 py-1.5 text-sm">
+            {generatingVo ? <RefreshCw className="h-4 w-4 animate-spin" /> : <Sparkles className="h-4 w-4 text-[#EA580C]" />}
             <span>{generatingVo ? 'Đang tạo WAV...' : 'Tạo Giọng Đọc (Gemini TTS)'}</span>
           </button>
 
@@ -480,6 +578,7 @@ export function NleFinishingPanel({
               <span>Crossfade:</span>
               <select value={crossfadeSec} onChange={(e) => setCrossfadeSec(Number(e.target.value))} className="input-control min-h-[34px] bg-white px-2 font-mono text-[13.5px]">
                 <option value={0}>0s</option>
+                <option value={0.25}>0.25s</option>
                 <option value={0.3}>0.3s</option>
                 <option value={0.5}>0.5s</option>
               </select>

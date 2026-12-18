@@ -14,6 +14,7 @@ import {
   ExtractReferenceDnaRequestSchema,
   HookApplyRequestSchema,
   HookDiagnoseRequestSchema,
+  LongFormScriptSplitRequestSchema,
   PromptValidateRepairRequestSchema,
 } from '@shared/index';
 import { resolveDataPaths } from '../db/client';
@@ -35,6 +36,7 @@ import {
   planAutopilotProject,
   rewriteAutopilotShot,
 } from '../services/autopilot-service';
+import { splitLongFormScriptToPlan } from '../services/longform-script-service';
 import { MAX_INGEST_FILE_BYTES } from '../services/extension-security';
 import { assertSafePathWithin, sanitizeSlug } from '../services/ffmpeg-service';
 
@@ -194,6 +196,19 @@ export function createAiRoutes(
       return c.json({ error: 'Invalid autopilot plan input', details: parsed.error.flatten() }, 400);
     }
     const result = await planAutopilotProject(db, parsed.data, overrideDataDir);
+    return c.json(result);
+  });
+
+  app.post('/autopilot/split-script', async (c) => {
+    const body = await c.req.json().catch(() => ({}));
+    const parsed = LongFormScriptSplitRequestSchema.safeParse(body);
+    if (!parsed.success) {
+      return c.json(
+        { error: 'Invalid long-form script split input', details: parsed.error.flatten() },
+        400,
+      );
+    }
+    const result = await splitLongFormScriptToPlan(db, parsed.data, overrideDataDir);
     return c.json(result);
   });
 

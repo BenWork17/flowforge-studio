@@ -173,7 +173,7 @@ export const PromptValidateRepairRequestSchema = z.object({
   operationMode: ShotOperationModeSchema.default('ingredients_to_video'),
   aspectRatio: AspectRatioSchema.default('9:16'),
   resolution: ResolutionSchema.default('720p'),
-  durationSec: z.number().min(2).max(15).default(6),
+  durationSec: z.number().min(2).max(20).default(6),
   audioMode: AudioModeSchema.default('voiceover_first'),
   cameraMovement: CameraMovementSchema.default('dolly_in'),
   referenceAssetCount: z.number().int().min(0).max(10).default(2),
@@ -745,8 +745,8 @@ export const AutopilotPlanRequestSchema = z.object({
   topic: z.string().min(2),
   caseId: CaseIdSchema.default('C2'),
   aspectRatio: AspectRatioSchema.default('9:16'),
-  durationSec: z.number().int().min(15).max(300).default(45),
-  shotCount: z.number().int().min(3).max(8).default(5),
+  durationSec: z.number().int().min(15).max(900).default(45),
+  shotCount: z.number().int().min(3).max(60).default(5),
   mood: z.string().default('kịch tính, giàu cảm xúc điện ảnh'),
   audioMode: AudioModeSchema.default('voiceover_first'),
   language: z.string().default('vi-VN'),
@@ -785,7 +785,7 @@ export const AutopilotShotDraftSchema = z.object({
   cameraMovement: CameraMovementSchema.default('dolly_in'),
   lighting: z.string().default('cinematic atmospheric key lighting'),
   flowMode: ShotOperationModeSchema.default('ingredients_to_video'),
-  durationSec: z.number().min(2).max(15).default(6),
+  durationSec: z.number().min(2).max(20).default(6),
   audioMode: AudioModeSchema.default('voiceover_first'),
   referenceTempKeys: z.array(z.string()).default([]),
   compiledPrompt: z.string().min(1),
@@ -890,7 +890,7 @@ export const AutopilotCommitRequestSchema = z.object({
   episodeNumber: z.number().int().min(1).default(1),
   caseId: CaseIdSchema.default('C2'),
   aspectRatio: AspectRatioSchema.default('9:16'),
-  durationSec: z.number().int().min(15).max(300).default(45),
+  durationSec: z.number().int().min(15).max(900).default(45),
   audioMode: AudioModeSchema.default('voiceover_first'),
   styleToken: z.string().default('35mm cinematic realism'),
   lightingLock: z.string().default('balanced cinematic lighting'),
@@ -980,7 +980,7 @@ export const CreateEpisodeShotRequestSchema = z.object({
   modelId: VideoModelIdSchema.default('google-flow-ui-manual'),
   aspectRatio: AspectRatioSchema.default('9:16'),
   resolution: ResolutionSchema.default('720p'),
-  durationSec: z.number().min(2).max(15).default(6),
+  durationSec: z.number().min(2).max(20).default(6),
   audioMode: AudioModeSchema.default('voiceover_first'),
   cameraMovement: CameraMovementSchema.default('dolly_in'),
   referenceAssetIds: z.array(z.string()).default([]),
@@ -1353,6 +1353,77 @@ export const AntigravityIngestResponseSchema = z.object({
   estimatedCostUsd: z.literal(0),
 });
 export type AntigravityIngestResponse = z.infer<typeof AntigravityIngestResponseSchema>;
+
+// ============================================================================
+// Long-Form Full-Episode Script Splitter (2–15 min, up to 60 Shots across Acts)
+// & Free Multi-Voice Vietnamese Neural TTS (Voiceover-Driven Shot Timing)
+// ============================================================================
+
+export const LongFormScriptSplitRequestSchema = z.object({
+  scriptText: z.string().min(20),
+  seriesTitle: z.string().optional(),
+  episodeTitle: z.string().optional(),
+  channelName: z.string().optional(),
+  episodeNumber: z.number().int().min(1).default(1),
+  caseId: CaseIdSchema.default('C2'),
+  aspectRatio: AspectRatioSchema.default('16:9'),
+  stylePreset: z
+    .enum(['anime_2d_doraemon', 'drama_cinema', 'history_doc', 'product_ugc', 'custom'])
+    .default('anime_2d_doraemon'),
+  customStyleToken: z.string().optional(),
+  wordsPerMinute: z.number().int().min(100).max(200).default(145),
+  maxShots: z.number().int().min(6).max(60).default(24),
+  existingSeriesId: z.string().optional(),
+  existingChannelId: z.string().optional(),
+});
+export type LongFormScriptSplitRequest = z.infer<typeof LongFormScriptSplitRequestSchema>;
+
+export const FreeVietnameseVoiceProfileSchema = z.enum([
+  'narrator',
+  'mascot_mochi',
+  'boy_nam',
+  'deep_male',
+]);
+export type FreeVietnameseVoiceProfile = z.infer<typeof FreeVietnameseVoiceProfileSchema>;
+
+export const GenerateFreeVietnameseVoRequestSchema = z.object({
+  defaultVoiceProfile: FreeVietnameseVoiceProfileSchema.default('narrator'),
+  multiCharacterAutoDetect: z.boolean().default(true),
+  syncShotDurations: z.boolean().default(true),
+  pauseBetweenShotsSec: z.number().min(0).max(1.5).default(0.35),
+  /** Optional offline fallback when testing without internet access. */
+  allowOfflineFallback: z.boolean().default(false),
+});
+export type GenerateFreeVietnameseVoRequest = z.infer<typeof GenerateFreeVietnameseVoRequestSchema>;
+
+export const ShotVoiceoverTimingSchema = z.object({
+  shotId: z.string(),
+  shotCode: z.string(),
+  speaker: z.string(),
+  voiceProfile: FreeVietnameseVoiceProfileSchema,
+  narrationVi: z.string(),
+  audioPath: z.string(),
+  audioUrl: z.string(),
+  audioDurationSec: z.number(),
+  syncedShotDurationSec: z.number(),
+  startSec: z.number(),
+  endSec: z.number(),
+});
+export type ShotVoiceoverTiming = z.infer<typeof ShotVoiceoverTimingSchema>;
+
+export const GenerateFreeVietnameseVoResponseSchema = z.object({
+  ok: z.boolean(),
+  episodeId: z.string(),
+  provider: z.enum(['google_translate_vi_ffmpeg', 'edge_tts_vi', 'offline_fallback']),
+  voiceoverPath: z.string(),
+  voiceoverUrl: z.string(),
+  totalDurationSec: z.number(),
+  shotCount: z.number().int().min(0),
+  syncedShotDurations: z.boolean(),
+  estimatedCostUsd: z.literal(0),
+  timings: z.array(ShotVoiceoverTimingSchema),
+});
+export type GenerateFreeVietnameseVoResponse = z.infer<typeof GenerateFreeVietnameseVoResponseSchema>;
 
 // Re-export commonly paired types for convenience
 export {

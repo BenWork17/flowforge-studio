@@ -242,7 +242,7 @@ export const SeriesSchema = z.object({
   audioMode: AudioModeSchema.default('voiceover_first'),
   defaultCaseId: CaseIdSchema.default('C2'),
   aspectRatio: AspectRatioSchema.default('9:16'),
-  targetDurationSec: z.number().int().min(10).max(600).default(60),
+  targetDurationSec: z.number().int().min(10).max(1200).default(60),
   centerSafeFraming: z.boolean().default(true),
   nextEpisodeTuning: NextEpisodeTuningSchema.nullable().default(null),
   createdAt: z.string(),
@@ -359,8 +359,25 @@ export const EpisodeVoiceoverConfigSchema = z.object({
     )
     .optional(),
   modelUsed: z.string().nullable().optional(),
-  source: z.enum(['gemini_tts', 'uploaded', 'none']).optional(),
+  source: z.enum(['gemini_tts', 'free_vi_tts', 'uploaded', 'none']).optional(),
   durationSec: z.number().nullable().optional(),
+  provider: z.string().optional(),
+  defaultVoiceProfile: z.string().optional(),
+  multiCharacterAutoDetect: z.boolean().optional(),
+  syncShotDurations: z.boolean().optional(),
+  timings: z
+    .array(
+      z.object({
+        shotId: z.string(),
+        shotCode: z.string(),
+        speaker: z.string(),
+        voiceProfile: z.string(),
+        startSec: z.number(),
+        endSec: z.number(),
+        audioDurationSec: z.number(),
+      }),
+    )
+    .optional(),
   updatedAt: z.string().optional(),
 });
 export type EpisodeVoiceoverConfig = z.infer<typeof EpisodeVoiceoverConfigSchema>;

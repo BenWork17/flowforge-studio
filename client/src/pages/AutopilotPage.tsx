@@ -159,6 +159,44 @@ const ASSET_TYPE_VI: Record<BibleAssetType, string> = {
   sliced_tile: 'Ảnh đã cắt',
 };
 
+const SAMPLE_MOCHI_LONGFORM_SCRIPT = `[Hồi 1: Con Điểm 0 Định Mệnh]
+[Người kể]: Chiều thứ Năm nắng vàng rực rỡ trên xóm nhỏ yên bình, nhưng trên đầu cậu bé Nam dường như đang có cả một đám mây đen kéo tới.
+[Bé Nam]: Chết rồi, chết thật rồi! Bài kiểm tra Toán lại bị điểm 0 tròn trĩnh, mẹ mà biết chắc cắt luôn tiền ăn vặt cả tháng mất!
+[Người kể]: Nam đẩy phăng cánh cửa phòng ngủ áp mái, giơ cao tờ giấy kiểm tra đỏ chót khiến chú chó mập Mochi đang ngủ trưa trên chiếu tatami giật mình bật tung lên không trung.
+[Mochi]: Á á! Cậu chủ ơi, có động đất hay đĩa bay tới xâm chiếm Trái Đất thế? Sao mặt cậu trắng bệch như tờ giấy vậy?
+[Bé Nam]: Còn đáng sợ hơn cả đĩa bay nữa Mochi ơi! Ngày mai cô giáo kiểm tra lại cả chương Toán, tớ học mãi mà công thức cứ bay vèo ra ngoài cửa sổ!
+
+[Hồi 2: Bảo Bối Lò Nướng Bánh Mì Ghi Nhớ]
+[Mochi]: Chuyện nhỏ như con thỏ! Để Mochi lấy bảo bối xịn nhất trong chiếc túi thần kỳ màu xanh ra cứu nguy cho cậu chủ nhé!
+[Người kể]: Mochi mỉm cười đầy tự hào, thò đôi chân mũm mĩm vào túi xanh trước ngực rồi rút ra một chiếc lò nướng mini màu vàng pastel lấp lánh ánh sao.
+[Mochi]: Tèn ten! Lò Nướng Bánh Mì Ghi Nhớ phiên bản thế kỷ hai hai! Chỉ cần ép lát bánh mì nóng hổi lên trang vở là mọi chữ số sẽ in hệt vào mặt bánh.
+[Người kể]: Đôi bàn chân nhỏ nhắn của Mochi nhẹ nhàng ấn lát bánh mì vàng ươm xuống trang vở Toán; tức thì những công thức dài ngoằng phát sáng rực rỡ rồi nhảy lên mặt bánh.
+[Bé Nam]: Ôi trời ơi, thơm lừng mùi bơ sữa mà lại còn hiện rõ từng phép tính! Ăn một miếng là nhớ như in luôn thật hả Mochi?
+[Mochi]: Chuẩn không cần chỉnh! Nhưng nghe kỹ nhé: cậu chỉ được ép đúng vở Toán thôi, tuyệt đối đừng ăn bừa thứ khác kẻo đầu óc rối tung đấy!
+
+[Hồi 3: Rắc Rối Siêu Nhân Trong Giờ Kiểm Tra]
+[Người kể]: Nghe lời dặn xong xuôi, Nam hào hứng ăn hết ba lát bánh mì ghi nhớ rồi tiện tay vớ luôn cuốn truyện tranh Siêu Nhân Vũ Trụ ép thêm một lát nữa cho vui miệng.
+[Mochi]: Khoan đã Nam ơi, đó là truyện tranh siêu nhân chứ đâu phải sách Toán! Cậu mà ăn miếng đó là mai gặp chuyện lớn đấy!
+[Người kể]: Sáng hôm sau tại lớp học ngập nắng, Nam cầm bút viết công thức Toán nhanh như chớp khiến cả lớp tròn xoe mắt kinh ngạc.
+[Bé Nam]: Haha, mấy bài phân số này dễ ợt! Cứ đà này điểm mười nằm gọn trong lòng bàn tay mình rồi!
+[Người kể]: Đúng lúc chạm tới câu cuối cùng, lát bánh mì truyện tranh đột ngột phát tác: Nam đứng bật dậy trên ghế, chống nạnh tạo dáng Siêu Nhân Vũ Trụ khiến cả lớp phá lên cười nghiêng ngả.
+[Mochi]: Trời đất ơi, ngoài hành lang tớ còn nghe tiếng cậu hô chưởng siêu nhân! Đã bảo đừng ăn bánh mì truyện tranh rồi mà cậu chủ hậu đậu này!
+
+[Hồi 4: Chiếc Chuông Tím Lúc Hoàng Hôn]
+[Người kể]: May mắn thay bài làm vẫn đạt chín điểm đỏ rực, chiều hôm đó Nam ôm bụng no căng cười tít mắt ăn mừng bánh rán cùng Mochi trên chiếu tatami.
+[Người kể]: Khi hoàng hôn nhuộm tím khung cửa sổ áp mái, chiếc chuông vàng trên cổ Mochi chợt lóe lên tia sáng tím lạ thường hướng về một bóng tai mèo máy bí ẩn dưới con hẻm nhỏ.`;
+
+const LONGFORM_STYLE_OPTIONS: Array<{
+  id: 'anime_2d_doraemon' | 'drama_cinema' | 'history_doc' | 'product_ugc' | 'custom';
+  label: string;
+}> = [
+  { id: 'anime_2d_doraemon', label: 'Hoạt Hình 2D Kiểu Doraemon' },
+  { id: 'drama_cinema', label: 'Phim Drama Điện Ảnh 35mm' },
+  { id: 'history_doc', label: 'Lịch Sử / Tài Liệu Kể Chuyện' },
+  { id: 'product_ugc', label: 'Quảng Cáo / Review Sản Phẩm' },
+  { id: 'custom', label: 'Tự Do (Nhập Style riêng)' },
+];
+
 function countWords(text: string): number {
   return text.trim().split(/\s+/).filter(Boolean).length;
 }
@@ -174,7 +212,17 @@ export function AutopilotPage(): React.ReactElement {
   const pushToast = useStudioStore((s) => s.pushToast);
 
   const [mode, setMode] = useState<AutopilotMode>('new_series');
+  const [uiMode, setUiMode] = useState<'new_series' | 'next_episode' | 'long_script'>('new_series');
   const [selectedSeriesId, setSelectedSeriesId] = useState('');
+  const [longScriptText, setLongScriptText] = useState('');
+  const [longScriptSeriesTitle, setLongScriptSeriesTitle] = useState('');
+  const [longScriptEpisodeTitle, setLongScriptEpisodeTitle] = useState('');
+  const [longScriptStylePreset, setLongScriptStylePreset] = useState<
+    'anime_2d_doraemon' | 'drama_cinema' | 'history_doc' | 'product_ugc' | 'custom'
+  >('anime_2d_doraemon');
+  const [longScriptMaxShots, setLongScriptMaxShots] = useState(18);
+  const [longScriptWpm, setLongScriptWpm] = useState(145);
+  const [longScriptAttachSeriesId, setLongScriptAttachSeriesId] = useState('');
   const [topic, setTopic] = useState(IDEA_PRESETS[0]!.topic);
   const [caseId, setCaseId] = useState<CaseId>('C2');
   const [aspectRatio, setAspectRatio] = useState<AspectRatio>('9:16');
@@ -271,8 +319,16 @@ export function AutopilotPage(): React.ReactElement {
     const qMode = route.params.get('mode');
     const qSeriesId = route.params.get('seriesId');
     const qCaseId = route.params.get('caseId') as CaseId | null;
-    if (qMode === 'next_episode') setMode('next_episode');
-    if (qSeriesId) setSelectedSeriesId(qSeriesId);
+    if (qMode === 'next_episode') {
+      setMode('next_episode');
+      setUiMode('next_episode');
+    } else if (qMode === 'long_script') {
+      setUiMode('long_script');
+    }
+    if (qSeriesId) {
+      setSelectedSeriesId(qSeriesId);
+      setLongScriptAttachSeriesId(qSeriesId);
+    }
     if (qCaseId && (['C1', 'C2', 'C3', 'C6'] as CaseId[]).includes(qCaseId)) {
       setCaseId(qCaseId);
     }
@@ -329,6 +385,7 @@ export function AutopilotPage(): React.ReactElement {
 
   const applyPreset = (preset: IdeaPreset): void => {
     setMode('new_series');
+    setUiMode('new_series');
     setTopic(preset.topic);
     setCaseId(preset.caseId);
     setAspectRatio(preset.aspectRatio);
@@ -336,6 +393,63 @@ export function AutopilotPage(): React.ReactElement {
     setShotCount(preset.shotCount);
     setMood(preset.mood);
     setAudioMode(preset.audioMode);
+  };
+
+  const handleLoadMochiSampleScript = (): void => {
+    setLongScriptText(SAMPLE_MOCHI_LONGFORM_SCRIPT);
+    setLongScriptSeriesTitle('Mochi — Chú Chó Chuông Thần Kỳ');
+    setLongScriptEpisodeTitle('Tập 1: Chiếc Bánh Mì Ghi Nhớ (Bản Đầy Đủ 4 Hồi)');
+    setLongScriptStylePreset('anime_2d_doraemon');
+    setAspectRatio('16:9');
+    setLongScriptMaxShots(18);
+    setLongScriptWpm(145);
+    const mochiSeries = allSeries.find((s) => /mochi/i.test(s.title));
+    if (mochiSeries) setLongScriptAttachSeriesId(mochiSeries.id);
+    pushToast({ tone: 'success', title: 'Đã nạp mẫu kịch bản Tập 1 Mochi đầy đủ (4 Hồi · 18 cảnh)' });
+  };
+
+  const handleSplitLongFormScript = async (): Promise<void> => {
+    if (longScriptText.trim().length < 20) {
+      pushToast({ tone: 'warning', title: 'Hãy dán kịch bản đầy đủ (hoặc bấm nạp mẫu Mochi)' });
+      return;
+    }
+    setPlanning(true);
+    try {
+      const attachedSeries = allSeries.find((s) => s.id === longScriptAttachSeriesId);
+      const res = await api.autopilotSplitScript({
+        scriptText: longScriptText.trim(),
+        seriesTitle: longScriptSeriesTitle.trim() || attachedSeries?.title || undefined,
+        episodeTitle: longScriptEpisodeTitle.trim() || undefined,
+        episodeNumber: attachedSeries ? attachedSeries.episodes.length + 1 : 1,
+        caseId,
+        aspectRatio,
+        stylePreset: longScriptStylePreset,
+        wordsPerMinute: longScriptWpm,
+        maxShots: longScriptMaxShots,
+        existingSeriesId: attachedSeries?.id,
+        existingChannelId: attachedSeries?.channelId,
+      });
+      resetPendingFiles();
+      setPlan(res);
+      const totalSec = Math.round(res.shots.reduce((acc, s) => acc + s.durationSec, 0));
+      setDurationSec(Math.max(15, Math.min(900, totalSec)));
+      pushToast({
+        tone: 'success',
+        title: `Đã tách kịch bản thành ${res.shots.length} cảnh (~${Math.floor(totalSec / 60)}p${String(totalSec % 60).padStart(2, '0')}s)!`,
+        description: 'Kiểm tra từng cảnh bên dưới rồi bấm đẩy sang Google Flow hoặc Antigravity Neon XHigh.',
+      });
+      window.setTimeout(() => {
+        workbenchRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+      }, 120);
+    } catch (err) {
+      pushToast({
+        tone: 'error',
+        title: 'Tách kịch bản tập dài thất bại',
+        description: err instanceof Error ? err.message : '',
+      });
+    } finally {
+      setPlanning(false);
+    }
   };
 
   const buildPlanRequest = () => ({
@@ -750,11 +864,26 @@ export function AutopilotPage(): React.ReactElement {
 
       const hasPendingUploads = Object.keys(pendingFiles).length > 0;
 
+      const attachedLongSeries =
+        uiMode === 'long_script'
+          ? allSeries.find((s) => s.id === longScriptAttachSeriesId) ?? null
+          : null;
+      const targetExistingSeries =
+        uiMode === 'next_episode' ? selectedSeries : attachedLongSeries;
+      const effectiveCommitMode: AutopilotMode = targetExistingSeries ? 'next_episode' : 'new_series';
+      const computedDurationSec = Math.max(
+        15,
+        Math.min(
+          900,
+          Math.round(sanitizedShots.reduce((acc, s) => acc + s.durationSec, 0)) || durationSec,
+        ),
+      );
+
       const commitRes = await api.autopilotCommit({
-        mode,
-        existingChannelId: mode === 'next_episode' ? selectedSeries?.channelId : undefined,
-        existingSeriesId: mode === 'next_episode' ? selectedSeries?.id : undefined,
-        existingBibleId: mode === 'next_episode' ? selectedSeries?.bibleId ?? undefined : undefined,
+        mode: effectiveCommitMode,
+        existingChannelId: targetExistingSeries?.channelId,
+        existingSeriesId: targetExistingSeries?.id,
+        existingBibleId: targetExistingSeries?.bibleId ?? undefined,
         channelName: plan.channelName.trim() || 'Kênh Phim AI',
         niche:
           plan.caseId === 'C3'
@@ -770,7 +899,7 @@ export function AutopilotPage(): React.ReactElement {
         episodeNumber: plan.episodeNumber,
         caseId: plan.caseId,
         aspectRatio: plan.aspectRatio,
-        durationSec,
+        durationSec: computedDurationSec,
         audioMode: plan.audioMode,
         styleToken: plan.styleToken.trim() || '35mm cinematic realism',
         lightingLock: plan.lightingLock.trim() || 'balanced cinematic lighting',
@@ -874,12 +1003,15 @@ export function AutopilotPage(): React.ReactElement {
           {/* Mode Switcher + 4 Quick Presets + Compact Engine Pill */}
           <div className="flex flex-wrap items-center justify-between gap-3">
             <div className="flex flex-wrap items-center gap-2.5">
-              <div className="inline-flex rounded-[10px] border border-[#E2E8F0] bg-[#F1F5F9]/90 p-1">
+              <div className="inline-flex flex-wrap rounded-[10px] border border-[#E2E8F0] bg-[#F1F5F9]/90 p-1">
                 <button
                   type="button"
-                  onClick={() => setMode('new_series')}
+                  onClick={() => {
+                    setMode('new_series');
+                    setUiMode('new_series');
+                  }}
                   className={`inline-flex min-h-[38px] cursor-pointer items-center gap-1.5 rounded-[8px] px-3.5 py-1.5 text-sm font-bold transition-all ${
-                    mode === 'new_series'
+                    uiMode === 'new_series'
                       ? 'bg-gradient-to-b from-[#FF5A1F] to-[#EA580C] text-white shadow-xs'
                       : 'text-[#475569] hover:bg-white hover:text-[#0F172A]'
                   }`}
@@ -889,15 +1021,30 @@ export function AutopilotPage(): React.ReactElement {
                 </button>
                 <button
                   type="button"
-                  onClick={() => setMode('next_episode')}
+                  onClick={() => {
+                    setMode('next_episode');
+                    setUiMode('next_episode');
+                  }}
                   className={`inline-flex min-h-[38px] cursor-pointer items-center gap-1.5 rounded-[8px] px-3.5 py-1.5 text-sm font-bold transition-all ${
-                    mode === 'next_episode'
+                    uiMode === 'next_episode'
                       ? 'bg-gradient-to-b from-[#FF5A1F] to-[#EA580C] text-white shadow-xs'
                       : 'text-[#475569] hover:bg-white hover:text-[#0F172A]'
                   }`}
                 >
                   <Layers className="h-4 w-4" />
                   <span>Tập N+1</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setUiMode('long_script')}
+                  className={`inline-flex min-h-[38px] cursor-pointer items-center gap-1.5 rounded-[8px] px-3.5 py-1.5 text-sm font-bold transition-all ${
+                    uiMode === 'long_script'
+                      ? 'bg-gradient-to-b from-[#FF5A1F] to-[#EA580C] text-white shadow-xs'
+                      : 'text-[#475569] hover:bg-white hover:text-[#0F172A]'
+                  }`}
+                >
+                  <BookOpen className="h-4 w-4" />
+                  <span>Kịch bản Tập dài (2–15 phút)</span>
                 </button>
               </div>
 
@@ -925,6 +1072,161 @@ export function AutopilotPage(): React.ReactElement {
             </div>
           </div>
 
+          {/* LONG-FORM FULL-EPISODE SCRIPT MODE (2–15 MIN · UP TO 60 SHOTS) */}
+          {uiMode === 'long_script' ? (
+            <div className="space-y-4">
+              <div className="flex flex-wrap items-center justify-between gap-2 rounded-[10px] border border-[#FED7AA] bg-[#FFF7ED]/85 px-4 py-2.5 text-sm">
+                <span className="text-[#9A3412]">
+                  Dán toàn bộ kịch bản 1 tập (hỗ trợ <code className="font-mono font-bold">[Hồi 1]</code> và lời thoại đa nhân vật{' '}
+                  <code className="font-mono font-bold">[Mochi]:</code> / <code className="font-mono font-bold">[Bé Nam]:</code>) → tự tách thành <strong>6–60 cảnh</strong> khớp đúng nhịp giọng đọc tiếng Việt.
+                </span>
+                <button
+                  type="button"
+                  onClick={handleLoadMochiSampleScript}
+                  className="btn-secondary min-h-[36px] shrink-0 px-3 py-1 text-[13.5px] font-bold text-[#C2410C]"
+                >
+                  <Sparkles className="h-4 w-4 text-[#EA580C]" />
+                  <span>Nạp mẫu Tập 1 Mochi (4 Hồi · 18 cảnh)</span>
+                </button>
+              </div>
+
+              <div className="grid grid-cols-1 gap-4 xl:grid-cols-12">
+                <div className="space-y-3 xl:col-span-8">
+                  <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                    <div>
+                      <label className="mb-1 block text-[13.5px] font-semibold text-[#0F172A]">
+                        Gắn vào Series có sẵn (giữ nguyên ảnh nhân vật)
+                      </label>
+                      <select
+                        value={longScriptAttachSeriesId}
+                        onChange={(e) => setLongScriptAttachSeriesId(e.target.value)}
+                        className="input-control w-full text-sm font-semibold"
+                      >
+                        <option value="">+ Tạo Series mới từ kịch bản này</option>
+                        {allSeries.map((ser) => (
+                          <option key={ser.id} value={ser.id}>
+                            [{ser.channelName}] {ser.title} ({ser.episodes.length} tập)
+                          </option>
+                        ))}
+                      </select>
+                    </div>
+                    <div>
+                      <label className="mb-1 block text-[13.5px] font-semibold text-[#0F172A]">
+                        Tên Tập Phim
+                      </label>
+                      <input
+                        type="text"
+                        value={longScriptEpisodeTitle}
+                        onChange={(e) => setLongScriptEpisodeTitle(e.target.value)}
+                        placeholder="VD: Tập 1: Chiếc Bánh Mì Ghi Nhớ (Bản Đầy Đủ)"
+                        className="input-control w-full text-sm"
+                      />
+                    </div>
+                  </div>
+
+                  <div>
+                    <div className="mb-1 flex items-center justify-between text-sm">
+                      <label className="font-bold text-[#0F172A]">Kịch Bản Đầy Đủ Cả Tập (Tiếng Việt)</label>
+                      <span className="font-mono text-[13px] font-semibold text-[#C2410C]">
+                        {countWords(longScriptText)} từ · ước tính ~
+                        {Math.max(1, Math.round((countWords(longScriptText) / Math.max(100, longScriptWpm)) * 60))}s
+                      </span>
+                    </div>
+                    <textarea
+                      rows={9}
+                      value={longScriptText}
+                      onChange={(e) => setLongScriptText(e.target.value)}
+                      placeholder={'[Hồi 1: Mở đầu]\n[Người kể]: ...\n[Mochi]: ...\n[Bé Nam]: ...'}
+                      className="input-control w-full px-3.5 py-2.5 text-[14.5px] leading-relaxed"
+                    />
+                  </div>
+                </div>
+
+                <div className="space-y-3 rounded-[12px] border border-[#E2E8F0] bg-white/90 p-4 xl:col-span-4">
+                  <div>
+                    <label className="mb-1 block text-[13.5px] font-semibold text-[#0F172A]">
+                      Phong Cách Hình Ảnh
+                    </label>
+                    <select
+                      value={longScriptStylePreset}
+                      onChange={(e) =>
+                        setLongScriptStylePreset(
+                          e.target.value as 'anime_2d_doraemon' | 'drama_cinema' | 'history_doc' | 'product_ugc' | 'custom',
+                        )
+                      }
+                      className="input-control w-full text-sm font-semibold"
+                    >
+                      {LONGFORM_STYLE_OPTIONS.map((opt) => (
+                        <option key={opt.id} value={opt.id}>
+                          {opt.label}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+
+                  <div>
+                    <label className="mb-1 block text-[13.5px] font-semibold text-[#0F172A]">Khung hình</label>
+                    <div className="grid grid-cols-2 gap-1.5">
+                      {(['16:9', '9:16'] as AspectRatio[]).map((ar) => (
+                        <button
+                          key={ar}
+                          type="button"
+                          onClick={() => setAspectRatio(ar)}
+                          className={`min-h-[38px] cursor-pointer rounded-[8px] border font-mono text-sm font-bold ${
+                            aspectRatio === ar ? 'border-[#EA580C] bg-[#FF5A1F] text-white' : 'border-[#E2E8F0] bg-white text-[#475569]'
+                          }`}
+                        >
+                          {ar === '16:9' ? '16:9 Ngang' : '9:16 Dọc'}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+
+                  <div>
+                    <label className="mb-1 flex items-center justify-between text-[13.5px] font-semibold text-[#0F172A]">
+                      <span>Số cảnh tối đa</span>
+                      <span className="font-mono font-bold text-[#C2410C]">{longScriptMaxShots} cảnh</span>
+                    </label>
+                    <input
+                      type="range"
+                      min={6}
+                      max={60}
+                      step={2}
+                      value={longScriptMaxShots}
+                      onChange={(e) => setLongScriptMaxShots(Number(e.target.value))}
+                      className="range-orange mt-1 w-full"
+                    />
+                  </div>
+
+                  <div>
+                    <label className="mb-1 block text-[13.5px] font-semibold text-[#0F172A]">
+                      Nhịp giọng đọc tiếng Việt
+                    </label>
+                    <select
+                      value={longScriptWpm}
+                      onChange={(e) => setLongScriptWpm(Number(e.target.value))}
+                      className="input-control w-full text-sm"
+                    >
+                      <option value={130}>Chậm truyền cảm (130 từ/phút)</option>
+                      <option value={145}>Chuẩn tự nhiên (145 từ/phút)</option>
+                      <option value={165}>Nhanh hoạt hình sôi nổi (165 từ/phút)</option>
+                    </select>
+                  </div>
+
+                  <button
+                    type="button"
+                    disabled={planning || longScriptText.trim().length < 20}
+                    onClick={() => void handleSplitLongFormScript()}
+                    className="btn-primary mt-2 min-h-[44px] w-full justify-center px-4 py-2.5 text-[15px] font-bold"
+                  >
+                    {planning ? <RefreshCw className="h-5 w-5 animate-spin" /> : <BookOpen className="h-5 w-5" />}
+                    <span>{planning ? 'Đang tách kịch bản...' : 'Tự Chia Hồi & Tách Cảnh'}</span>
+                  </button>
+                </div>
+              </div>
+            </div>
+          ) : (
+            <>
           {/* Next Episode Series Picker & Hero Frame Tập N+1 Preview */}
           {mode === 'next_episode' && (
             <div className="rounded-[12px] border border-[#BAE6FD] bg-[#F0F9FF]/85 p-4">
@@ -1070,17 +1372,17 @@ export function AutopilotPage(): React.ReactElement {
                 </div>
                 <div>
                   <label className="mb-1 block text-[13.5px] font-semibold text-[#0F172A]">Thời lượng</label>
-                  <div className="grid grid-cols-3 gap-1">
-                    {[30, 45, 60].map((sec) => (
+                  <div className="grid grid-cols-4 gap-1">
+                    {[30, 60, 120, 180].map((sec) => (
                       <button
                         key={sec}
                         type="button"
                         onClick={() => setDurationSec(sec)}
-                        className={`min-h-[38px] cursor-pointer rounded-[8px] border font-mono text-sm font-bold ${
+                        className={`min-h-[38px] cursor-pointer rounded-[8px] border font-mono text-[13px] font-bold ${
                           durationSec === sec ? 'border-[#EA580C] bg-[#FF5A1F] text-white' : 'border-[#E2E8F0] bg-white text-[#475569]'
                         }`}
                       >
-                        {sec}s
+                        {sec >= 60 ? `${sec / 60}p` : `${sec}s`}
                       </button>
                     ))}
                   </div>
@@ -1090,7 +1392,7 @@ export function AutopilotPage(): React.ReactElement {
                     <span>Số cảnh</span>
                     <span className="font-mono font-bold text-[#C2410C]">{shotCount} cảnh</span>
                   </label>
-                  <input type="range" min={3} max={8} step={1} value={shotCount} onChange={(e) => setShotCount(Number(e.target.value))} className="range-orange mt-2 w-full" />
+                  <input type="range" min={3} max={30} step={1} value={shotCount} onChange={(e) => setShotCount(Number(e.target.value))} className="range-orange mt-2 w-full" />
                 </div>
                 <div>
                   <label className="mb-1 block text-[13.5px] font-semibold text-[#0F172A]">Âm thanh</label>
@@ -1158,6 +1460,8 @@ export function AutopilotPage(): React.ReactElement {
                 </button>
               </div>
             </div>
+          )}
+            </>
           )}
         </div>
       </section>

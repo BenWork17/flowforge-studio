@@ -134,9 +134,9 @@ function cleanTopicLabel(topic: string): string {
 }
 
 function distributeShotDurations(totalDurationSec: number, shotCount: number): number[] {
-  const count = Math.max(3, Math.min(8, shotCount));
+  const count = Math.max(3, Math.min(60, shotCount));
   const rawPerShot = totalDurationSec / count;
-  const base = Math.max(4, Math.min(8, Math.round(rawPerShot)));
+  const base = Math.max(4, Math.min(12, Math.round(rawPerShot)));
   return Array.from({ length: count }, (_, idx) => {
     if (idx === 0) return Math.max(4, Math.min(6, base));
     return base;
@@ -1702,7 +1702,7 @@ function normalizePlanPayload(
 
       const durationSec = Math.max(
         2,
-        Math.min(15, Number(obj.durationSec ?? obj.duration ?? 6) || 6),
+        Math.min(20, Number(obj.durationSec ?? obj.duration ?? 6) || 6),
       );
 
       const rawCompiled = String(obj.compiledPrompt ?? obj.prompt ?? obj.flowPrompt ?? '').trim();
