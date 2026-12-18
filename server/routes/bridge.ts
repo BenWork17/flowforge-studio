@@ -5,6 +5,9 @@ import type { DatabaseSync } from 'node:sqlite';
 import { Hono } from 'hono';
 import { streamSSE } from 'hono/streaming';
 import {
+  AntigravityAnimateScenesRequestSchema,
+  AntigravityIngestRequestSchema,
+  AntigravityProductionModeSchema,
   ApplyRetakeRequestSchema,
   AuditTakeRequestSchema,
   ExtensionAutoIngestRequestSchema,
@@ -77,6 +80,12 @@ import {
   scanWatchFolder,
 } from '../services/flow-pack-service';
 import { dispatchN8nCallbacksForRun } from '../services/n8n-callback-service';
+import {
+  AntigravityFallbackError,
+  animateAntigravityScenesForEpisode,
+  buildAntigravityPromptPack,
+  ingestAntigravityClipsForEpisode,
+} from '../services/antigravity-fallback-service';
 
 function deriveResolutionTier(width: number, height: number): Resolution {
   const shortSide = Math.min(width, height);
@@ -2409,6 +2418,82 @@ export function createBridgeRoutes(
     const body = await c.req.json().catch(() => ({}));
     const res = handleRerollTake(c.req.param('takeId'), body);
     return c.json(res.json, res.status);
+  });
+
+  // ============================================================================
+  // Antigravity Neon XHigh Fallback Bridge ($0 Google Flow Credit Mode)
+  // ============================================================================
+
+  app.get('/episodes/:episodeId/antigravity-pack', (c) => {
+    const rawMode = c.req.query('mode');
+    const modeParsed = AntigravityProductionModeSchema.safeParse(rawMode);
+    const mode = modeParsed.success ? modeParsed.data : 'hybrid_anime_motion';
+    const targetModel = c.req.query('model') || c.req.query('modelLabel') || 'Gemini 4 Neon (XHigh)';
+    const host = c.req.header('host') || '127.0.0.1:3001';
+    const serverOrigin = `http://${host}`;
+    try {
+      const pack = buildAntigravityPromptPack(db, c.req.param('episodeId'), {
+        mode,
+        targetModel,
+        serverOrigin,
+        overrideDataDir,
+      });
+      return c.json(pack, 200);
+    } catch (err) {
+      if (err instanceof AntigravityFallbackError) {
+        return c.json({ error: err.message, code: err.code }, err.status);
+      }
+      return c.json({ error: err instanceof Error ? err.message : String(err) }, 400);
+    }
+  });
+
+  app.post('/episodes/:episodeId/antigravity-ingest', async (c) => {
+    const rawBody = await c.req.json().catch(() => ({}));
+    const parsed = AntigravityIngestRequestSchema.safeParse(rawBody);
+    if (!parsed.success) {
+      return c.json({ error: 'Invalid Antigravity ingest payload', details: parsed.error.flatten() }, 400);
+    }
+    try {
+      const result = await ingestAntigravityClipsForEpisode(
+        db,
+        c.req.param('episodeId'),
+        parsed.data,
+        sseHub,
+        overrideDataDir,
+      );
+      return c.json(result, 201);
+    } catch (err) {
+      if (err instanceof AntigravityFallbackError) {
+        return c.json({ error: err.message, code: err.code }, err.status);
+      }
+      return c.json({ error: err instanceof Error ? err.message : String(err) }, 400);
+    }
+  });
+
+  app.post('/episodes/:episodeId/antigravity-animate-scenes', async (c) => {
+    const rawBody = await c.req.json().catch(() => ({}));
+    const parsed = AntigravityAnimateScenesRequestSchema.safeParse(rawBody);
+    if (!parsed.success) {
+      return c.json(
+        { error: 'Invalid Antigravity animate-scenes payload', details: parsed.error.flatten() },
+        400,
+      );
+    }
+    try {
+      const result = await animateAntigravityScenesForEpisode(
+        db,
+        c.req.param('episodeId'),
+        parsed.data,
+        sseHub,
+        overrideDataDir,
+      );
+      return c.json(result, 201);
+    } catch (err) {
+      if (err instanceof AntigravityFallbackError) {
+        return c.json({ error: err.message, code: err.code }, err.status);
+      }
+      return c.json({ error: err instanceof Error ? err.message : String(err) }, 400);
+    }
   });
 
   return app;

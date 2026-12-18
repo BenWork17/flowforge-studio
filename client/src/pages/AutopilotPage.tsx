@@ -696,7 +696,7 @@ export function AutopilotPage(): React.ReactElement {
     window.setTimeout(() => setCopiedId((curr) => (curr === id ? null : curr)), 1600);
   };
 
-  const handleCommitAndLaunchFlow = async (): Promise<void> => {
+  const handleCommitAndLaunchFlow = async (openAntigravity = false): Promise<void> => {
     if (!plan || plan.shots.length === 0) return;
     setCommitting(true);
     setCommitProgress('Đang lưu Kênh, Visual Bible, Kịch bản & Danh sách cảnh...');
@@ -822,8 +822,14 @@ export function AutopilotPage(): React.ReactElement {
             ? `Đã tải ${uploadedCount} ảnh nhân vật gốc lên Visual Bible trước khi chạy DAG.`
             : 'Mở Chrome Side-Panel trên flow.google để nhận Shot 1 ngay.',
       });
-      if (finalRunId) navigateTo('/bridge', { runId: finalRunId });
-      else navigateTo('/bridge');
+      if (finalRunId) {
+        navigateTo(
+          '/bridge',
+          openAntigravity ? { runId: finalRunId, openAntigravity: '1' } : { runId: finalRunId },
+        );
+      } else {
+        navigateTo('/bridge', openAntigravity ? { openAntigravity: '1' } : undefined);
+      }
     } catch (err) {
       pushToast({ tone: 'error', title: 'Lưu & đẩy sang Google Flow thất bại', description: err instanceof Error ? err.message : '' });
     } finally {
@@ -1621,6 +1627,15 @@ export function AutopilotPage(): React.ReactElement {
               </div>
 
               <div className="flex flex-wrap items-center gap-2.5">
+                <button
+                  type="button"
+                  disabled={committing}
+                  onClick={() => void handleCommitAndLaunchFlow(true)}
+                  className="btn-secondary min-h-[44px] border-[#FDBA74] bg-[#FFF7ED] px-4 py-2 text-sm font-semibold text-[#C2410C] hover:bg-[#FFEDD5]"
+                >
+                  <Sparkles className="h-4 w-4 text-[#EA580C]" />
+                  <span>Không có Flow? Làm trong Antigravity</span>
+                </button>
                 <a href="https://flow.google/" target="_blank" rel="noreferrer" className="btn-secondary min-h-[44px] px-4 py-2 text-sm">
                   <span>Mở flow.google</span>
                   <ExternalLink className="h-4 w-4" />
@@ -1628,7 +1643,7 @@ export function AutopilotPage(): React.ReactElement {
                 <button
                   type="button"
                   disabled={committing}
-                  onClick={() => void handleCommitAndLaunchFlow()}
+                  onClick={() => void handleCommitAndLaunchFlow(false)}
                   className="btn-primary min-h-[44px] px-5 py-2 text-[15px] font-bold"
                 >
                   {committing ? <RefreshCw className="h-5 w-5 animate-spin" /> : <Rocket className="h-5 w-5" />}

@@ -43,6 +43,7 @@ export const GenerationTrackSchema = z.enum([
   'vertex_veo_api',
   'local_ffmpeg_zero_gen',
   'code_explainer_60fps',
+  'antigravity_neon_xhigh',
 ]);
 export type GenerationTrack = z.infer<typeof GenerationTrackSchema>;
 
@@ -53,6 +54,7 @@ export const VideoModelIdSchema = z.enum([
   'veo-3.1-generate-001',
   'google-flow-ui-manual',
   'explainer-canvas-60fps',
+  'antigravity-neon-xhigh',
 ]);
 export type VideoModelId = z.infer<typeof VideoModelIdSchema>;
 

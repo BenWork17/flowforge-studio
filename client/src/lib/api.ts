@@ -1,5 +1,10 @@
 import type {
   AiAssistLog,
+  AntigravityAnimateScenesRequest,
+  AntigravityIngestRequest,
+  AntigravityIngestResponse,
+  AntigravityProductionMode,
+  AntigravityPromptPackResponse,
   ApplyRetakeRequest,
   ApplyRetakeResponse,
   AuditTakeRequest,
@@ -1041,5 +1046,37 @@ export const api = {
     requestJson<{ ok?: boolean; deleted?: boolean; id?: string }>(
       `/api/distribution/${encodeURIComponent(jobId)}`,
       { method: 'DELETE' },
+    ),
+
+  // ---- Antigravity Neon XHigh Fallback Bridge ($0 Flow Credit Mode) ----
+  getAntigravityPromptPack: (
+    episodeId: string,
+    opts?: { mode?: AntigravityProductionMode; targetModel?: string },
+  ) => {
+    const qs = new URLSearchParams();
+    if (opts?.mode) qs.set('mode', opts.mode);
+    if (opts?.targetModel) qs.set('model', opts.targetModel);
+    const suffix = qs.toString() ? `?${qs.toString()}` : '';
+    return requestJson<AntigravityPromptPackResponse>(
+      `/api/bridge/episodes/${encodeURIComponent(episodeId)}/antigravity-pack${suffix}`,
+    );
+  },
+
+  ingestAntigravityShots: (episodeId: string, payload: Partial<AntigravityIngestRequest>) =>
+    requestJson<AntigravityIngestResponse>(
+      `/api/bridge/episodes/${encodeURIComponent(episodeId)}/antigravity-ingest`,
+      {
+        method: 'POST',
+        body: JSON.stringify(payload),
+      },
+    ),
+
+  animateAntigravityScenes: (episodeId: string, payload: AntigravityAnimateScenesRequest) =>
+    requestJson<AntigravityIngestResponse>(
+      `/api/bridge/episodes/${encodeURIComponent(episodeId)}/antigravity-animate-scenes`,
+      {
+        method: 'POST',
+        body: JSON.stringify(payload),
+      },
     ),
 };

@@ -1218,6 +1218,142 @@ export const ClearDemoResponseSchema = z.object({
 });
 export type ClearDemoResponse = z.infer<typeof ClearDemoResponseSchema>;
 
+// ============================================================================
+// Antigravity Neon XHigh Fallback Bridge ($0 Google Flow Credit Mode)
+// ============================================================================
+
+export const AntigravityProductionModeSchema = z.enum([
+  'storyboard_cinema',
+  'code_60fps',
+  'hybrid_anime_motion',
+]);
+export type AntigravityProductionMode = z.infer<typeof AntigravityProductionModeSchema>;
+
+export const AntigravityShotSpecSchema = z.object({
+  shotId: z.string(),
+  shotCode: z.string(),
+  shotIndex: z.number().int().min(0),
+  durationSec: z.number(),
+  cameraMovement: CameraMovementSchema,
+  operationMode: ShotOperationModeSchema,
+  narrationVi: z.string(),
+  subtitleText: z.string(),
+  compiledPrompt: z.string(),
+  referenceAssets: z.array(
+    z.object({
+      id: z.string(),
+      name: z.string(),
+      assetType: BibleAssetTypeSchema,
+      roleTag: z.string(),
+      filePath: z.string(),
+      previewUrl: z.string(),
+    }),
+  ),
+  targetMp4Path: z.string(),
+  targetKeyframePath: z.string(),
+  hasTake: z.boolean(),
+});
+export type AntigravityShotSpec = z.infer<typeof AntigravityShotSpecSchema>;
+
+export const AntigravityPromptPackResponseSchema = z.object({
+  ok: z.boolean(),
+  episodeId: z.string(),
+  episodeTitle: z.string(),
+  seriesId: z.string(),
+  seriesTitle: z.string(),
+  channelName: z.string(),
+  aspectRatio: AspectRatioSchema,
+  targetModel: z.string(),
+  mode: AntigravityProductionModeSchema,
+  inboxDir: z.string(),
+  promptFilePath: z.string(),
+  manifestPath: z.string(),
+  ingestEndpoint: z.string(),
+  animateEndpoint: z.string(),
+  styleToken: z.string(),
+  lightingLock: z.string(),
+  negativePromptGlobal: z.string(),
+  referenceAssets: z.array(
+    z.object({
+      id: z.string(),
+      name: z.string(),
+      assetType: BibleAssetTypeSchema,
+      roleTag: z.string(),
+      filePath: z.string(),
+      previewUrl: z.string(),
+    }),
+  ),
+  shotSpecs: z.array(AntigravityShotSpecSchema),
+  masterPrompt: z.string(),
+  inboxMp4Count: z.number().int().min(0),
+});
+export type AntigravityPromptPackResponse = z.infer<typeof AntigravityPromptPackResponseSchema>;
+
+export const AntigravityAnimateSceneInputSchema = z.object({
+  shotId: z.string().optional(),
+  shotCode: z.string().optional(),
+  imagePath: z.string().min(1),
+  durationSec: z.number().min(2).max(20).optional(),
+  cameraMovement: CameraMovementSchema.optional(),
+  fxPreset: z.enum(['none', 'anime_sparkle', 'sunset_glow', 'comic_bounce']).default('none'),
+});
+export type AntigravityAnimateSceneInput = z.infer<typeof AntigravityAnimateSceneInputSchema>;
+
+export const AntigravityAnimateScenesRequestSchema = z.object({
+  scenes: z.array(AntigravityAnimateSceneInputSchema).min(1),
+  resolutionTier: z.enum(['720p', '1080p']).default('720p'),
+  fps: z.union([z.literal(24), z.literal(30), z.literal(60)]).default(30),
+  addAmbientBed: z.boolean().default(true),
+  approveImmediately: z.boolean().default(true),
+  modelLabel: z.string().default('Gemini 4 Neon (XHigh)'),
+});
+export type AntigravityAnimateScenesRequest = z.infer<typeof AntigravityAnimateScenesRequestSchema>;
+
+export const AntigravityIngestRequestSchema = z.object({
+  shotFiles: z
+    .array(
+      z.object({
+        shotId: z.string().optional(),
+        shotCode: z.string().optional(),
+        filePath: z.string().min(1),
+        approveImmediately: z.boolean().optional(),
+      }),
+    )
+    .optional(),
+  scanInbox: z.boolean().default(true),
+  approveImmediately: z.boolean().default(true),
+  modelLabel: z.string().default('Gemini 4 Neon (XHigh)'),
+});
+export type AntigravityIngestRequest = z.infer<typeof AntigravityIngestRequestSchema>;
+
+export const AntigravityIngestItemSchema = z.object({
+  shotId: z.string(),
+  shotCode: z.string(),
+  takeId: z.string(),
+  takeNumber: z.number().int(),
+  videoUrl: z.string(),
+  lastFrameUrl: z.string(),
+  durationSec: z.number(),
+  width: z.number().int(),
+  height: z.number().int(),
+  approved: z.boolean(),
+});
+export type AntigravityIngestItem = z.infer<typeof AntigravityIngestItemSchema>;
+
+export const AntigravityIngestResponseSchema = z.object({
+  ok: z.boolean(),
+  episodeId: z.string(),
+  inboxDir: z.string(),
+  ingestedCount: z.number().int().min(0),
+  skippedFiles: z.array(z.string()),
+  items: z.array(AntigravityIngestItemSchema),
+  engineTrack: z.literal('antigravity_neon_xhigh'),
+  modelId: z.literal('antigravity-neon-xhigh'),
+  flowCreditsUsed: z.literal(0),
+  estimatedCostUsd: z.literal(0),
+});
+export type AntigravityIngestResponse = z.infer<typeof AntigravityIngestResponseSchema>;
+
 // Re-export commonly paired types for convenience
 export {
   AiAssistLogSchema,

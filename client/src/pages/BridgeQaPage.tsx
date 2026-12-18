@@ -57,6 +57,12 @@ const FlowImporterModal = lazy(() =>
   })),
 );
 
+const AntigravityBridgeModal = lazy(() =>
+  import('@/components/bridge/AntigravityBridgeModal').then((m) => ({
+    default: m.AntigravityBridgeModal,
+  })),
+);
+
 const CAMERA_OPTIONS: Array<{ value: CameraMovement; label: string }> = [
   { value: 'dolly_in', label: 'Đẩy máy chậm (slow dolly-in)' },
   { value: 'dolly_out', label: 'Lùi máy mở khung (smooth dolly-out)' },
@@ -110,6 +116,7 @@ export function BridgeQaPage({ initialTab }: BridgeQaPageProps): React.ReactElem
 
   const queryTab = route.params.get('tab') as BridgeWorkspaceTab | null;
   const queryRunId = route.params.get('runId');
+  const queryOpenAntigravity = route.params.get('openAntigravity') === '1';
 
   const [queue, setQueue] = useState<BridgeQueueItem[]>([]);
   const [inbox, setInbox] = useState<BridgeInboxStatus | null>(null);
@@ -126,6 +133,13 @@ export function BridgeQaPage({ initialTab }: BridgeQaPageProps): React.ReactElem
   );
   const [copiedShotId, setCopiedShotId] = useState<string | null>(null);
   const [importerModalOpen, setImporterModalOpen] = useState(false);
+  const [antigravityModalOpen, setAntigravityModalOpen] = useState(queryOpenAntigravity);
+
+  useEffect(() => {
+    if (queryOpenAntigravity) {
+      setAntigravityModalOpen(true);
+    }
+  }, [queryOpenAntigravity]);
 
   // Inline Shot Editor & Add Shot
   const [editingShotId, setEditingShotId] = useState<string | null>(null);
@@ -737,6 +751,16 @@ export function BridgeQaPage({ initialTab }: BridgeQaPageProps): React.ReactElem
                     </div>
                   </div>
                   <div className="flex flex-wrap items-center gap-2">
+                    {activeItem.episodeId && (
+                      <button
+                        type="button"
+                        onClick={() => setAntigravityModalOpen(true)}
+                        className="btn-secondary min-h-[38px] border-[#FDBA74] bg-[#FFF7ED] px-3 py-1.5 text-[13.5px] font-semibold text-[#C2410C] hover:bg-[#FFEDD5]"
+                      >
+                        <Sparkles className="h-4 w-4 text-[#EA580C]" />
+                        <span>Antigravity (Neon XHigh)</span>
+                      </button>
+                    )}
                     <button type="button" onClick={() => void handleDownloadPack()} className="btn-secondary min-h-[38px] px-3 py-1.5 text-[13.5px]">
                       <Download className="h-4 w-4 text-[#EA580C]" /> FlowPack.zip
                     </button>
@@ -1170,6 +1194,19 @@ export function BridgeQaPage({ initialTab }: BridgeQaPageProps): React.ReactElem
             allowedDownloadsDir={allowedDownloadsDir}
             watchFolderPath={inbox?.watchFolderPath}
             onImported={() => loadBridgeData(false)}
+          />
+        </Suspense>
+      )}
+
+      {/* Lazy-Loaded Antigravity Neon XHigh Fallback Modal ($0 Google Flow Credit) */}
+      {antigravityModalOpen && activeItem?.episodeId && (
+        <Suspense fallback={null}>
+          <AntigravityBridgeModal
+            open={antigravityModalOpen}
+            episodeId={activeItem.episodeId}
+            episodeTitle={activeItem.episodeTitle}
+            onClose={() => setAntigravityModalOpen(false)}
+            onIngested={() => loadBridgeData(false)}
           />
         </Suspense>
       )}
