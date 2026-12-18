@@ -20,6 +20,7 @@ data/*.db
 data/*.db-*
 data/artifacts/
 data/flow-inbox/
+data/antigravity-inbox/
 
 # Logs & OS artifacts
 *.log
